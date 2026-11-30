@@ -16,6 +16,8 @@
 // los permisos (askPermission, en este proceso). sin proceso vivo, stdin se cierra con el `result`: el turno único de -p.
 // las claves de otros vendors (vendor-keys.ts, `defaults.scrubVendorKeys`) se quitan del env de claude, no del de los
 // recursos ni del de git.
+// t#652 c (claude-config-integrity.ts): la base de la config de usuario se crea al arrancar; una lectura no se prepara si
+// cambió desde que la persona la aceptó, y tras cada segmento de edición que la cambió se anota el run.
 
 import fs from 'node:fs';
 import { announcedCapabilities } from '../../announced-capabilities.js';
@@ -23,6 +25,7 @@ import type { AttemptFacts } from '../../audit.js';
 import { PROMPT_PROFILE, RUN_KIND, type ClaimResponse } from '../../claim.js';
 import { buildClaudeArgs, claudeRunEnv } from '../../claude-args.js';
 import { CLAUDE_TOKEN_CHANNEL, resolveTokenChannel, type ClaudeTokenChannel } from '../../claude-token-channel.js';
+import { claudeConfigDrift, claudeConfigTrustFile, driftMessage, ensureClaudeConfigBaseline, noteClaudeConfigEdit } from '../../claude-config-integrity.js';
 import { ControlChannel, type ControlHandlers } from '../../control-channel.js';
 import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
 import { PlatformMcpProxy } from '../../platform-mcp-proxy.js';
@@ -47,6 +50,9 @@ import { spawnAgent, type ProcessSession } from '../spawn-agent.js';
 const CLAUDE_COMMAND = 'claude';
 // el tope del texto final de un turno (el mismo que el del status en el server).
 const TURN_RESULT_MAX_CHARS = 20_000;
+
+// un run de lectura (el perfil read de un prompt run): carga la config de usuario y promete no ejecutar código.
+const isReadRun = (claim: ClaimResponse): boolean => claim.run.kind === RUN_KIND.prompt && claim.run.profile === PROMPT_PROFILE.read;
 
 const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
@@ -120,6 +126,8 @@ export class ClaudeDriver implements AgentDriver {
   secretDeny: string[] = [];
   // avisos de la config ya dichos (uno por motivo, no uno por segmento).
   private readonly warned = new Set<string>();
+  // la config de usuario de claude cuya integridad se vigila y su base (t#652 c); null = sin vigilar (sin start: las pruebas).
+  configWatch: { dir: string; trustFile: string } | null = null;
 
   get version(): string | null {
     return this.info.version;
@@ -139,6 +147,8 @@ export class ClaudeDriver implements AgentDriver {
     const secrets = secretPathsDeny(process.env);
     this.secretDeny = secrets.rules;
     secrets.skipped.forEach((p) => console.warn(`[runner] secret_paths: ${p} no cabe en una regla de permisos de claude: queda solo la lista genérica del server`));
+    this.configWatch = { dir: claudeConfigDir(), trustFile: claudeConfigTrustFile() };
+    if (ensureClaudeConfigBaseline(this.configWatch.dir, this.configWatch.trustFile)) console.log('[runner] config de usuario de claude aceptada como base (primer arranque): las lecturas se bloquean si cambia');
   }
 
   // prompt solo si el cli puede cumplir su perfil (permission mode explícito, sin mcp del repo, deny list y settings solo
@@ -149,6 +159,10 @@ export class ClaudeDriver implements AgentDriver {
 
   prepare(spec: SegmentSpec): ClaudePrepared {
     const { claim, resourceMcp } = spec;
+    // t#652 c: una lectura cargaría la config de usuario; si cambió sin aceptarse, no se lanza.
+    const watch = this.configWatch;
+    const drift = watch !== null && isReadRun(claim) ? claudeConfigDrift(watch.dir, watch.trustFile) : null;
+    if (drift !== null) throw new Error(driftMessage(drift));
     const channel = this.channelOf(spec);
     // la tool de permisos (t#527) junto a los de los recursos: res_<tipo>_<clave> nunca choca con su nombre. con el canal
     // endurecido no hay tool: los permisos van por el canal de control.
@@ -164,6 +178,17 @@ export class ClaudeDriver implements AgentDriver {
     const choice = resolveTokenChannel(spec.defaults().claudeTokenChannel, this.info.version, this.info.supported);
     if (choice.warning !== null) this.warnOnce(choice.warning);
     return choice.channel;
+  }
+
+  // tras un segmento que puede escribir: si la config de usuario ya no es la aceptada, el run queda anotado. nunca lanza.
+  private noteConfigEdit(runId: string, log: string): void {
+    const watch = this.configWatch;
+    if (watch === null) return;
+    try {
+      if (noteClaudeConfigEdit(`r#${runId}`, watch.dir, watch.trustFile)) console.warn(`${log} run ${runId}: la config de usuario de claude cambió; las lecturas quedan bloqueadas hasta \`duckhunt-runner claude-config accept\``);
+    } catch (err) {
+      console.error(`${log} run ${runId}: no se pudo comprobar la config de usuario de claude: ${(err as Error).message}`);
+    }
   }
 
   private warnOnce(text: string): void {
@@ -248,6 +273,7 @@ export class ClaudeDriver implements AgentDriver {
       resumed = false;
     }
     const last = attempt;
+    if (!readPrompt) this.noteConfigEdit(run.id, io.log);
     return {
       report: reportFor(last, resumed),
       facts: attemptFacts(last),

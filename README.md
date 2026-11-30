@@ -120,6 +120,7 @@ Every command:
 | `logout [id]` | Unpairs this machine from duckhunt and deletes its credential from the config file (0.11.0 or later; see [Machines](#machines-and-credentials)). With an id, does the same for another platform. |
 | `login <url> --as [id]`, `platforms …`, `audit …` | Add and manage other platforms, and read what each one ran here (0.13.0 or later; see [Platforms](#platforms-0130-or-later)). |
 | `start [--verbose]` | Starts the claim loop. |
+| `claude-config [accept]` | Shows what changed in your Claude Code user config since you accepted it (changes block read-only runs), or accepts the current one (see [Claude config integrity](#claude-config-integrity)). |
 | `service install\|remove` | Installs the daemon as a service of your session (systemd user unit on Linux, launchd agent on macOS) and starts it, or stops and removes it (0.28.0 or later; see [Keeping it running](#keeping-it-running)). |
 | `run [flags] "<prompt>"` | Runs an agent on this machine with no server (0.13.0 or later; see [Local runs](#local-runs-runner-run-0130-or-later)). `run` with no prompt still starts the daemon, with a deprecation warning. |
 
@@ -1154,6 +1155,22 @@ stays on `legacy` and says so in its log. The daemon's own memory is out of reac
 `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `AMP_API_KEY`, `CURSOR_API_KEY`, `COPILOT_GITHUB_TOKEN`) in the
 environment Claude Code gets: `"off"` (default) leaves them, `"shadow"` only logs which ones a read run
 would lose, and `"read"` removes them from read-only runs.
+
+### Claude config integrity
+
+Read-only runs load your Claude Code user settings (`--setting-sources user`), so a hook, skill, command
+or plugin planted there by an edit run would run inside every later read-only run. The daemon keeps a
+fingerprint (size, ctime and mode of each file, no contents) of what loads code or instructions:
+`settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/`, `skills/`, `hooks/`,
+`output-styles/` (following symlinks) and the install path of every installed plugin.
+
+The first start records it as accepted. If it changes afterwards, read-only runs fail with the list of
+changed paths (and the edit runs that were running when it changed) until you check it and run
+`duckhunt-runner claude-config accept`. Edit runs are not blocked. `status` prints the state.
+
+This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
+user, and its feed shows what it ran). The files a hook points to outside those directories are not
+covered.
 
 ## Licence
 
