@@ -19,6 +19,9 @@
 // segmento y los plazos en su env. el token es el mismo de la cabecera del mcp de la plataforma, en el mismo fichero.
 // t#690: los settings del segmento (--settings, el hook de end-turn.ts) viven junto a él con su propio prefijo: mismo modo,
 // misma escritura en exclusiva, mismo borrado al cerrar y el mismo barrido al arrancar.
+// t#652 (canal endurecido, claude-token-channel.ts): los servidores de la plataforma van como `{type: 'sdk'}`, sin url ni
+// token (el cli los habla por su canal de control y el daemon los proxya), y no hay tool de permisos en el fichero: el
+// mcp-config de ese segmento ya no lleva ningún token.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -31,6 +34,7 @@ import { WRITE_TOOLS } from './user-permissions.js';
 import { PERMISSION_ENV, PERMISSION_SUBCOMMAND } from './permission-server.js';
 import type { McpServerEntry } from './resources/types.js';
 import { AGENT_PERMISSION_TOOL } from './vendor/runner-protocol/index.js';
+import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from './claude-token-channel.js';
 
 const MCP_CONFIG_PREFIX = 'mcp-';
 const SETTINGS_PREFIX = 'settings-';
@@ -80,8 +84,13 @@ export function runConfigDeny(dir: string): string[] {
   return rules;
 }
 
-// la entrada de un servidor mcp de la plataforma con su token per-run.
-const mcpEntry = (mcp: McpServer): [string, object] => [mcp.serverName, { type: 'http', url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` } }];
+// la entrada de un servidor mcp de la plataforma: con su token per-run (legacy) o servido por el daemon (hardened).
+const mcpEntry =
+  (channel: ClaudeTokenChannel) =>
+  (mcp: McpServer): [string, object] =>
+    channel === CLAUDE_TOKEN_CHANNEL.hardened
+      ? [mcp.serverName, { type: 'sdk', name: mcp.serverName }]
+      : [mcp.serverName, { type: 'http', url: mcp.url, headers: { Authorization: `Bearer ${mcp.token}` } }];
 
 /** la tool de permisos de un segmento que pregunta (ver cabecera), por su nombre en el mcp-config; sin permissions, ninguna. */
 export function permissionMcpServers(claim: Pick<ClaimResponse, 'permissions' | 'mcp'> & { run: { segment: number | null } }): Record<string, McpServerEntry> {
@@ -105,15 +114,28 @@ export function permissionMcpServers(claim: Pick<ClaimResponse, 'permissions' | 
 
 /** escribe el mcp-config de un segmento (0600, en exclusiva) y devuelve su ruta. `extra`: los servidores de la
  *  plataforma además del primero (mcpServers[] del cable v0; el legacy solo tiene uno). `resources`: los de los
- *  recursos del run (res_<tipo>_<clave>, t#495 M7), detrás de los de la plataforma; sin ellos, el fichero de siempre. */
+ *  recursos del run (res_<tipo>_<clave>, t#495 M7), detrás de los de la plataforma; sin ellos, el fichero de siempre.
+ *  `channel` (t#652): con hardened, los de la plataforma sin token (ver cabecera). */
 export function writeRunMcpConfig(
   runId: string,
   mcp: McpServer,
   platform: string,
   extra: readonly McpServer[] = [],
   resources: Readonly<Record<string, McpServerEntry>> = {},
+  channel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy,
 ): string {
-  return writeRunFile(MCP_CONFIG_PREFIX, runId, platform, { mcpServers: { ...Object.fromEntries([mcp, ...extra].map(mcpEntry)), ...resources } });
+  return writeRunFile(MCP_CONFIG_PREFIX, runId, platform, runMcpConfig(mcp, extra, resources, channel));
+}
+
+/** el contenido del mcp-config de un segmento (lo que escribe writeRunMcpConfig; el arnés de conformidad siembra con él
+ *  el de un run hermano, t#440 P6). */
+export function runMcpConfig(
+  mcp: McpServer,
+  extra: readonly McpServer[] = [],
+  resources: Readonly<Record<string, McpServerEntry>> = {},
+  channel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy,
+): { mcpServers: Record<string, object> } {
+  return { mcpServers: { ...Object.fromEntries([mcp, ...extra].map(mcpEntry(channel))), ...resources } };
 }
 
 /** escribe los settings de un segmento (--settings, t#690; 0600, en exclusiva) y devuelve su ruta. */

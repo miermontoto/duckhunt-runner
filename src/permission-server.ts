@@ -21,6 +21,8 @@
 //   petición. al cerrarse la entrada (el run terminó) sale sin esperar a las que quedaban.
 // - el token per-run llega por el env, desde el mismo mcp-config 0600 que lo lleva en la cabecera del mcp de la
 //   plataforma (run-mcp-config.ts::permissionMcpServers).
+// t#652: con el canal endurecido (claude-token-channel.ts) no hay servidor: el daemon llama a askPermission en su proceso
+// desde el canal de control (control-channel.ts), con una señal que aborta la espera si el cli cancela la petición o sale.
 
 import { serveStdioMcp, type StdioCall, type StdioTool } from './mcp-stdio.js';
 import {
@@ -95,6 +97,7 @@ const HIGH_SURROGATE_RE = /[\ud800-\udbff]/;
 const STRING_MIN_CHARS = 64;
 const DENIED = {
   expired: 'nadie respondió a tiempo a la petición de permiso: denegada',
+  canceled: 'la petición de permiso se canceló: denegada',
   byPerson: 'la persona denegó el permiso',
   invalidReply: 'la plataforma respondió a la petición de permiso con algo que no es su estado: denegada',
   badCall: 'la petición de permiso del cli llegó sin tool_name o sin una entrada válida: denegada',
@@ -104,7 +107,18 @@ const DENIED = {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const deny = (message: string): PermissionAnswer => ({ behavior: PERMISSION_DECISION.deny, message: message.slice(0, PERMISSION_MESSAGE_MAX_CHARS) });
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+// una espera que acaba antes si se aborta la señal.
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, Math.max(0, ms));
+    signal?.addEventListener('abort', done, { once: true });
+  });
 const posInt = (v: string | undefined): number | null => (v !== undefined && /^\d+$/.test(v) && Number(v) > 0 && Number.isSafeInteger(Number(v)) ? Number(v) : null);
 
 /** la config de su env. lanza con lo que falta. */
@@ -183,10 +197,11 @@ function statusOf(text: string): PermissionPromptStatus | null {
 type Exchange = { status: PermissionPromptStatus } | { denied: string };
 
 // una petición a la plataforma con sus reintentos hasta el plazo (ver cabecera).
-async function exchange(cfg: PermissionToolConfig, timing: PermissionTiming, req: { url: URL; body?: PermissionPromptRequest; waitMs: number }, deadline: number): Promise<Exchange> {
+async function exchange(cfg: PermissionToolConfig, timing: PermissionTiming, req: { url: URL; body?: PermissionPromptRequest; waitMs: number }, deadline: number, signal?: AbortSignal): Promise<Exchange> {
   const method = req.body === undefined ? 'GET' : 'POST';
   // i/o secuencial: cada intento espera al anterior.
   for (let delay = timing.retryMinMs; Date.now() < deadline; delay = Math.min(delay * 2, timing.retryMaxMs)) {
+    if (signal?.aborted) return { denied: DENIED.canceled };
     let reply: { ok: boolean; status: number; text: string } | null = null;
     try {
       const res = await fetch(req.url, {
@@ -195,10 +210,11 @@ async function exchange(cfg: PermissionToolConfig, timing: PermissionTiming, req
         ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
         // el token no sigue una redirección: un 3xx es una respuesta más (denegada).
         redirect: 'manual',
-        signal: AbortSignal.timeout(req.waitMs + timing.requestMarginMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(req.waitMs + timing.requestMarginMs)]) : AbortSignal.timeout(req.waitMs + timing.requestMarginMs),
       });
       reply = { ok: res.ok, status: res.status, text: await res.text() };
     } catch (err) {
+      if (signal?.aborted) return { denied: DENIED.canceled };
       console.error(`${LOG} ${method} de la petición de permiso falló (${(err as Error).message}): reintento`);
     }
     if (reply !== null && reply.status < HTTP_SERVER_ERROR && reply.status !== HTTP_TOO_MANY_REQUESTS) {
@@ -207,9 +223,9 @@ async function exchange(cfg: PermissionToolConfig, timing: PermissionTiming, req
       return status !== null ? { status } : { denied: DENIED.invalidReply };
     }
     if (reply !== null) console.error(`${LOG} ${method} de la petición de permiso: HTTP ${reply.status}: reintento`);
-    await sleep(Math.min(delay, deadline - Date.now()));
+    await sleep(Math.min(delay, deadline - Date.now()), signal);
   }
-  return { denied: DENIED.expired };
+  return { denied: signal?.aborted ? DENIED.canceled : DENIED.expired };
 }
 
 // la url de consulta de una petición: <url>/<id>?wait=<ms>.
@@ -221,7 +237,7 @@ const pollUrl = (base: string, id: number, waitMs: number): URL => {
 };
 
 // la decisión de la plataforma, sin capturar nada (askPermission lo hace).
-async function decide(args: Obj, cfg: PermissionToolConfig, timing: PermissionTiming): Promise<PermissionAnswer> {
+async function decide(args: Obj, cfg: PermissionToolConfig, timing: PermissionTiming, signal?: AbortSignal): Promise<PermissionAnswer> {
   const { input } = args;
   const toolName = typeof args.tool_name === 'string' ? args.tool_name : '';
   if (!isObj(input) || toolName === '') return deny(DENIED.badCall);
@@ -231,16 +247,16 @@ async function decide(args: Obj, cfg: PermissionToolConfig, timing: PermissionTi
   const deadline = Date.now() + cfg.ttlMs + timing.graceMs;
   const fitted = fitPermissionInput(input);
   const body: PermissionPromptRequest = { segment: cfg.segment, toolName, input: fitted.input, truncated: fitted.truncated, toolUseId };
-  let outcome = await exchange(cfg, timing, { url: new URL(cfg.url), body, waitMs: 0 }, deadline);
+  let outcome = await exchange(cfg, timing, { url: new URL(cfg.url), body, waitMs: 0 }, deadline, signal);
   // i/o secuencial: consulta tras consulta mientras siga pendiente.
   while ('status' in outcome && outcome.status.decision === null) {
     const { id } = outcome.status;
     const startedAt = Date.now();
     const waitMs = Math.max(0, Math.min(cfg.waitMs, deadline - startedAt));
-    outcome = await exchange(cfg, timing, { url: pollUrl(cfg.url, id, waitMs), waitMs }, deadline);
+    outcome = await exchange(cfg, timing, { url: pollUrl(cfg.url, id, waitMs), waitMs }, deadline, signal);
     if ('status' in outcome && outcome.status.id !== id) outcome = { denied: DENIED.invalidReply };
     // una plataforma que contesta «pendiente» al momento no se consulta en bucle.
-    if ('status' in outcome && outcome.status.decision === null) await sleep(Math.min(timing.retryMinMs - (Date.now() - startedAt), deadline - Date.now()));
+    if ('status' in outcome && outcome.status.decision === null) await sleep(Math.min(timing.retryMinMs - (Date.now() - startedAt), deadline - Date.now()), signal);
   }
   if ('denied' in outcome) return deny(outcome.denied);
   return outcome.status.decision === PERMISSION_DECISION.allow
@@ -248,10 +264,11 @@ async function decide(args: Obj, cfg: PermissionToolConfig, timing: PermissionTi
     : deny(outcome.status.message ?? DENIED.byPerson);
 }
 
-/** la respuesta a una llamada del cli (ver cabecera): nunca lanza; un fallo propio es un deny con su motivo. */
-export async function askPermission(args: Obj, cfg: PermissionToolConfig, timing: PermissionTiming = PERMISSION_TIMING): Promise<PermissionAnswer> {
+/** la respuesta a una llamada del cli (ver cabecera): nunca lanza; un fallo propio es un deny con su motivo. `signal` corta la
+ *  espera (un deny de cancelación). */
+export async function askPermission(args: Obj, cfg: PermissionToolConfig, timing: PermissionTiming = PERMISSION_TIMING, signal?: AbortSignal): Promise<PermissionAnswer> {
   try {
-    return await decide(args, cfg, timing);
+    return await decide(args, cfg, timing, signal);
   } catch (err) {
     console.error(`${LOG} la petición de permiso falló: ${(err as Error).message}`);
     return deny(`la petición de permiso falló en el runner (${(err as Error).message}): denegada`);

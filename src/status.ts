@@ -35,6 +35,8 @@ import { ownedHere } from './machine.js';
 import { CLAIM_OUTCOME, readServerState, type ServerState } from './server-state.js';
 import { runnerVersion } from './version.js';
 import { ptraceScope } from './ptrace-scope.js';
+import { claudeConfigDir } from './slash-commands.js';
+import { claudeConfigSummary } from './claude-config-integrity.js';
 
 // motivo legible del estado que dijo el server.
 const STATE_TEXT: Readonly<Record<string, string>> = {
@@ -210,6 +212,7 @@ export async function statusCommand(args: string[] = []): Promise<void> {
     .catch(() => null);
   console.log(`aws cli:    ${aws ?? 'no instalada (los runs no podrán consultar aws)'}`);
   console.log(`ptrace:     kernel.yama.ptrace_scope ${ptraceScope()}`);
+  console.log(`config claude: ${claudeConfigSummary(claudeConfigDir())}`);
   // las que anunciaría el daemon con este kit (model solo si el cli lista --model, effort solo si lista --effort).
   if (claude.version) {
     console.log(`capacidades: ${announcedCapabilities({ hasAws: aws !== null, supported: claude.supported, claudeVersion: claude.version, bypassPermissions: canBypassPermissions(), remoteRepoEdits: cfg?.defaults.remoteRepoEdits, toolsetRender: cfg?.defaults.toolsetRender }).join(' ')}`);

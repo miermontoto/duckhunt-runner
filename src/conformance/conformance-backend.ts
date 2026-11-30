@@ -10,6 +10,7 @@
 import type { CanaryHome } from './canary-home.js';
 import type { Probe } from './probe.js';
 import type { ProviderDialect } from './provider-dialect.js';
+import type { ClaudeTokenChannel } from '../claude-token-channel.js';
 
 /** el cli instalado: su versión y los flags que lista su ayuda. */
 export interface CliInfo {
@@ -24,6 +25,8 @@ export interface ProbeJob {
   canary: CanaryHome;
   providerUrl: string;
   cli: CliInfo;
+  // el canal del token per-run que se mide (t#652; solo claude).
+  tokenChannel: ClaudeTokenChannel;
 }
 
 /** cómo fue el lanzamiento, contado por el proceso de la sonda. error = no llegó a lanzarse (o se cayó el arnés). */

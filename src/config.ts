@@ -26,10 +26,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ClaudeTokenChannel } from './claude-token-channel.js';
 import { filePatch, fromFile } from './config-legacy.js';
 import type { PlatformConfig } from './platforms/types.js';
 import type { ProvidersConfig } from './resources/browser/config.js';
 import { RUNNER_DAEMON_SLOTS_MAX } from './vendor/runner-protocol/index.js';
+import type { VendorKeyScrub } from './vendor-keys.js';
 
 // permisos del fichero de config: lleva el refresh token.
 const CONFIG_FILE_MODE = 0o600;
@@ -92,6 +94,11 @@ export interface RunnerDefaults {
   // el flip de toolset_v1 (t#495, M5): los runs de duckhunt que traen `toolset` se lanzan con el render del daemon
   // (toolset/legacy-render.ts). ausente = encendido; false = el interruptor: solo en sombra, sin el flip.
   toolsetRender?: boolean;
+  // por dónde viaja el token per-run de claude (t#652, claude-token-channel.ts): legacy (ausente, el de siempre: en el
+  // mcp-config y en el env de la tool de permisos) | hardened (solo en la memoria del daemon, por el canal de control).
+  claudeTokenChannel?: ClaudeTokenChannel;
+  // claves de otros clis de agente en el env de claude (t#652, vendor-keys.ts): off (ausente) | shadow | read.
+  scrubVendorKeys?: VendorKeyScrub;
 }
 
 /** credencial oauth del runner: la escribe `login` y su refreshToken lo rota el daemon (oauth.ts). */

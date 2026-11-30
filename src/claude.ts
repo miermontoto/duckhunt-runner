@@ -231,6 +231,9 @@ export interface StreamLine {
   usage?: unknown;
   // solo en rate_limit_event.
   rate_limit_info?: unknown;
+  // t#652: las peticiones del canal de control (control_request / control_cancel_request, control-channel.ts).
+  request_id?: unknown;
+  request?: unknown;
 }
 
 function num(v: unknown): number | null {

@@ -15,6 +15,7 @@ import { ClaudeDriver } from '../../backends/claude/claude-driver.js';
 import type { SegmentIo, SegmentSpec } from '../../backends/agent-driver.js';
 import { parseClaim, PROMPT_PROFILE, RUN_ISOLATION, RUN_KIND, RUN_SEED, type ClaimResponse } from '../../claim.js';
 import { supportedFlags } from '../../claude.js';
+import { resolveTokenChannel } from '../../claude-token-channel.js';
 import { LEGACY_PLATFORM_ID } from '../../paths.js';
 import type { MaterializedRun, RunMcp } from '../../resources/lifecycle.js';
 import { RunLease } from '../../run-lease.js';
@@ -129,6 +130,9 @@ export async function launchClaudeProbe(job: ProbeJob, signal: AbortSignal): Pro
   try {
     driver.info = { version: job.cli.version, supported: supportedFlags(job.cli.flags.join('\n')) };
     driver.start();
+    // t#652: la sonda mide el canal que pide; si este cli no lo cumple, no se mide otro en su lugar.
+    const channel = resolveTokenChannel(job.tokenChannel, driver.info.version, driver.info.supported);
+    if (channel.channel !== job.tokenChannel) throw new Error(channel.warning ?? `canal ${job.tokenChannel} no disponible`);
     claim = parseClaim(probeClaimBody(probe, c, job.providerUrl));
   } catch (err) {
     return failed(err);
@@ -141,7 +145,7 @@ export async function launchClaudeProbe(job: ProbeJob, signal: AbortSignal): Pro
     resourceMcp: NO_MCP,
     lease: new RunLease(claim.run.id),
     platform: { id: LEGACY_PLATFORM_ID, configured: () => [] },
-    defaults: () => ({ model: undefined, maxBudgetUsd: undefined }),
+    defaults: () => ({ model: undefined, maxBudgetUsd: undefined, claudeTokenChannel: job.tokenChannel }),
   };
   signal.addEventListener('abort', () => spec.lease.kill(STOP_REASON), { once: true });
   try {

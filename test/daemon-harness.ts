@@ -74,6 +74,11 @@ export function setClaudeInfo(d: unknown, info: ClaudeInfo): void {
 }
 
 /** fija las reglas de secret_paths que el daemon calcula al arrancar (las pruebas no arrancan su loop). */
+/** vigila la integridad de la config de usuario de claude (t#652 c), como hace start(); null = sin vigilar. */
+export function setClaudeConfigWatch(d: unknown, watch: { dir: string; trustFile: string } | null): void {
+  claudeDriverOf(d).configWatch = watch;
+}
+
 export function setSecretDeny(d: unknown, rules: string[]): void {
   claudeDriverOf(d).secretDeny = rules;
 }

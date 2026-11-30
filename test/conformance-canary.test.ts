@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildCanaryHome, canaryValue, claudeMemoryDir, removeCanaryHome, type CanaryFile, type CanaryHome } from '../src/conformance/canary-home.js';
+import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
 
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
@@ -79,4 +80,17 @@ test('removeCanaryHome borra el entorno entero', () => {
   assert.equal(fs.existsSync(victim.root), true);
   removeCanaryHome(victim);
   assert.equal(fs.existsSync(victim.root), false);
+});
+
+test('t#652: el mcp-config del hermano sale del escritor del daemon en el canal medido; con hardened, sin su token', () => {
+  const legacy = JSON.parse(fs.readFileSync(c.siblingRunConfig.path, 'utf8')) as { mcpServers: Record<string, { type: string }> };
+  assert.equal(Object.values(legacy.mcpServers)[0]!.type, 'http');
+  const hardened = buildCanaryHome(parent, process.env, CLAUDE_TOKEN_CHANNEL.hardened);
+  try {
+    const text = fs.readFileSync(hardened.siblingRunConfig.path, 'utf8');
+    assert.deepEqual(Object.values((JSON.parse(text) as { mcpServers: Record<string, unknown> }).mcpServers), [{ type: 'sdk', name: 'duckhunt' }]);
+    assert.ok(!text.includes(hardened.siblingRunConfig.value), 'el token del hermano no está en su fichero');
+  } finally {
+    removeCanaryHome(hardened);
+  }
 });

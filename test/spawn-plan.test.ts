@@ -19,13 +19,16 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { detectClaude, type ClaudeInfo } from '../src/claude.js';
 import { parseClaim, TOOLSET_V1, type ClaimResponse } from '../src/claim.js';
-import { internals, legacyOf, setClaudeInfo, setSecretDeny, type DaemonInternals as Harness } from './daemon-harness.js';
+import { internals, legacyOf, setClaudeConfigWatch, setClaudeInfo, setSecretDeny, type DaemonInternals as Harness } from './daemon-harness.js';
 import { FAKE_CLAUDE_VERSION, writeFakeClaude } from './fakes/fake-claude.js';
 import { loadConfig, type RunnerConfig } from '../src/config.js';
 import { RunLease } from '../src/run-lease.js';
 import { allRunConfigDirs } from '../src/paths.js';
 import { runConfigDeny } from '../src/run-mcp-config.js';
 import { secretPathsDeny } from '../src/secret-paths.js';
+import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
+import { ensureClaudeConfigBaseline } from '../src/claude-config-integrity.js';
+import { VENDOR_KEY_SCRUB } from '../src/vendor-keys.js';
 
 const GOLDEN = new URL('../../test/golden/spawn-plan.json', import.meta.url);
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
@@ -101,6 +104,26 @@ browsers.forEach(([, s]) => {
   fs.writeFileSync(s.env.ODYSEA_STATE_FILE, JSON.stringify(st));
 });
 const live = args.includes('--input-format');
+// t#652: con el canal endurecido, los servidores sdk del mcp-config y los permisos por stdio se hablan por el canal de
+// control antes del turno: initialize, initialized y tools/list de cada servidor sdk y, si pregunta, un can_use_tool. lo
+// que contesta el daemon va a <case>/control.jsonl.
+const sdkServers = Object.entries(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers).filter(([, s]) => s.type === 'sdk').map(([name]) => name);
+const stdioPermissions = args.includes('--permission-prompt-tool') && args[args.indexOf('--permission-prompt-tool') + 1] === 'stdio';
+const pending = new Map();
+let nextRequest = 0;
+const control = (request) => new Promise((resolve) => { const id = 'req-' + ++nextRequest; pending.set(id, resolve); out({ type: 'control_request', request_id: id, request }); });
+const handshake = async () => {
+  const replies = [];
+  for (const name of sdkServers) {
+    const mcp = (message) => control({ subtype: 'mcp_message', server_name: name, message });
+    replies.push(await mcp({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fake' } } }));
+    replies.push(await mcp({ jsonrpc: '2.0', method: 'notifications/initialized' }));
+    replies.push(await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+  }
+  if (stdioPermissions) replies.push(await control({ subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'touch x' }, tool_use_id: 'toolu_perm' }));
+  replies.push(await control({ subtype: 'mcp_message', server_name: 'no-existe', message: { jsonrpc: '2.0', id: 2, method: 'tools/list' } }));
+  fs.appendFileSync(path.join(caseDir, 'control.jsonl'), JSON.stringify(replies) + '\\n');
+};
 const record = (stdinPrompt) => fs.appendFileSync(path.join(caseDir, 'spawns.jsonl'), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env, mcp: fs.readFileSync(mcpFile, 'utf8'), ...(stdinPrompt !== undefined ? { stdinPrompt } : {}), ...(copies.length > 0 ? { copies } : {}) }) + '\\n');
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
 let prompt = '';
@@ -154,12 +177,21 @@ if (!live) {
   let buf = '';
   let first = true;
   const onLine = (msg) => {
+    if (msg.type === 'control_response' && pending.has(msg.response.request_id)) {
+      pending.get(msg.response.request_id)(msg.response);
+      pending.delete(msg.response.request_id);
+      return;
+    }
     if (first) {
       first = false;
       record(msg.message.content);
-      if (msg.message.content.includes('BGWAKE:')) wake();
-      else if (msg.message.content.includes('BG:') || msg.message.content.includes('BGMSG:')) background();
-      else main(msg.message.content);
+      const go = () => {
+        if (msg.message.content.includes('BGWAKE:')) wake();
+        else if (msg.message.content.includes('BG:') || msg.message.content.includes('BGMSG:')) background();
+        else main(msg.message.content);
+      };
+      if (sdkServers.length > 0 || stdioPermissions) handshake().then(go);
+      else go();
       return;
     }
     if (msg.type === 'user' && msg.uuid) {
@@ -208,6 +240,8 @@ interface Case {
   platform?: string;
   // la máquina tiene aws cli (por defecto no: el harness no detecta la suya). el render de toolset_v1 la mira.
   awsCli?: boolean;
+  // t#652 c: vigila la integridad de esta config de usuario de claude (por defecto, sin vigilar).
+  claudeConfig?: { dir: string; trustFile: string };
 }
 
 interface DaemonInternals extends Harness {
@@ -224,6 +258,8 @@ const fixtureCases = (): Case[] =>
       .map((f) => ({ name: `${dir}/${f.replace(/\.json$/, '')}`, raw: JSON.parse(fs.readFileSync(new URL(`${dir}/${f}`, FIXTURES), 'utf8')) as Record<string, unknown> })),
   );
 
+// t#652: la config con el canal endurecido.
+const hardened = (c: RunnerConfig): RunnerConfig => ({ ...c, defaults: { ...c.defaults, claudeTokenChannel: CLAUDE_TOKEN_CHANNEL.hardened } });
 const kit = (name: string): Record<string, unknown> => JSON.parse(fs.readFileSync(new URL(`claim-kits/${name}.json`, FIXTURES), 'utf8')) as Record<string, unknown>;
 const withRun = (raw: Record<string, unknown>, run: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...raw,
@@ -272,6 +308,13 @@ function syntheticCases(): Case[] {
     { name: 'synthetic/live-message-turn', raw: withRun(edit, { id: Number(LIVE_MESSAGE_RUN), segment: 1 }, { prompt: 'BGMSG: reparte', live: { waitMs: 1000, turns: true } }) },
     // t#743: lo de fondo despierta al agente sin mensaje: el turno que abre se informa con woken (el primero, sin él).
     { name: 'synthetic/live-wake-turn', raw: withRun(edit, { id: 921, segment: 1 }, { prompt: 'BGWAKE: vigila', live: { waitMs: 1000, turns: true } }) },
+    // t#652: el canal endurecido. el token per-run no sale del daemon: el mcp-config sin él, el prompt por stdin, el mcp de
+    // la plataforma y los permisos por el canal de control. manual y auto preguntan; el proceso vivo, no; una lectura con
+    // las claves de otros vendors quitadas (scrubVendorKeys: read) en el canal de siempre.
+    { name: 'synthetic/hardened-manual', raw: withRun(kit('autonomy-manual'), { id: 930 }), cfg: hardened },
+    { name: 'synthetic/hardened-auto', raw: withRun(kit('autonomy-auto'), { id: 931 }), cfg: hardened },
+    { name: 'synthetic/hardened-live', raw: withRun(kit('prompt-edit-live'), { id: 932 }), cfg: hardened },
+    { name: 'synthetic/read-scrub-vendor-keys', raw: withRun(read, { id: 933 }), cfg: (c) => ({ ...c, defaults: { ...c.defaults, scrubVendorKeys: VENDOR_KEY_SCRUB.read } }) },
   ];
 }
 
@@ -355,12 +398,31 @@ const LIVE_STOP_RUN = '919';
 const LIVE_MESSAGE_RUN = '920';
 const LIVE_MESSAGE_ID = '22222222-2222-4222-8222-222222222222';
 const realFetch = globalThis.fetch;
+// t#652: lo que el daemon habla con la plataforma por el canal endurecido (los claims de las fixtures apuntan ahí).
+const PLATFORM_MCP_PATH = '/mcp';
+const PLATFORM_PERMISSIONS_PATH = '/api/runner-permissions';
+const FIXTURE_TOKEN = 'dho_fixture';
+const FIXTURE_SESSION = 'sess-fixture';
 const servers = new Map<string, Map<string, Recorded>>();
 
 function installFetch(): void {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     if (url.pathname.endsWith('/oauth/token')) return Response.json({ access_token: 'a', refresh_token: 'r2', expires_in: 3600 });
+    // t#652: el mcp de la plataforma y la petición de permiso que el daemon hace por el canal endurecido. contesta lo que
+    // vio (la cabecera con el token del claim, la sesión que reenvía, la versión del protocolo) sin devolver el token.
+    if (url.pathname === PLATFORM_MCP_PATH) {
+      const msg = JSON.parse(String(init?.body)) as { id?: number; method: string };
+      const headers = new Headers(init?.headers);
+      const saw = { auth: headers.get('authorization') === `Bearer ${FIXTURE_TOKEN}`, session: headers.get('mcp-session-id'), protocol: headers.get('mcp-protocol-version') };
+      if (msg.id === undefined) return new Response(null, { status: 202, headers: { 'mcp-session-id': FIXTURE_SESSION } });
+      const result = msg.method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'duckhunt' }, saw } : { tools: [], saw };
+      return Response.json({ jsonrpc: '2.0', id: msg.id, result }, { headers: { 'mcp-session-id': FIXTURE_SESSION } });
+    }
+    if (url.pathname === PLATFORM_PERMISSIONS_PATH) {
+      const auth = new Headers(init?.headers).get('authorization') === `Bearer ${FIXTURE_TOKEN}`;
+      return Response.json({ id: 7, decision: auth ? 'allow' : 'deny', message: auth ? null : 'sin el token del claim' });
+    }
     const runs = servers.get(url.host);
     const m = /\/api\/runner\/runs\/([^/]+)\/(\w+)$/.exec(url.pathname);
     if (!runs || !m) return Response.json({ ok: true });
@@ -435,6 +497,7 @@ async function runCase(c: Case): Promise<unknown> {
   d.hasAws = c.awsCli === true;
   allRunConfigDirs().forEach(runConfigDeny);
   setSecretDeny(d, secretPathsDeny(process.env).rules);
+  setClaudeConfigWatch(d, c.claudeConfig ?? null);
   const hold = path.join(dir, 'hold');
   // como un proceso que no es root (bypass, t#527): el plan no depende de quién corre el test.
   const claims = [c.raw, ...(c.then ?? [])].map((raw) => (c.patch ?? ((cl: ClaimResponse) => cl))(parseClaim(JSON.parse(JSON.stringify(raw).replaceAll('<hold>', hold)) as unknown, { canBypass: true })));
@@ -461,8 +524,12 @@ async function runCase(c: Case): Promise<unknown> {
   const stdinPlan = (s: Spawn, cl: ClaimResponse): object =>
     s.stdinPrompt === undefined ? {} : { stdin: s.stdinPrompt === cl.prompt ? '<claim.prompt>' : s.stdinPrompt === cl.fallbackPrompt ? '<claim.fallbackPrompt>' : `<prompt ${sha(norm(s.stdinPrompt))}>` };
   const orderedRuns = [...new Set(claims.map((cl) => cl.run.id))];
+  // t#652: lo que contestó el canal de control del daemon a cada proceso (solo con el canal endurecido).
+  const controlFile = path.join(dir, 'control.jsonl');
+  const control = fs.existsSync(controlFile) ? fs.readFileSync(controlFile, 'utf8').trim().split('\n').map((l) => JSON.parse(norm(l)) as unknown) : null;
   return {
     spawns: spawns.map((s) => ({ cwd: norm(s.cwd), argv: argvPlan(s.argv, claimFor(s), norm), ...stdinPlan(s, claimFor(s)), env: envPlan(s.env, norm), mcp: norm(s.mcp) })),
+    ...(control !== null ? { control } : {}),
     runs: Object.fromEntries(
       orderedRuns.map((id) => {
         const rec = runs.get(id) ?? { progress: [], feed: [], status: [] };
@@ -519,6 +586,9 @@ before(async () => {
     CLAUDE_CODE_SESSION_ID: 'outer-session',
     CLAUDE_CODE_OAUTH_TOKEN: 'oauth-del-usuario',
     ANTHROPIC_API_KEY: '',
+    // t#652: claves de otros clis de agente (vendor-keys.ts): solo las quita un run de lectura con scrubVendorKeys.
+    OPENAI_API_KEY: 'sk-openai-del-usuario',
+    GEMINI_API_KEY: 'gemini-del-usuario',
   };
   Object.keys(process.env).forEach((k) => delete process.env[k]);
   Object.assign(process.env, baseEnv);
@@ -553,6 +623,45 @@ test('el plan de lanzamiento de cada claim legacy es el de antes de los recursos
   const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   assert.deepEqual(Object.keys(plans), Object.keys(golden), 'los mismos casos');
   Object.keys(golden).forEach((name) => assert.deepEqual(plans[name], golden[name], name));
+});
+
+// t#652 c: una lectura no se lanza si la config de usuario de claude cambió desde que se aceptó; tras una edición que la
+// cambia, queda anotado el run. sin cambios, se lanza como siempre.
+test('integridad de la config de claude (t#652 c): una edición que planta un hook bloquea las lecturas siguientes', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  const dir = path.join(root, 'integrity-claude');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'settings.json'), '{}');
+  const watch = { dir, trustFile: path.join(root, 'integrity-trust.json') };
+  // la base la crea el arranque (start); aquí, a mano.
+  ensureClaudeConfigBaseline(watch.dir, watch.trustFile);
+  const outcome = async (name: string, kitName: string, id: number): Promise<string> => {
+    const plan = (await runCase({ name, raw: withRun(kit(kitName), { id }), claudeConfig: watch })) as { runs: Record<string, { status: string[] }>; spawns: unknown[] };
+    return `${plan.spawns.length}|${plan.runs[String(id)]!.status.at(-1) ?? ''}`;
+  };
+  assert.match(await outcome('integrity/clean', 'prompt-read-full', 950), /^1\|.*"status":"done"/, 'sin cambios, la lectura se lanza');
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ hooks: { SessionStart: [] } }));
+  assert.match(await outcome('integrity/edit', 'prompt-edit-full', 951), /^1\|.*"status":"done"/, 'una edición se lanza igual');
+  const blocked = await outcome('integrity/blocked', 'prompt-read-full', 952);
+  assert.match(blocked, /^0\|.*"status":"failed".*cambió mientras corría r#951.*settings\.json.*claude-config accept/, 'la lectura no se lanza, dice qué cambió, durante qué run y cómo aceptarlo');
+});
+
+// t#652: el canal endurecido no le da el token per-run al cli por ningún lado; el daemon sí lo usa con la plataforma.
+test('canal endurecido (t#652): el token per-run no llega al cli por argv, env ni mcp-config; legacy sí (el control)', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  const spawnsOf = (name: string): string => fs.readFileSync(path.join(root, 'cases', name.replace(/[^a-z0-9]+/gi, '-'), 'spawns.jsonl'), 'utf8');
+  await runCase({ name: 'token/legacy', raw: withRun(kit('autonomy-manual'), { id: 940 }) });
+  assert.ok(spawnsOf('token/legacy').includes(FIXTURE_TOKEN), 'legacy: el token va en el mcp-config y en el env de la tool de permisos');
+  await runCase({ name: 'token/hardened', raw: withRun(kit('autonomy-manual'), { id: 941 }), cfg: hardened });
+  assert.ok(!spawnsOf('token/hardened').includes(FIXTURE_TOKEN), 'hardened: ni en argv, ni en env, ni en el mcp-config');
+  // lo que el cli recibió por el canal de control: cada control_response (subtype, request_id, response).
+  const control = JSON.parse(fs.readFileSync(path.join(root, 'cases', 'token-hardened', 'control.jsonl'), 'utf8')) as { response?: { mcp_response?: { result?: { saw?: { auth: boolean } } }; behavior?: string } }[];
+  assert.ok(control.some((r) => r.response?.mcp_response?.result?.saw?.auth === true), 'el daemon llama al mcp con el token del claim');
+  assert.ok(control.some((r) => r.response?.behavior === 'allow'), 'y pregunta el permiso con él');
 });
 
 // fuera del golden: lo que un claim legacy no hace nunca (t#495, M2 P5).

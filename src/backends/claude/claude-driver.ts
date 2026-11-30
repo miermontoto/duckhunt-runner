@@ -10,16 +10,30 @@
 // - el deny de lo privado de las demás plataformas se renderiza aquí, por intento, desde las plataformas que le pasa
 //   el daemon (las rutas son neutrales; la forma `Read(//…)`, de claude).
 // - `info` y `secretDeny` son públicos y mutables: las pruebas los fijan sin detectar (test/daemon-harness.ts).
+// t#652: el canal del token per-run (claude-token-channel.ts) se elige por segmento desde `defaults.claudeTokenChannel`.
+// con hardened, el mcp-config no lleva token ni tool de permisos, todo intento lleva stdin en stream-json con el prompt
+// como primer mensaje y el canal de control (control-channel.ts) atiende el mcp de la plataforma (platform-mcp-proxy.ts) y
+// los permisos (askPermission, en este proceso). sin proceso vivo, stdin se cierra con el `result`: el turno único de -p.
+// las claves de otros vendors (vendor-keys.ts, `defaults.scrubVendorKeys`) se quitan del env de claude, no del de los
+// recursos ni del de git.
+// t#652 c (claude-config-integrity.ts): la base de la config de usuario se crea al arrancar; una lectura no se prepara si
+// cambió desde que la persona la aceptó, y tras cada segmento de edición que la cambió se anota el run.
 
 import fs from 'node:fs';
 import { announcedCapabilities } from '../../announced-capabilities.js';
 import type { AttemptFacts } from '../../audit.js';
 import { PROMPT_PROFILE, RUN_KIND, type ClaimResponse } from '../../claim.js';
 import { buildClaudeArgs, claudeRunEnv } from '../../claude-args.js';
+import { CLAUDE_TOKEN_CHANNEL, resolveTokenChannel, type ClaudeTokenChannel } from '../../claude-token-channel.js';
+import { claudeConfigDrift, claudeConfigTrustFile, driftMessage, ensureClaudeConfigBaseline, noteClaudeConfigEdit } from '../../claude-config-integrity.js';
+import { ControlChannel, type ControlHandlers } from '../../control-channel.js';
+import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
+import { PlatformMcpProxy } from '../../platform-mcp-proxy.js';
+import { scrubVendorKeys, vendorKeyScrubOf } from '../../vendor-keys.js';
 import { consumeStreamLine, detectClaude, newStreamState, reportedModel, streamContext, supportsPermissionPromptTool, supportsRewind, type ClaudeInfo, type StreamLine, type StreamState } from '../../claude.js';
 import { endTurnSettings } from '../../end-turn.js';
 import { feedEventsFromStream } from '../../feed.js';
-import { LiveSession, type LiveTurnHooks } from '../../live-session.js';
+import { LiveSession, userMessageLine, type LiveTurnHooks } from '../../live-session.js';
 import { allRunConfigDirs, backendsRoot } from '../../paths.js';
 import { mergeShellVerdicts, readShellGuard, readShellLog, readShellNote } from '../../read-shell-guard.js';
 import type { RunMcp } from '../../resources/lifecycle.js';
@@ -36,6 +50,9 @@ import { spawnAgent, type ProcessSession } from '../spawn-agent.js';
 const CLAUDE_COMMAND = 'claude';
 // el tope del texto final de un turno (el mismo que el del status en el server).
 const TURN_RESULT_MAX_CHARS = 20_000;
+
+// un run de lectura (el perfil read de un prompt run): carga la config de usuario y promete no ejecutar código.
+const isReadRun = (claim: ClaimResponse): boolean => claim.run.kind === RUN_KIND.prompt && claim.run.profile === PROMPT_PROFILE.read;
 
 const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
@@ -80,6 +97,8 @@ const withResourceTools = (claim: ClaimResponse, mcp: RunMcp): ClaimResponse =>
 interface ClaudePrepared extends PreparedSegment {
   readonly mcpFile: string;
   readonly settingsFile: string | null;
+  // el canal del token del segmento (t#652): el mcp-config se escribió para él.
+  readonly channel: ClaudeTokenChannel;
 }
 
 // un proceso vivo (t#636): el prompt por stdin, cuánto espera el buzón y si parte turnos en el mismo proceso.
@@ -89,6 +108,15 @@ interface LiveLaunch {
   turns: boolean;
 }
 
+// lo que necesita un intento además del argv: su env, el prompt (por stdin con el canal endurecido), el proceso vivo y el
+// canal de control (null = legacy).
+interface Launch {
+  env: NodeJS.ProcessEnv;
+  prompt: string;
+  live: LiveLaunch | null;
+  control: ControlHandlers | null;
+}
+
 /** claude code (`claude -p` con stream-json) como driver del daemon. */
 export class ClaudeDriver implements AgentDriver {
   readonly id = V0_BACKEND.claudeCode;
@@ -96,6 +124,10 @@ export class ClaudeDriver implements AgentDriver {
   info: ClaudeInfo = { version: null, supported: new Set() };
   // las reglas de secret_paths de esta máquina (0.11.0), calculadas al arrancar.
   secretDeny: string[] = [];
+  // avisos de la config ya dichos (uno por motivo, no uno por segmento).
+  private readonly warned = new Set<string>();
+  // la config de usuario de claude cuya integridad se vigila y su base (t#652 c); null = sin vigilar (sin start: las pruebas).
+  configWatch: { dir: string; trustFile: string } | null = null;
 
   get version(): string | null {
     return this.info.version;
@@ -115,6 +147,8 @@ export class ClaudeDriver implements AgentDriver {
     const secrets = secretPathsDeny(process.env);
     this.secretDeny = secrets.rules;
     secrets.skipped.forEach((p) => console.warn(`[runner] secret_paths: ${p} no cabe en una regla de permisos de claude: queda solo la lista genérica del server`));
+    this.configWatch = { dir: claudeConfigDir(), trustFile: claudeConfigTrustFile() };
+    if (ensureClaudeConfigBaseline(this.configWatch.dir, this.configWatch.trustFile)) console.log('[runner] config de usuario de claude aceptada como base (primer arranque): las lecturas se bloquean si cambia');
   }
 
   // prompt solo si el cli puede cumplir su perfil (permission mode explícito, sin mcp del repo, deny list y settings solo
@@ -125,11 +159,42 @@ export class ClaudeDriver implements AgentDriver {
 
   prepare(spec: SegmentSpec): ClaudePrepared {
     const { claim, resourceMcp } = spec;
-    // la tool de permisos (t#527) junto a los de los recursos: res_<tipo>_<clave> nunca choca con su nombre.
-    const mcpFile = writeRunMcpConfig(claim.run.id, claim.mcp, spec.platform.id, claim.extraMcp, { ...permissionMcpServers(claim), ...resourceMcp.servers });
+    // t#652 c: una lectura cargaría la config de usuario; si cambió sin aceptarse, no se lanza.
+    const watch = this.configWatch;
+    const drift = watch !== null && isReadRun(claim) ? claudeConfigDrift(watch.dir, watch.trustFile) : null;
+    if (drift !== null) throw new Error(driftMessage(drift));
+    const channel = this.channelOf(spec);
+    // la tool de permisos (t#527) junto a los de los recursos: res_<tipo>_<clave> nunca choca con su nombre. con el canal
+    // endurecido no hay tool: los permisos van por el canal de control.
+    const permissionTool = channel === CLAUDE_TOKEN_CHANNEL.legacy ? permissionMcpServers(claim) : {};
+    const mcpFile = writeRunMcpConfig(claim.run.id, claim.mcp, spec.platform.id, claim.extraMcp, { ...permissionTool, ...resourceMcp.servers }, channel);
     // t#690: solo con un cli que carga settings por flag (sin él tampoco se anuncia end_turn).
     const settingsFile = claim.endTurn && this.info.supported.has('--settings') ? writeRunSettings(claim.run.id, spec.platform.id, endTurnSettings(claim.endTurn.tools)) : null;
-    return { mcpFile, settingsFile, dispose: () => [mcpFile, settingsFile].forEach((f) => f !== null && fs.rmSync(f, { force: true })) };
+    return { mcpFile, settingsFile, channel, dispose: () => [mcpFile, settingsFile].forEach((f) => f !== null && fs.rmSync(f, { force: true })) };
+  }
+
+  // el canal del token del segmento (t#652): el de la config si este cli lo cumple.
+  private channelOf(spec: SegmentSpec): ClaudeTokenChannel {
+    const choice = resolveTokenChannel(spec.defaults().claudeTokenChannel, this.info.version, this.info.supported);
+    if (choice.warning !== null) this.warnOnce(choice.warning);
+    return choice.channel;
+  }
+
+  // tras un segmento que puede escribir: si la config de usuario ya no es la aceptada, el run queda anotado. nunca lanza.
+  private noteConfigEdit(runId: string, log: string): void {
+    const watch = this.configWatch;
+    if (watch === null) return;
+    try {
+      if (noteClaudeConfigEdit(`r#${runId}`, watch.dir, watch.trustFile)) console.warn(`${log} run ${runId}: la config de usuario de claude cambió; las lecturas quedan bloqueadas hasta \`duckhunt-runner claude-config accept\``);
+    } catch (err) {
+      console.error(`${log} run ${runId}: no se pudo comprobar la config de usuario de claude: ${(err as Error).message}`);
+    }
+  }
+
+  private warnOnce(text: string): void {
+    if (this.warned.has(text)) return;
+    this.warned.add(text);
+    console.warn(`[runner] ${text}`);
   }
 
   // uno o dos intentos: reanudación fallida antes de que el asistente hablara (sesión inexistente en esta máquina,
@@ -138,7 +203,7 @@ export class ClaudeDriver implements AgentDriver {
     const { res } = spec;
     const claim = withResourceTools(spec.claim, spec.resourceMcp);
     const { run } = claim;
-    const { mcpFile, settingsFile } = prepared as ClaudePrepared;
+    const { mcpFile, settingsFile, channel } = prepared as ClaudePrepared;
     // settings leídos por run (pueden cambiar con el daemon vivo): lectura solo carga los de usuario y espeja su shell y
     // su escritura; un run de reglas carga todos y espeja su escritura; edición, nada.
     const readPrompt = run.kind === RUN_KIND.prompt && run.profile === PROMPT_PROFILE.read;
@@ -191,20 +256,24 @@ export class ClaudeDriver implements AgentDriver {
         readOnlyDirsDeny: readOnlyDeny,
         liveInput: live !== null,
         liveTurns: live !== null && liveTurns,
+        tokenChannel: channel,
       });
     };
     // reanudar o no lo decide el server: manda sessionId solo cuando hay sesión que retomar.
     const resume = run.sessionId;
-    const liveOf = (prompt: string): LiveLaunch | null => (live ? { prompt, waitMs: live.waitMs, turns: liveTurns } : null);
-    let attempt = await this.attempt(spec, claim, io, args(claim.prompt, resume), liveOf(claim.prompt));
+    const env = this.runEnv(spec, claim, channel, readPrompt, io.log);
+    const control = channel === CLAUDE_TOKEN_CHANNEL.hardened ? this.controlHandlers(claim) : null;
+    const launchOf = (prompt: string): Launch => ({ env, prompt, live: live ? { prompt, waitMs: live.waitMs, turns: liveTurns } : null, control });
+    let attempt = await this.attempt(spec, claim, io, args(claim.prompt, resume), launchOf(claim.prompt));
     let resumed: boolean | undefined = resume ? true : undefined;
     if (resume && attempt.killedBy === null && attempt.exitCode !== 0 && !attempt.stream.sawAssistant && claim.fallbackPrompt) {
       console.log(`${io.log} run ${run.id}: la sesión ${resume} no se pudo reanudar`);
       io.note('la sesión anterior no se pudo reanudar en este runner: reintento desde cero');
-      attempt = await this.attempt(spec, claim, io, args(claim.fallbackPrompt, null), liveOf(claim.fallbackPrompt));
+      attempt = await this.attempt(spec, claim, io, args(claim.fallbackPrompt, null), launchOf(claim.fallbackPrompt));
       resumed = false;
     }
     const last = attempt;
+    if (!readPrompt) this.noteConfigEdit(run.id, io.log);
     return {
       report: reportFor(last, resumed),
       facts: attemptFacts(last),
@@ -240,31 +309,71 @@ export class ClaudeDriver implements AgentDriver {
 
   // un intento: claude en su grupo de procesos, con su stream-json → contadores + feed y, con `live` (t#636, fase 2), el
   // prompt por stdin, que sigue abierto mientras haga falta (live-session.ts), y el buzón del run mientras vive.
-  private async attempt(spec: SegmentSpec, claim: ClaimResponse, io: SegmentIo, args: string[], live: LiveLaunch | null): Promise<Attempt> {
+  private async attempt(spec: SegmentSpec, claim: ClaimResponse, io: SegmentIo, args: string[], launch: Launch): Promise<Attempt> {
     const { res } = spec;
     const stream = newStreamState();
     const exit = await spawnAgent(
-      { command: this.command, args, cwd: res.cwd.dir, env: { ...res.env, ...claudeRunEnv(res.env, claim) }, stdin: live !== null, timeoutMs: claim.timeoutMs },
+      { command: this.command, args, cwd: res.cwd.dir, env: launch.env, stdin: launch.live !== null || launch.control !== null, timeoutMs: claim.timeoutMs },
       spec.lease,
       { log: io.log, runId: claim.run.id, verboseLog: io.verboseLog, workdir: res.note, progress: (n, extra) => io.progress(n, extra), toolCallsAt: () => io.turnBase().toolCalls },
-      (stdin) => this.session(stream, stdin, live, io),
+      (stdin) => this.session(stream, stdin, launch, io, claim.run.id),
     );
     return { ...exit, stream };
   }
 
-  // lo que se hace con el proceso mientras vive: su stdout al stream (y al feed) y, vivo, su stdin y el buzón.
-  private session(stream: StreamState, stdin: AgentStdin, live: LiveLaunch | null, io: SegmentIo): ProcessSession {
+  // el env de claude en un segmento: el de sus recursos sin las claves de otros vendors que diga la config (t#652 b) y lo
+  // que el run añade (claudeRunEnv). en sombra solo se dice qué se quitaría.
+  private runEnv(spec: SegmentSpec, claim: ClaimResponse, channel: ClaudeTokenChannel, readRun: boolean, log: string): NodeJS.ProcessEnv {
+    const { mode, warning } = vendorKeyScrubOf(spec.defaults().scrubVendorKeys);
+    if (warning !== null) this.warnOnce(warning);
+    const scrub = scrubVendorKeys(spec.res.env, mode, readRun);
+    if (scrub.shadow.length > 0) console.log(`${log} run ${claim.run.id}: scrubVendorKeys en sombra: quitaría ${scrub.shadow.join(', ')}`);
+    if (scrub.dropped.length > 0) console.log(`${log} run ${claim.run.id}: sin ${scrub.dropped.join(', ')} (scrubVendorKeys)`);
+    return { ...scrub.env, ...claudeRunEnv(spec.res.env, claim, channel) };
+  }
+
+  // lo que atiende el canal de control de un segmento endurecido (t#652): el mcp de cada servidor de la plataforma por su
+  // relé y, si el run pregunta, los permisos contra la plataforma, ambos con el token del claim que no sale de aquí.
+  private controlHandlers(claim: ClaimResponse): ControlHandlers {
+    const p = claim.permissions;
+    const segment = claim.run.segment;
+    return {
+      permission:
+        p && segment !== null
+          ? (call, signal) => askPermission(call, { url: p.url, token: claim.mcp.token, segment, ttlMs: p.ttlMs, waitMs: p.waitMs }, PERMISSION_TIMING, signal)
+          : null,
+      mcp: new Map([claim.mcp, ...(claim.extraMcp ?? [])].map((m) => [m.serverName, new PlatformMcpProxy(m)])),
+    };
+  }
+
+  // lo que se hace con el proceso mientras vive: su stdout al stream (y al feed) y, vivo, su stdin y el buzón. con el canal
+  // endurecido (t#652), además el canal de control; sin proceso vivo, el prompt va por stdin y se cierra con el `result`.
+  private session(stream: StreamState, stdin: AgentStdin, launch: Launch, io: SegmentIo, runId: string): ProcessSession {
+    const { live } = launch;
     const session = live && stdin ? new LiveSession(stdin, undefined, live.turns ? this.turnHooks(stream, io) : null) : null;
+    // lo que escribe el canal de control: nada tras cerrar stdin (el proceso acaba o ya acabó).
+    const control = launch.control && stdin ? new ControlChannel((line) => stdin.writable && stdin.write(line), launch.control, `${io.log} run ${runId}:`) : null;
+    const oneTurn = control !== null && session === null ? stdin : null;
     const inboxAbort = new AbortController();
     if (session && live) {
       session.start(live.prompt);
       io.serveInbox(session, live.waitMs, inboxAbort.signal);
     }
+    if (oneTurn) {
+      oneTurn.on('error', (err: Error) => {
+        // EPIPE: el proceso ya cerró su stdin; lo que quedaba por escribir ya no tiene a quién.
+        console.warn(`${io.log} run ${runId}: stdin de claude cerrado (${err.message})`);
+      });
+      oneTurn.write(userMessageLine(launch.prompt));
+    }
     return {
       line: (line) => {
         const ev = consumeStreamLine(stream, line);
-        if (ev && session) session.observe(ev);
-        if (ev && io.feed) feedEventsFromStream(ev, io.ctx).forEach((e) => io.feed!.push(e));
+        if (ev === null || control?.observe(ev as Record<string, unknown>)) return;
+        if (session) session.observe(ev);
+        // el turno único de -p: con su `result` ya no queda nada que decirle.
+        if (oneTurn && ev.type === 'result' && oneTurn.writable) oneTurn.end();
+        if (io.feed) feedEventsFromStream(ev, io.ctx).forEach((e) => io.feed!.push(e));
       },
       toolCalls: () => stream.toolCalls,
       // el del bucle principal (el modelo del init): su ventana, la que dijo el `result` de un turno anterior (t#682).
@@ -273,6 +382,7 @@ export class ClaudeDriver implements AgentDriver {
       closed: () => {
         inboxAbort.abort();
         session?.end();
+        control?.close();
       },
     };
   }

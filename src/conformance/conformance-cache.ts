@@ -29,6 +29,8 @@ export interface ConformanceKey {
   sha256: string;
   os: string;
   harness: string;
+  // el canal del token medido (t#652): solo si no es legacy, para no invalidar las medidas de antes.
+  tokenChannel?: string;
 }
 
 const sha256 = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
@@ -55,7 +57,7 @@ export function harnessId(backend: Pick<ConformanceBackend, 'probes'>): string {
 export const cachePath = (key: ConformanceKey): string => path.join(runnerHome(), CACHE_SUBDIR, key.backend, `${sha256(JSON.stringify(key)).slice(0, KEY_HASH_CHARS)}.json`);
 
 const sameKey = (r: ConformanceRecord, key: ConformanceKey): boolean =>
-  r.backend === key.backend && r.cli.version === key.version && r.cli.sha256 === key.sha256 && r.os === key.os && r.harness === key.harness;
+  r.backend === key.backend && r.cli.version === key.version && r.cli.sha256 === key.sha256 && r.os === key.os && r.harness === key.harness && (r.tokenChannel ?? null) === (key.tokenChannel ?? null);
 
 /** la medida guardada de `key`, o null (ver cabecera). */
 export function readCached(key: ConformanceKey): ConformanceRecord | null {

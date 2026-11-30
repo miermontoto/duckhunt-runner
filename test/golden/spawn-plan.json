@@ -13992,5 +13992,580 @@
         "/.duckhunt/"
       ]
     }
+  },
+  "synthetic/hardened-manual": {
+    "spawns": [
+      {
+        "cwd": "<case>/checkout/.duckhunt/worktrees/conv-930",
+        "argv": [
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--input-format",
+          "stream-json",
+          "--verbose",
+          "--forward-subagent-text",
+          "--mcp-config",
+          "<case>/home/run-config/mcp-930-<rand>.json",
+          "--strict-mcp-config",
+          "--allowedTools",
+          {
+            "allowed": "5240f94c0d990cb6",
+            "count": 105,
+            "notFromClaim": [],
+            "dropped": []
+          },
+          "--disallowedTools",
+          {
+            "disallowed": "3768c6ff19cd11e0",
+            "count": 3,
+            "notFromClaim": [
+              "Read(/<case>/home/backends/**)",
+              "Read(/<case>/home/run-config/**)"
+            ]
+          },
+          "--permission-mode",
+          "default",
+          "--permission-prompt-tool",
+          "stdio"
+        ],
+        "stdin": "<claim.prompt>",
+        "env": {
+          "set": {
+            "AWS_PAGER": "",
+            "DUCKHUNT_RUNNER_CONFIG": "<case>/runner.json",
+            "DUCKHUNT_RUNNER_HOME": "<case>/home",
+            "GIT_TERMINAL_PROMPT": "0"
+          },
+          "removed": [
+            "ANTHROPIC_API_KEY",
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID"
+          ]
+        },
+        "mcp": "{\"mcpServers\":{\"duckhunt\":{\"type\":\"sdk\",\"name\":\"duckhunt\"}}}"
+      }
+    ],
+    "control": [
+      [
+        {
+          "subtype": "success",
+          "request_id": "req-1",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 0,
+              "result": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {
+                  "tools": {}
+                },
+                "serverInfo": {
+                  "name": "duckhunt"
+                },
+                "saw": {
+                  "auth": true,
+                  "session": null,
+                  "protocol": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-2",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "result": {},
+              "id": 0
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-3",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "result": {
+                "tools": [],
+                "saw": {
+                  "auth": true,
+                  "session": "sess-fixture",
+                  "protocol": "2025-06-18"
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-4",
+          "response": {
+            "behavior": "allow",
+            "updatedInput": {
+              "command": "touch x"
+            }
+          }
+        },
+        {
+          "subtype": "error",
+          "request_id": "req-5",
+          "error": "servidor mcp desconocido en este segmento"
+        }
+      ]
+    ],
+    "runs": {
+      "930": {
+        "progress": [
+          "{\"toolCalls\":0,\"workdir\":\"origin/main@<sha>\",\"segment\":1}"
+        ],
+        "feed": [
+          {
+            "kind": "system",
+            "body": "origin/main@<sha>",
+            "seq": 1
+          },
+          {
+            "kind": "text",
+            "body": "miro el repo",
+            "seq": 2
+          },
+          {
+            "kind": "tool",
+            "tool": "Read",
+            "body": "README.md",
+            "seq": 3
+          }
+        ],
+        "status": [
+          "{\"status\":\"done\",\"toolCalls\":1,\"costUsd\":0.5,\"numTurns\":2,\"sessionId\":\"sess-new\",\"model\":\"claude-opus-5-5\",\"result\":\"hecho\",\"segment\":1}"
+        ]
+      }
+    },
+    "left": {
+      "runConfig": [],
+      "worktrees": [
+        "conv-930"
+      ],
+      "exclude": [
+        "/.duckhunt/"
+      ]
+    }
+  },
+  "synthetic/hardened-auto": {
+    "spawns": [
+      {
+        "cwd": "<case>/checkout/.duckhunt/worktrees/conv-931",
+        "argv": [
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--input-format",
+          "stream-json",
+          "--verbose",
+          "--forward-subagent-text",
+          "--mcp-config",
+          "<case>/home/run-config/mcp-931-<rand>.json",
+          "--strict-mcp-config",
+          "--allowedTools",
+          {
+            "allowed": "04d1cd013e07d978",
+            "count": 109,
+            "notFromClaim": [],
+            "dropped": []
+          },
+          "--disallowedTools",
+          {
+            "disallowed": "3768c6ff19cd11e0",
+            "count": 3,
+            "notFromClaim": [
+              "Read(/<case>/home/backends/**)",
+              "Read(/<case>/home/run-config/**)"
+            ]
+          },
+          "--permission-mode",
+          "auto",
+          "--permission-prompt-tool",
+          "stdio"
+        ],
+        "stdin": "<claim.prompt>",
+        "env": {
+          "set": {
+            "AWS_PAGER": "",
+            "DUCKHUNT_RUNNER_CONFIG": "<case>/runner.json",
+            "DUCKHUNT_RUNNER_HOME": "<case>/home",
+            "GIT_TERMINAL_PROMPT": "0"
+          },
+          "removed": [
+            "ANTHROPIC_API_KEY",
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID"
+          ]
+        },
+        "mcp": "{\"mcpServers\":{\"duckhunt\":{\"type\":\"sdk\",\"name\":\"duckhunt\"}}}"
+      }
+    ],
+    "control": [
+      [
+        {
+          "subtype": "success",
+          "request_id": "req-1",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 0,
+              "result": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {
+                  "tools": {}
+                },
+                "serverInfo": {
+                  "name": "duckhunt"
+                },
+                "saw": {
+                  "auth": true,
+                  "session": null,
+                  "protocol": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-2",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "result": {},
+              "id": 0
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-3",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "result": {
+                "tools": [],
+                "saw": {
+                  "auth": true,
+                  "session": "sess-fixture",
+                  "protocol": "2025-06-18"
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-4",
+          "response": {
+            "behavior": "allow",
+            "updatedInput": {
+              "command": "touch x"
+            }
+          }
+        },
+        {
+          "subtype": "error",
+          "request_id": "req-5",
+          "error": "servidor mcp desconocido en este segmento"
+        }
+      ]
+    ],
+    "runs": {
+      "931": {
+        "progress": [
+          "{\"toolCalls\":0,\"workdir\":\"origin/main@<sha>\",\"segment\":1}"
+        ],
+        "feed": [
+          {
+            "kind": "system",
+            "body": "origin/main@<sha>",
+            "seq": 1
+          },
+          {
+            "kind": "text",
+            "body": "miro el repo",
+            "seq": 2
+          },
+          {
+            "kind": "tool",
+            "tool": "Read",
+            "body": "README.md",
+            "seq": 3
+          }
+        ],
+        "status": [
+          "{\"status\":\"done\",\"toolCalls\":1,\"costUsd\":0.5,\"numTurns\":2,\"sessionId\":\"sess-new\",\"model\":\"claude-opus-5-5\",\"result\":\"hecho\",\"segment\":1}"
+        ]
+      }
+    },
+    "left": {
+      "runConfig": [],
+      "worktrees": [
+        "conv-931"
+      ],
+      "exclude": [
+        "/.duckhunt/"
+      ]
+    }
+  },
+  "synthetic/hardened-live": {
+    "spawns": [
+      {
+        "cwd": "<case>/checkout/.duckhunt/worktrees/conv-932",
+        "argv": [
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--input-format",
+          "stream-json",
+          "--verbose",
+          "--forward-subagent-text",
+          "--mcp-config",
+          "<case>/home/run-config/mcp-932-<rand>.json",
+          "--strict-mcp-config",
+          "--allowedTools",
+          {
+            "allowed": "347bcb0deb5fa6e7",
+            "count": 114,
+            "notFromClaim": [],
+            "dropped": []
+          },
+          "--disallowedTools",
+          {
+            "disallowed": "9ec24e1a76da2d2b",
+            "count": 5,
+            "notFromClaim": [
+              "Read(/<case>/home/backends/**)",
+              "Read(/<case>/home/run-config/**)"
+            ]
+          },
+          "--permission-mode",
+          "dontAsk"
+        ],
+        "stdin": "<claim.prompt>",
+        "env": {
+          "set": {
+            "AWS_PAGER": "",
+            "DUCKHUNT_RUNNER_CONFIG": "<case>/runner.json",
+            "DUCKHUNT_RUNNER_HOME": "<case>/home",
+            "GIT_TERMINAL_PROMPT": "0"
+          },
+          "removed": [
+            "ANTHROPIC_API_KEY",
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID"
+          ]
+        },
+        "mcp": "{\"mcpServers\":{\"duckhunt\":{\"type\":\"sdk\",\"name\":\"duckhunt\"}}}"
+      }
+    ],
+    "control": [
+      [
+        {
+          "subtype": "success",
+          "request_id": "req-1",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 0,
+              "result": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {
+                  "tools": {}
+                },
+                "serverInfo": {
+                  "name": "duckhunt"
+                },
+                "saw": {
+                  "auth": true,
+                  "session": null,
+                  "protocol": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-2",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "result": {},
+              "id": 0
+            }
+          }
+        },
+        {
+          "subtype": "success",
+          "request_id": "req-3",
+          "response": {
+            "mcp_response": {
+              "jsonrpc": "2.0",
+              "id": 1,
+              "result": {
+                "tools": [],
+                "saw": {
+                  "auth": true,
+                  "session": "sess-fixture",
+                  "protocol": "2025-06-18"
+                }
+              }
+            }
+          }
+        },
+        {
+          "subtype": "error",
+          "request_id": "req-4",
+          "error": "servidor mcp desconocido en este segmento"
+        }
+      ]
+    ],
+    "runs": {
+      "932": {
+        "progress": [
+          "{\"toolCalls\":0,\"workdir\":\"origin/main@<sha>\",\"segment\":1}"
+        ],
+        "feed": [
+          {
+            "kind": "system",
+            "body": "origin/main@<sha>",
+            "seq": 1
+          },
+          {
+            "kind": "text",
+            "body": "miro el repo",
+            "seq": 2
+          },
+          {
+            "kind": "tool",
+            "tool": "Read",
+            "body": "README.md",
+            "seq": 3
+          }
+        ],
+        "status": [
+          "{\"status\":\"done\",\"toolCalls\":1,\"costUsd\":0.5,\"numTurns\":2,\"sessionId\":\"sess-new\",\"model\":\"claude-opus-5-5\",\"result\":\"hecho\",\"segment\":1}"
+        ]
+      }
+    },
+    "left": {
+      "runConfig": [],
+      "worktrees": [
+        "conv-932"
+      ],
+      "exclude": [
+        "/.duckhunt/"
+      ]
+    }
+  },
+  "synthetic/read-scrub-vendor-keys": {
+    "spawns": [
+      {
+        "cwd": "<case>/checkout/.duckhunt/worktrees/conv-933",
+        "argv": [
+          "-p",
+          "--output-format",
+          "stream-json",
+          "--verbose",
+          "--forward-subagent-text",
+          "--mcp-config",
+          "<case>/home/run-config/mcp-933-<rand>.json",
+          "--strict-mcp-config",
+          "--setting-sources",
+          "user",
+          "--allowedTools",
+          {
+            "allowed": "1383081e55085e18",
+            "count": 396,
+            "notFromClaim": [],
+            "dropped": []
+          },
+          "--disallowedTools",
+          {
+            "disallowed": "07887bb9d9fd1e7d",
+            "count": 90,
+            "notFromClaim": [
+              "Bash(npm test:*)",
+              "Edit(src/**)",
+              "Read(/<case>/runner.json)",
+              "Read(/<case>/home/run-config/**)",
+              "Read(/<case>/home/logs/**)",
+              "Read(/<case>/home/daemon.lock)",
+              "Read(/<case>/home/server-state.json)",
+              "Read(/<case>/home/backends/**)"
+            ]
+          },
+          "--permission-mode",
+          "dontAsk",
+          "--",
+          "<claim.prompt>"
+        ],
+        "env": {
+          "set": {
+            "AWS_PAGER": "",
+            "DUCKHUNT_RUNNER_CONFIG": "<case>/runner.json",
+            "DUCKHUNT_RUNNER_HOME": "<case>/home",
+            "GIT_TERMINAL_PROMPT": "0"
+          },
+          "removed": [
+            "ANTHROPIC_API_KEY",
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID",
+            "GEMINI_API_KEY",
+            "OPENAI_API_KEY"
+          ]
+        },
+        "mcp": "{\"mcpServers\":{\"duckhunt\":{\"type\":\"http\",\"url\":\"http://duckhunt.test/mcp\",\"headers\":{\"Authorization\":\"Bearer dho_fixture\"}}}}"
+      }
+    ],
+    "runs": {
+      "933": {
+        "progress": [
+          "{\"toolCalls\":0,\"workdir\":\"origin/main@<sha>\",\"segment\":1}"
+        ],
+        "feed": [
+          {
+            "kind": "system",
+            "body": "origin/main@<sha>",
+            "seq": 1
+          },
+          {
+            "kind": "text",
+            "body": "miro el repo",
+            "seq": 2
+          },
+          {
+            "kind": "tool",
+            "tool": "Read",
+            "body": "README.md",
+            "seq": 3
+          }
+        ],
+        "status": [
+          "{\"status\":\"done\",\"toolCalls\":1,\"costUsd\":0.5,\"numTurns\":2,\"sessionId\":\"sess-new\",\"model\":\"claude-opus-5-5\",\"result\":\"hecho\",\"segment\":1}"
+        ]
+      }
+    },
+    "left": {
+      "runConfig": [],
+      "worktrees": [
+        "conv-933"
+      ],
+      "exclude": [
+        "/.duckhunt/"
+      ]
+    }
   }
 }

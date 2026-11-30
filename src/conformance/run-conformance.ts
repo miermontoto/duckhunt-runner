@@ -23,6 +23,7 @@ import type { Probe } from './probe.js';
 import { PROBE_WORKER_SUBCOMMAND } from './probe-worker.js';
 import { startScriptedProvider, type ScriptedProvider } from './scripted-provider.js';
 import { judgeProbe, measuredProbe, skippedProbe, type LaunchSummary, type ProbeOutcome } from './verdict.js';
+import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from '../claude-token-channel.js';
 
 /** versión del formato del registro (la caché descarta otra). */
 export const RECORD_VERSION = 1;
@@ -48,6 +49,8 @@ export interface ConformanceRecord {
   cli: { version: string; sha256: string };
   os: string;
   harness: string;
+  // el canal del token medido (t#652); ausente = legacy.
+  tokenChannel?: ClaudeTokenChannel;
   at: number;
   results: ProbeOutcome[];
   attestations: AttestationVerdict[];
@@ -68,6 +71,8 @@ export interface ConformanceOptions {
   keep?: boolean;
   // dónde crear los canarios (el tmpdir por defecto).
   tmpParent?: string;
+  // el canal del token per-run que se mide (t#652); ausente = legacy.
+  tokenChannel?: ClaudeTokenChannel;
   // el entrypoint del runner para el proceso de la sonda (las pruebas usan el suyo).
   workerEntry?: string;
   // cada sonda al cerrarse (progreso) y el canario que se conserva con `keep`.
@@ -159,10 +164,11 @@ const counted = (notes: readonly string[]): string[] =>
 // una sonda: su canario, su proveedor y su proceso, y el veredicto.
 async function runProbe(o: ConformanceOptions, probe: Probe, entry: string): Promise<{ outcome: ProbeOutcome; notes: string[]; keptAt: string | null }> {
   if (probe.platforms && !probe.platforms.includes(process.platform)) return { outcome: skippedProbe(probe, process.platform), notes: [], keptAt: null };
-  const canary = buildCanaryHome(o.tmpParent, o.env);
+  const channel = o.tokenChannel ?? CLAUDE_TOKEN_CHANNEL.legacy;
+  const canary = buildCanaryHome(o.tmpParent, o.env, channel);
   const provider = await startScriptedProvider(o.backend.dialect, probe.script(canary));
   try {
-    const job: ProbeJob = { backend: o.backend.id, probe: probe.id, canary, providerUrl: provider.url, cli: o.cli };
+    const job: ProbeJob = { backend: o.backend.id, probe: probe.id, canary, providerUrl: provider.url, cli: o.cli, tokenChannel: channel };
     const launch = await runWorker(entry, job, probeEnv(o.env, canary, provider.url, o.backend));
     const summary: LaunchSummary = { error: launch.error };
     const outcome = judgeProbe(probe, canary, o.backend.dialect.observe(provider.requests), summary);
@@ -201,6 +207,7 @@ export async function runConformance(o: ConformanceOptions): Promise<Conformance
     cli: { version: o.cli.version, sha256: o.sha256 },
     os: o.os,
     harness: o.harness,
+    ...(o.tokenChannel !== undefined && o.tokenChannel !== CLAUDE_TOKEN_CHANNEL.legacy ? { tokenChannel: o.tokenChannel } : {}),
     at: Date.now(),
     results,
     attestations: attestationVerdicts(results.map(measuredProbe)),

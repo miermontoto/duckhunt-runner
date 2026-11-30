@@ -120,11 +120,12 @@ Every command:
 | `logout [id]` | Unpairs this machine from duckhunt and deletes its credential from the config file (0.11.0 or later; see [Machines](#machines-and-credentials)). With an id, does the same for another platform. |
 | `login <url> --as [id]`, `platforms …`, `audit …` | Add and manage other platforms, and read what each one ran here (0.13.0 or later; see [Platforms](#platforms-0130-or-later)). |
 | `start [--verbose]` | Starts the claim loop. |
+| `claude-config [accept]` | Shows what changed in your Claude Code user config since you accepted it (changes block read-only runs), or accepts the current one (0.41.0 or later; see [Claude config integrity](#claude-config-integrity-0410-or-later)). |
 | `service install\|remove` | Installs the daemon as a service of your session (systemd user unit on Linux, launchd agent on macOS) and starts it, or stops and removes it (0.28.0 or later; see [Keeping it running](#keeping-it-running)). |
 | `run [flags] "<prompt>"` | Runs an agent on this machine with no server (0.13.0 or later; see [Local runs](#local-runs-runner-run-0130-or-later)). `run` with no prompt still starts the daemon, with a deprecation warning. |
 
 Configuration lives in `~/.duckhunt-runner.json`. It holds the base URL, the OAuth credential, this
-machine's id, the repo and AWS maps, and optional defaults (`model`, `maxBudgetUsd`, `maxConcurrent`, `remoteRepoEdits`, `remoteUpdate`, `auditRetentionDays`, `toolsetRender`). Set `DUCKHUNT_RUNNER_CONFIG` to use
+machine's id, the repo and AWS maps, and optional defaults (`model`, `maxBudgetUsd`, `maxConcurrent`, `remoteRepoEdits`, `remoteUpdate`, `auditRetentionDays`, `toolsetRender`, `claudeTokenChannel`, `scrubVendorKeys`). Set `DUCKHUNT_RUNNER_CONFIG` to use
 another file (a second account, a test instance) and `DUCKHUNT_RUNNER_HOME` to move the state
 directory (`~/.duckhunt-runner`: the scratch directory, `--verbose` logs, the daemon lock, the
 per-run MCP configs and `server-state.json`, what duckhunt last said about this machine; from 0.13.0
@@ -1123,11 +1124,56 @@ The verdicts:
 Results are cached under `~/.duckhunt-runner/conformance/` per CLI version, the binary's SHA-256 and
 the OS, so a probe re-runs only when the CLI changes. `conformance <backend> --probe <id>` runs one
 probe, `--keep` leaves its canary home and the recorded requests on disk to inspect, and `--json`
-prints the machine-readable record. Later phases use this to let duckhunt admit a run class on a
+prints the machine-readable record. `--token-channel hardened` measures Claude Code on the [hardened
+token channel](#per-run-token-channel-defaultsclaudetokenchannel-0410-or-later): the sibling run's MCP config is
+written the way the daemon writes it there, so `t652_sibling_config_shell` turns into an `XPASS`. Later phases use this to let duckhunt admit a run class on a
 backend only once the needed guarantees are proven for that exact version.
 
 On Linux, `status` also prints `kernel.yama.ptrace_scope`: a host setting that one of those guarantees
 (a run cannot read a sibling's process memory) depends on. `1` or higher is the hardened value.
+
+### Per-run token channel (`defaults.claudeTokenChannel`, 0.41.0 or later)
+
+Each run talks to duckhunt with its own short-lived token. By default (`"legacy"`) that token sits in
+the run's MCP config file (`0600`, read-denied to every kit) and in the environment of the permission
+tool. A conversation in edit mode with a full shell runs as your user, so it could still `cat` a
+sibling run's file or read `/proc/<pid>/environ`.
+
+With `"defaults": { "claudeTokenChannel": "hardened" }` the token never leaves the daemon's memory:
+
+- duckhunt's MCP server is declared as an SDK server (`{"type": "sdk"}`, no URL, no token). Claude Code
+  sends its MCP messages over its control channel (stdin/stdout in stream-json) and the daemon relays
+  them to duckhunt with the token.
+- Permission requests go through `--permission-prompt-tool stdio` and the daemon asks duckhunt itself:
+  there is no permission server process and no token in any environment.
+- The prompt is the first stdin message of every run. Node gives the child a socket pair for stdin,
+  so another process cannot reopen it through `/proc` and inject answers.
+
+It needs Claude Code 2.1.332 or later (the version it was verified with); with an older CLI the daemon
+stays on `legacy` and says so in its log. The daemon's own memory is out of reach of the runs only with
+`kernel.yama.ptrace_scope` at `1` or higher (see `status`).
+
+`"scrubVendorKeys"` controls other agent CLIs' API keys (`OPENAI_API_KEY`, `CODEX_API_KEY`,
+`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `AMP_API_KEY`, `CURSOR_API_KEY`, `COPILOT_GITHUB_TOKEN`) in the
+environment Claude Code gets: `"off"` (default) leaves them, `"shadow"` only logs which ones a read run
+would lose, and `"read"` removes them from read-only runs.
+
+### Claude config integrity (0.41.0 or later)
+
+Read-only runs load your Claude Code user settings (`--setting-sources user`), so a hook, skill, command
+or plugin planted there by an edit run would run inside every later read-only run. The daemon keeps a
+fingerprint (size, ctime and mode of each file, no contents) of what loads code or instructions:
+`settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/`, `skills/`, `hooks/`,
+`output-styles/`, `rules/` (following symlinks) and the install path of every installed plugin.
+
+The first start records it as accepted. If it changes afterwards, read-only runs fail with the list of
+changed paths (and the edit runs that were running when it changed) until you check it and run
+`duckhunt-runner claude-config accept`. Edit runs are not blocked. `status` prints the state.
+
+This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
+user, and its feed shows what it ran). The files a hook points to outside those directories are not
+covered, and a read-only run already running when a concurrent edit run changes the config is checked
+only when it started.
 
 ## Licence
 
