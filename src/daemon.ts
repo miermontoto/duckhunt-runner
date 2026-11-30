@@ -1503,7 +1503,10 @@ export class RunnerDaemon {
         resourceMcp,
         lease,
         platform: { id: sup.id, configured: () => this.configuredPlatforms() },
-        defaults: () => ({ model: this.cfg.defaults.model, maxBudgetUsd: this.cfg.defaults.maxBudgetUsd }),
+        defaults: () => {
+          const d = this.cfg.defaults;
+          return { model: d.model, maxBudgetUsd: d.maxBudgetUsd, claudeTokenChannel: d.claudeTokenChannel, scrubVendorKeys: d.scrubVendorKeys };
+        },
       };
       prepared = driver.prepare(spec);
       outcome = await driver.run(spec, prepared, io);

@@ -61,10 +61,14 @@
 // y --fork-session: una sesión nueva que solo sabe hasta ese mensaje (la original queda entera). solo tras --resume
 // (el reintento desde cero no lo lleva) y con un cli que los acepta (supportsRewind, por versión: están ocultos del
 // --help); sin él, el turno no se lanza: reanudar entera sería seguir con lo que la persona descartó.
+// canal endurecido (t#652, claude-token-channel.ts): todo segmento lleva stdin en stream-json con el prompt como primer
+// mensaje (por ahí habla el cli con el daemon: el mcp de la plataforma y los permisos), y si pregunta,
+// --permission-prompt-tool stdio en vez de la tool del runner; sin MCP_TOOL_TIMEOUT (no hay tool que esperar).
 
 import { BASH_TOOL, MEMORY_WRITE_TOOLS, PROMPT_PROFILE, RUN_KIND, RUN_SEED, type ClaimedRun, type ClaimResponse, type PromptProfile, type RunEffort, type RunSeed } from './claim.js';
 import type { OptionalFlag } from './claude.js';
 import { AGENT_PERMISSION_TOOL_ID } from './vendor/runner-protocol/index.js';
+import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from './claude-token-channel.js';
 
 // env del cli con el que espera a la tool de permisos: el ttl de la petición más este margen (ms).
 export const MCP_TOOL_TIMEOUT_ENV = 'MCP_TOOL_TIMEOUT';
@@ -72,6 +76,8 @@ export const PERMISSION_TOOL_TIMEOUT_MARGIN_MS = 120_000;
 // env del cli con el modelo y el esfuerzo por defecto de sus subagentes (r#563, ver cabecera).
 export const SUBAGENT_MODEL_ENV = 'CLAUDE_CODE_SUBAGENT_MODEL';
 export const SUBAGENT_EFFORT_ENV = 'CLAUDE_CODE_SUBAGENT_EFFORT';
+// --permission-prompt-tool del canal endurecido: las peticiones de permiso por el canal de control.
+export const PERMISSION_PROMPT_STDIO = 'stdio';
 
 export interface ClaudeArgsInput {
   claim: Pick<ClaimResponse, 'tools' | 'permissionMode' | 'maxTurns' | 'maxBudgetUsd' | 'permissions'> & { run: { kind: string; profile: PromptProfile | null; seed?: RunSeed | null } };
@@ -114,6 +120,8 @@ export interface ClaudeArgsInput {
   liveTurns?: boolean;
   // t#690 (end-turn.ts): los settings del segmento con el hook que cierra el turno; null = sin ellos.
   settingsFile?: string | null;
+  // t#652: por dónde viaja el token per-run (ausente = legacy).
+  tokenChannel?: ClaudeTokenChannel;
 }
 
 /** flags sin los que el cli no puede cumplir un prompt run (el daemon solo anuncia `prompt` si los tiene todos). */
@@ -135,8 +143,11 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
   if (claim.permissions && !i.permissionPromptTool) {
     throw new Error('el claude instalado no soporta --permission-prompt-tool: actualiza claude code (sin él la conversación no puede preguntarte)');
   }
-  if (i.liveInput && !has('--input-format')) {
-    throw new Error('el claude instalado no soporta --input-format: actualiza claude code (sin él el proceso no atiende el buzón)');
+  const hardened = i.tokenChannel === CLAUDE_TOKEN_CHANNEL.hardened;
+  // el prompt va por stdin con el proceso vivo y con el canal endurecido.
+  const stdinPrompt = i.liveInput === true || hardened;
+  if (stdinPrompt && !has('--input-format')) {
+    throw new Error('el claude instalado no soporta --input-format: actualiza claude code (sin él el proceso no atiende el buzón ni el canal de control)');
   }
   const forkAt = i.resumeSessionId ? (i.resumeAt ?? null) : null;
   if (forkAt !== null && !i.rewind) {
@@ -172,7 +183,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
     '-p',
     '--output-format',
     'stream-json',
-    ...(i.liveInput ? ['--input-format', 'stream-json'] : []),
+    ...(stdinPrompt ? ['--input-format', 'stream-json'] : []),
     // t#636, fase 3: el acuse de los mensajes que la persona manda en vivo.
     ...(i.liveTurns ? ['--replay-user-messages'] : []),
     ...(has('--verbose') ? ['--verbose'] : []),
@@ -189,7 +200,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
     disallowed.join(','),
     '--permission-mode',
     claim.permissionMode,
-    ...(claim.permissions ? ['--permission-prompt-tool', AGENT_PERMISSION_TOOL_ID] : []),
+    ...(claim.permissions ? ['--permission-prompt-tool', hardened ? PERMISSION_PROMPT_STDIO : AGENT_PERMISSION_TOOL_ID] : []),
     ...(has('--max-turns') && maxTurns > 0 ? ['--max-turns', String(maxTurns)] : []),
     ...(has('--max-budget-usd') && budget > 0 ? ['--max-budget-usd', String(budget)] : []),
     ...(i.model ? ['--model', i.model] : []),
@@ -198,16 +209,21 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
     ...(skip ? ['--dangerously-skip-permissions'] : []),
     ...(i.resumeSessionId ? ['--resume', i.resumeSessionId] : []),
     ...(forkAt !== null ? ['--resume-session-at', forkAt, '--fork-session'] : []),
-    // con stdin vivo el prompt es su primer mensaje (live-session.ts).
-    ...(i.liveInput ? [] : ['--', i.prompt]),
+    // con stdin en stream-json el prompt es su primer mensaje (live-session.ts).
+    ...(stdinPrompt ? [] : ['--', i.prompt]),
   ];
 }
 
 /** env que el run añade al de sus recursos para `claude`: con la tool de permisos, MCP_TOOL_TIMEOUT con margen sobre el
  *  ttl de la petición (sin bajar uno mayor que ya traiga el env); con el tier de subagentes del claim (r#563), su modelo y
  *  su esfuerzo por defecto. sin ninguno, nada. */
-export function claudeRunEnv(base: NodeJS.ProcessEnv, claim: Pick<ClaimResponse, 'permissions'> & { run: Pick<ClaimedRun, 'subagents'> }): Record<string, string> {
-  const { permissions } = claim;
+export function claudeRunEnv(
+  base: NodeJS.ProcessEnv,
+  claim: Pick<ClaimResponse, 'permissions'> & { run: Pick<ClaimedRun, 'subagents'> },
+  tokenChannel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy,
+): Record<string, string> {
+  // el canal endurecido pregunta por el canal de control: no hay tool mcp a la que esperar.
+  const permissions = tokenChannel === CLAUDE_TOKEN_CHANNEL.hardened ? null : claim.permissions;
   const sub = claim.run.subagents;
   const wanted = permissions ? permissions.ttlMs + PERMISSION_TOOL_TIMEOUT_MARGIN_MS : 0;
   const current = Number(base[MCP_TOOL_TIMEOUT_ENV]);

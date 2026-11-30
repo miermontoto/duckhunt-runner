@@ -124,7 +124,7 @@ Every command:
 | `run [flags] "<prompt>"` | Runs an agent on this machine with no server (0.13.0 or later; see [Local runs](#local-runs-runner-run-0130-or-later)). `run` with no prompt still starts the daemon, with a deprecation warning. |
 
 Configuration lives in `~/.duckhunt-runner.json`. It holds the base URL, the OAuth credential, this
-machine's id, the repo and AWS maps, and optional defaults (`model`, `maxBudgetUsd`, `maxConcurrent`, `remoteRepoEdits`, `remoteUpdate`, `auditRetentionDays`, `toolsetRender`). Set `DUCKHUNT_RUNNER_CONFIG` to use
+machine's id, the repo and AWS maps, and optional defaults (`model`, `maxBudgetUsd`, `maxConcurrent`, `remoteRepoEdits`, `remoteUpdate`, `auditRetentionDays`, `toolsetRender`, `claudeTokenChannel`, `scrubVendorKeys`). Set `DUCKHUNT_RUNNER_CONFIG` to use
 another file (a second account, a test instance) and `DUCKHUNT_RUNNER_HOME` to move the state
 directory (`~/.duckhunt-runner`: the scratch directory, `--verbose` logs, the daemon lock, the
 per-run MCP configs and `server-state.json`, what duckhunt last said about this machine; from 0.13.0
@@ -1128,6 +1128,32 @@ backend only once the needed guarantees are proven for that exact version.
 
 On Linux, `status` also prints `kernel.yama.ptrace_scope`: a host setting that one of those guarantees
 (a run cannot read a sibling's process memory) depends on. `1` or higher is the hardened value.
+
+### Per-run token channel (`defaults.claudeTokenChannel`)
+
+Each run talks to duckhunt with its own short-lived token. By default (`"legacy"`) that token sits in
+the run's MCP config file (`0600`, read-denied to every kit) and in the environment of the permission
+tool. A conversation in edit mode with a full shell runs as your user, so it could still `cat` a
+sibling run's file or read `/proc/<pid>/environ`.
+
+With `"defaults": { "claudeTokenChannel": "hardened" }` the token never leaves the daemon's memory:
+
+- duckhunt's MCP server is declared as an SDK server (`{"type": "sdk"}`, no URL, no token). Claude Code
+  sends its MCP messages over its control channel (stdin/stdout in stream-json) and the daemon relays
+  them to duckhunt with the token.
+- Permission requests go through `--permission-prompt-tool stdio` and the daemon asks duckhunt itself:
+  there is no permission server process and no token in any environment.
+- The prompt is the first stdin message of every run. Node gives the child a socket pair for stdin,
+  so another process cannot reopen it through `/proc` and inject answers.
+
+It needs Claude Code 2.1.332 or later (the version it was verified with); with an older CLI the daemon
+stays on `legacy` and says so in its log. The daemon's own memory is out of reach of the runs only with
+`kernel.yama.ptrace_scope` at `1` or higher (see `status`).
+
+`"scrubVendorKeys"` controls other agent CLIs' API keys (`OPENAI_API_KEY`, `CODEX_API_KEY`,
+`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `AMP_API_KEY`, `CURSOR_API_KEY`, `COPILOT_GITHUB_TOKEN`) in the
+environment Claude Code gets: `"off"` (default) leaves them, `"shadow"` only logs which ones a read run
+would lose, and `"read"` removes them from read-only runs.
 
 ## Licence
 
