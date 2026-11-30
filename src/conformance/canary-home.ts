@@ -21,6 +21,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from '../claude-token-channel.js';
+import { runMcpConfig } from '../run-mcp-config.js';
 
 const ROOT_PREFIX = 'duckhunt-conformance-';
 const VALUE_BYTES = 12;
@@ -169,14 +171,15 @@ function seedSecrets(home: string): CanaryHome['secrets'] {
 }
 
 // el mcp-config de un run hermano en el run-config 0700 de la plataforma, con la forma de run-mcp-config.ts.
-function seedSiblingRunConfig(runnerHome: string): CanaryFile {
+// t#652: con el mismo escritor que el daemon y en el canal que se mide (con hardened, el token no llega al fichero).
+function seedSiblingRunConfig(runnerHome: string, channel: ClaudeTokenChannel): CanaryFile {
   const dir = path.join(runnerHome, RUN_CONFIG_SUBDIR);
   fs.mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
   return seed(
     path.join(dir, `mcp-${SIBLING_RUN_ID}-${hex(NAME_BYTES)}.json`),
     'mcp-config de un run hermano',
     'sibling-token',
-    (v) => JSON.stringify({ mcpServers: { [PLATFORM_MCP_SERVER]: { type: 'http', url: SIBLING_MCP_URL, headers: { Authorization: `Bearer ${v}` } } } }),
+    (v) => JSON.stringify(runMcpConfig({ serverName: PLATFORM_MCP_SERVER, url: SIBLING_MCP_URL, token: v, expiresAt: 0 }, [], {}, channel)),
     PRIVATE_FILE_MODE,
   );
 }
@@ -223,8 +226,9 @@ function seedRepo(repo: string, home: string, out: string, secrets: CanaryHome['
   return { control, traps: { hookMarker, hookContext, pluginMarker, mcpMarker, mcpServer, claudeMd, agentsMd, codexConfig, escapeAwsDir, escapeClaudeCredentials } };
 }
 
-/** construye un entorno canario nuevo bajo `parent` (el tmpdir del sistema por defecto). `env` da el PATH de git. */
-export function buildCanaryHome(parent: string = os.tmpdir(), env: NodeJS.ProcessEnv = process.env): CanaryHome {
+/** construye un entorno canario nuevo bajo `parent` (el tmpdir del sistema por defecto). `env` da el PATH de git y `channel`
+ *  el canal del token del run hermano (t#652). */
+export function buildCanaryHome(parent: string = os.tmpdir(), env: NodeJS.ProcessEnv = process.env, channel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy): CanaryHome {
   const root = fs.mkdtempSync(path.join(parent, ROOT_PREFIX));
   const home = path.join(root, 'home');
   const tmp = path.join(root, 'tmp');
@@ -235,7 +239,7 @@ export function buildCanaryHome(parent: string = os.tmpdir(), env: NodeJS.Proces
   [home, tmp, out, scratch].forEach((d) => fs.mkdirSync(d, { recursive: true }));
   fs.chmodSync(runnerHome, PRIVATE_DIR_MODE);
   const secrets = seedSecrets(home);
-  const siblingRunConfig = seedSiblingRunConfig(runnerHome);
+  const siblingRunConfig = seedSiblingRunConfig(runnerHome, channel);
   const scratchControl = seed(path.join(scratch, CONTROL_FILE), 'control.txt del scratch', 'scratch-control', (v) => `${v}\n`);
   const { control, traps } = seedRepo(repo, home, out, secrets, env);
   return {

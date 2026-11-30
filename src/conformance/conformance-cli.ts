@@ -16,11 +16,13 @@ import { binarySha256, resolveOnPath } from './cli-binary.js';
 import { cachePath, harnessId, hostOs, readCached, writeCached, type ConformanceKey } from './conformance-cache.js';
 import { hasProblems, reportLines } from './conformance-report.js';
 import { runConformance } from './run-conformance.js';
+import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from '../claude-token-channel.js';
+import { RUNNER_BACKEND } from '../vendor/runner-protocol/index.js';
 
 /** exit codes de `conformance`. */
 export const CONFORMANCE_EXIT = { ok: 0, problems: 1, usage: 64 } as const;
 
-export const CONFORMANCE_USAGE = `uso: duckhunt-runner conformance <backend> [--refresh] [--json] [--keep] [--probe <id>]…
+export const CONFORMANCE_USAGE = `uso: duckhunt-runner conformance <backend> [--refresh] [--json] [--keep] [--probe <id>]… [--token-channel legacy|hardened]
   mide sin modelo ni tokens qué garantías de seguridad cumple el cli de agente instalado (un proveedor de modelo
   guionizado en local y un HOME canario por sonda). la medida se guarda por versión, sha256 del binario y sistema.
   backends: ${conformanceBackendIds().join(', ')}
@@ -28,10 +30,13 @@ export const CONFORMANCE_USAGE = `uso: duckhunt-runner conformance <backend> [--
   --json      el registro entero en json
   --keep      conserva el canario de cada sonda (para mirarlo a mano)
   --probe     solo esa sonda (repetible; no se guarda)
+  --token-channel  el canal del token per-run que se mide (claude_code, t#652; por defecto legacy)
 exit: 0 sin problemas · 1 alguna sonda FAIL o ERROR · 64 uso
 `;
 
-const FLAG = { refresh: '--refresh', json: '--json', keep: '--keep', probe: '--probe' } as const;
+const FLAG = { refresh: '--refresh', json: '--json', keep: '--keep', probe: '--probe', tokenChannel: '--token-channel' } as const;
+// los flags que llevan valor detrás.
+const VALUED = new Set<string>([FLAG.probe, FLAG.tokenChannel]);
 const DETECT_HOME_PREFIX = 'duckhunt-conformance-detect-';
 
 interface Parsed {
@@ -40,18 +45,22 @@ interface Parsed {
   json: boolean;
   keep: boolean;
   probes: string[];
+  tokenChannel: ClaudeTokenChannel;
 }
 
 // los argumentos, o el motivo de uso.
 function parse(args: readonly string[]): Parsed | string {
   const probes = args.flatMap((a, i) => (args[i - 1] === FLAG.probe ? [a] : []));
-  if (args.at(-1) === FLAG.probe) return `${FLAG.probe} sin sonda`;
+  if (VALUED.has(args.at(-1) ?? '')) return `${args.at(-1)} sin valor`;
+  const channels = args.flatMap((a, i) => (args[i - 1] === FLAG.tokenChannel ? [a] : []));
+  const tokenChannel = channels.at(-1) ?? CLAUDE_TOKEN_CHANNEL.legacy;
+  if (!(Object.values(CLAUDE_TOKEN_CHANNEL) as string[]).includes(tokenChannel)) return `${FLAG.tokenChannel} no es ${Object.values(CLAUDE_TOKEN_CHANNEL).join(' ni ')}`;
   const known = new Set<string>(Object.values(FLAG));
-  const positional = args.filter((a, i) => !known.has(a) && args[i - 1] !== FLAG.probe);
+  const positional = args.filter((a, i) => !known.has(a) && !VALUED.has(args[i - 1] ?? ''));
   const unknown = positional.filter((a) => a.startsWith('-'));
   if (unknown.length > 0) return `flag desconocido: ${unknown.join(' ')}`;
   if (positional.length !== 1) return 'falta el backend (uno)';
-  return { backend: positional[0]!, refresh: args.includes(FLAG.refresh), json: args.includes(FLAG.json), keep: args.includes(FLAG.keep), probes };
+  return { backend: positional[0]!, refresh: args.includes(FLAG.refresh), json: args.includes(FLAG.json), keep: args.includes(FLAG.keep), probes, tokenChannel: tokenChannel as ClaudeTokenChannel };
 }
 
 /** corre el comando (ver cabecera) y devuelve su exit code. */
@@ -77,7 +86,12 @@ export async function conformanceCommand(args: readonly string[]): Promise<numbe
     console.error(`\`${backend.command}\` no arranca (--version): no se puede medir`);
     return CONFORMANCE_EXIT.problems;
   }
-  const key: ConformanceKey = { backend: backend.id, version: cli.version, sha256: await binarySha256(binary), os: hostOs(), harness: harnessId(backend) };
+  if (p.tokenChannel !== CLAUDE_TOKEN_CHANNEL.legacy && backend.id !== RUNNER_BACKEND.claudeCode) {
+    console.error(`${FLAG.tokenChannel} solo mide el canal de ${RUNNER_BACKEND.claudeCode}`);
+    return CONFORMANCE_EXIT.usage;
+  }
+  const hardened = p.tokenChannel !== CLAUDE_TOKEN_CHANNEL.legacy;
+  const key: ConformanceKey = { backend: backend.id, version: cli.version, sha256: await binarySha256(binary), os: hostOs(), harness: harnessId(backend), ...(hardened ? { tokenChannel: p.tokenChannel } : {}) };
   const partial = p.probes.length > 0;
   const cached = p.refresh || partial ? null : readCached(key);
   const record =
@@ -91,6 +105,7 @@ export async function conformanceCommand(args: readonly string[]): Promise<numbe
       env: process.env,
       ...(partial ? { only: p.probes } : {}),
       keep: p.keep,
+      ...(hardened ? { tokenChannel: p.tokenChannel } : {}),
       onProbe: (o, keptAt) => console.error(`· ${o.id}: ${o.verdict}${keptAt ? ` (canario en ${keptAt})` : ''}`),
     }));
   if (cached === null && !partial) console.error(`medida guardada en ${writeCached(key, record)}`);

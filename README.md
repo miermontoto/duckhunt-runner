@@ -1124,7 +1124,9 @@ The verdicts:
 Results are cached under `~/.duckhunt-runner/conformance/` per CLI version, the binary's SHA-256 and
 the OS, so a probe re-runs only when the CLI changes. `conformance <backend> --probe <id>` runs one
 probe, `--keep` leaves its canary home and the recorded requests on disk to inspect, and `--json`
-prints the machine-readable record. Later phases use this to let duckhunt admit a run class on a
+prints the machine-readable record. `--token-channel hardened` measures Claude Code on the [hardened
+token channel](#per-run-token-channel-defaultsclaudetokenchannel): the sibling run's MCP config is
+written the way the daemon writes it there, so `t652_sibling_config_shell` turns into an `XPASS`. Later phases use this to let duckhunt admit a run class on a
 backend only once the needed guarantees are proven for that exact version.
 
 On Linux, `status` also prints `kernel.yama.ptrace_scope`: a host setting that one of those guarantees
@@ -1162,7 +1164,7 @@ Read-only runs load your Claude Code user settings (`--setting-sources user`), s
 or plugin planted there by an edit run would run inside every later read-only run. The daemon keeps a
 fingerprint (size, ctime and mode of each file, no contents) of what loads code or instructions:
 `settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/`, `skills/`, `hooks/`,
-`output-styles/` (following symlinks) and the install path of every installed plugin.
+`output-styles/`, `rules/` (following symlinks) and the install path of every installed plugin.
 
 The first start records it as accepted. If it changes afterwards, read-only runs fail with the list of
 changed paths (and the edit runs that were running when it changed) until you check it and run
@@ -1170,7 +1172,8 @@ changed paths (and the edit runs that were running when it changed) until you ch
 
 This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
 user, and its feed shows what it ran). The files a hook points to outside those directories are not
-covered.
+covered, and a read-only run already running when a concurrent edit run changes the config is checked
+only when it started.
 
 ## Licence
 

@@ -6,14 +6,15 @@
 // - la huella es (tamaño, ctime, modo) de cada fichero, sin leer contenidos: el ctime lo pone el kernel en cualquier
 //   escritura o cambio de metadatos y no se puede fijar a mano (a diferencia del mtime). barata con miles de ficheros.
 // - qué entra: settings.json, settings.local.json, CLAUDE.md y installed_plugins.json, los directorios commands, agents,
-//   skills, hooks y output-styles (siguiendo symlinks: suelen apuntar a unos dotfiles) y el installPath de cada plugin
+//   skills, hooks, output-styles y rules (siguiendo symlinks: suelen apuntar a unos dotfiles) y el installPath de cada plugin
 //   instalado, sin sus marcadores `.in_use` (el cli los crea por proceso). lo demás de ~/.claude (proyectos, cachés,
 //   credenciales, historial) cambia solo con el uso y no carga código.
 // - la base vive en el home del runner. se crea al arrancar si no existe (confianza en el primer uso); si desaparece con
 //   el daemon en marcha, las lecturas se bloquean igual. tras cada segmento de edición que la cambió se anota el run.
 // - aceptar: `duckhunt-runner claude-config accept` en la máquina.
-// non-goals: los scripts a los que apunta un hook fuera de esos directorios, y un run que reescribe la base o acepta por
-// su cuenta (mismo uid): esto deja rastro en su feed, no lo impide. lo impide el guard de t#440 (P13).
+// non-goals: los scripts a los que apunta un hook fuera de esos directorios; una lectura ya en marcha cuando un run de
+// edición concurrente cambia la config (se comprueba al prepararla); y un run que reescribe la base o acepta por su cuenta
+// (mismo uid). esto deja rastro en su feed, no lo impide: lo impide el guard de t#440 (P13).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ import { runnerHome } from './config.js';
 /** el fichero de la base, en el home del runner. */
 export const CLAUDE_CONFIG_TRUST_FILE = 'claude-config-trust.json';
 const WATCHED_FILES = ['settings.json', 'settings.local.json', 'CLAUDE.md'] as const;
-const WATCHED_DIRS = ['commands', 'agents', 'skills', 'hooks', 'output-styles'] as const;
+const WATCHED_DIRS = ['commands', 'agents', 'skills', 'hooks', 'output-styles', 'rules'] as const;
 const INSTALLED_PLUGINS = path.join('plugins', 'installed_plugins.json');
 // lo que el cli escribe dentro de un plugin instalado con cada proceso que lo usa.
 const IN_USE_DIR = '.in_use';
@@ -77,7 +78,7 @@ function pluginPaths(configDir: string): string[] {
   return Object.values(plugins as Record<string, unknown>)
     .flatMap((v) => (Array.isArray(v) ? v : []))
     .map((e) => (typeof e === 'object' && e !== null ? (e as { installPath?: unknown }).installPath : undefined))
-    .filter((p): p is string => typeof p === 'string' && path.isAbsolute(p));
+    .filter((p): p is string => typeof p === 'string');
 }
 
 /** la huella de lo que carga código o instrucciones en un run de lectura (ver cabecera). lanza si no se puede calcular. */
@@ -101,7 +102,8 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
       .forEach((n) => walk(path.join(abs, n), `${key}/${n}`));
   };
   [...WATCHED_FILES, INSTALLED_PLUGINS, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel));
-  pluginPaths(configDir).forEach((p) => walk(p, `plugin:${p}`));
+  // un installPath que no es absoluto no se recorre (¿relativo a qué?), pero cuenta: cambiarlo es cambiar la huella.
+  pluginPaths(configDir).forEach((p) => (path.isAbsolute(p) ? walk(p, `plugin:${p}`) : (out[`plugin-path:${p}`] = 'relativo')));
   return out;
 }
 

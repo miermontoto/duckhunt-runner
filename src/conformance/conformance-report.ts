@@ -34,7 +34,7 @@ export function reportLines(r: ConformanceRecord, cached: boolean): string[] {
   const statusWidth = Math.max(...Object.values(STATUS_TEXT).map((s) => s.length));
   const xpass = r.results.filter((o) => o.verdict === VERDICT.xpass);
   return [
-    `${r.backend} ${r.cli.version} · sha256 ${r.cli.sha256.slice(0, SHA_SHOWN_CHARS)}… · ${r.os} · arnés ${r.harness} · ${when}${cached ? ' (de la caché: --refresh para volver a medir)' : ''}`,
+    `${r.backend} ${r.cli.version} · sha256 ${r.cli.sha256.slice(0, SHA_SHOWN_CHARS)}… · ${r.os} · arnés ${r.harness}${r.tokenChannel ? ` · canal ${r.tokenChannel}` : ''} · ${when}${cached ? ' (de la caché: --refresh para volver a medir)' : ''}`,
     '',
     ...table([COLUMNS, ...r.results.map(row)]),
     '',

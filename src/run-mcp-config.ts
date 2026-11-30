@@ -124,7 +124,18 @@ export function writeRunMcpConfig(
   resources: Readonly<Record<string, McpServerEntry>> = {},
   channel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy,
 ): string {
-  return writeRunFile(MCP_CONFIG_PREFIX, runId, platform, { mcpServers: { ...Object.fromEntries([mcp, ...extra].map(mcpEntry(channel))), ...resources } });
+  return writeRunFile(MCP_CONFIG_PREFIX, runId, platform, runMcpConfig(mcp, extra, resources, channel));
+}
+
+/** el contenido del mcp-config de un segmento (lo que escribe writeRunMcpConfig; el arnés de conformidad siembra con él
+ *  el de un run hermano, t#440 P6). */
+export function runMcpConfig(
+  mcp: McpServer,
+  extra: readonly McpServer[] = [],
+  resources: Readonly<Record<string, McpServerEntry>> = {},
+  channel: ClaudeTokenChannel = CLAUDE_TOKEN_CHANNEL.legacy,
+): { mcpServers: Record<string, object> } {
+  return { mcpServers: { ...Object.fromEntries([mcp, ...extra].map(mcpEntry(channel))), ...resources } };
 }
 
 /** escribe los settings de un segmento (--settings, t#690; 0600, en exclusiva) y devuelve su ruta. */
