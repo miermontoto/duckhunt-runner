@@ -16,15 +16,18 @@
 // - la base vive en el home del runner. se crea al arrancar si no existe (confianza en el primer uso); si desaparece con
 //   el daemon en marcha, las lecturas se bloquean igual. tras cada segmento de edición que la cambió se anota el run.
 // - aceptar: `duckhunt-runner claude-config accept` en la máquina.
-// non-goals: los scripts a los que apunta un hook fuera de esos directorios; lo que el cli o el plugin generan dentro de su
-// copia (`node_modules`, `__pycache__`, `.in_use`: no vienen de su repo, ni cuentan en la huella ni se verifican); una
+// - lo que el cli o el plugin generan en su copia (`node_modules`, `__pycache__`) no está en su repo: cuenta en la huella
+//   pero no se verifica. se acepta solo si aparece junto con una instalación que cambió (la actualización lo crea); un
+//   cambio ahí en una instalación que no cambió bloquea. los marcadores `.in_use` del cli no cuentan.
+// non-goals: los scripts a los que apunta un hook fuera de esos directorios; lo generado que llega con una actualización
+// verificada (se acepta con ella sin compararlo con nada); una
 // lectura ya en marcha cuando un run de edición concurrente cambia la config (se comprueba al prepararla); y un run que
 // reescribe la base o acepta por su cuenta (mismo uid). esto deja rastro en su feed, no lo impide: lo impide el guard de
 // t#440 (P13).
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { PLUGIN_GENERATED, verifyPluginInstall, type KnownMarketplace, type PluginInstall, type PluginVerdict } from './claude-plugin-verify.js';
+import { IN_USE_DIR, PLUGIN_GENERATED, verifyPluginInstall, type KnownMarketplace, type PluginInstall, type PluginVerdict } from './claude-plugin-verify.js';
 import { runnerHome } from './config.js';
 
 /** el fichero de la base, en el home del runner. */
@@ -148,6 +151,8 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
       .forEach((n) => walk(path.join(abs, n), `${key}/${n}`, skip));
   };
   const none = new Set<string>();
+  // los marcadores por proceso del cli; lo demás que se genera en la copia (node_modules, __pycache__) sí cuenta.
+  const IN_USE_ONLY = new Set([IN_USE_DIR]);
   [...WATCHED_FILES, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel, none));
   // un json de plugins que no se entiende cuenta tal cual: cambiarlo bloquea.
   const raw = (rel: string): void => {
@@ -159,7 +164,7 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
   (installs ?? []).forEach((i) => {
     out[installedKey(i)] = i.gitCommitSha ?? '-';
     // un installPath que no es absoluto no se recorre (¿relativo a qué?), pero su clave cuenta.
-    if (path.isAbsolute(i.installPath)) walk(i.installPath, `${KEY.plugin}${i.installPath}`, PLUGIN_GENERATED);
+    if (path.isAbsolute(i.installPath)) walk(i.installPath, `${KEY.plugin}${i.installPath}`, IN_USE_ONLY);
   });
   const markets = knownMarketplaces(configDir);
   if (markets === null) raw(KNOWN_MARKETPLACES);
@@ -251,7 +256,11 @@ async function settle(configDir: string, file: string, verify: PluginVerifier, l
   const verdicts: PluginVerdict[] = [];
   // i/o secuencial: los plugins de un marketplace comparten su repo bare.
   for (const i of affected) verdicts.push(await verify(i, markets[i.key.slice(i.key.lastIndexOf('@') + 1)]));
-  const failed = verdicts.flatMap((v) => (v.ok ? [] : [v.reason]));
+  // lo generado en la copia solo entra con su instalación cambiada (una actualización); si no, nadie lo verifica.
+  const generatedAlone = affected
+    .filter((i) => !changed.includes(installedKey(i)))
+    .flatMap((i) => changed.filter((k) => k.startsWith(`${KEY.plugin}${i.installPath}/`) && k.slice(KEY.plugin.length + i.installPath.length + 1).split('/').some((seg) => PLUGIN_GENERATED.has(seg))).map((k) => `${i.key}: ${k.slice(KEY.plugin.length + i.installPath.length + 1)} cambió sin una actualización del plugin`));
+  const failed = [...generatedAlone, ...verdicts.flatMap((v) => (v.ok ? [] : [v.reason]))];
   if (failed.length > 0) return { ...drift, unverified: failed };
   writeTrust(file, { version: TRUST_VERSION, fingerprint: now, acceptedAt: new Date().toISOString(), changedBy: [] });
   log(`config de claude aceptada sola: solo cambiaron plugins y cuadran con su marketplace (${verdicts.map((v) => (v.ok ? v.anchor : '')).join(', ')})`);
