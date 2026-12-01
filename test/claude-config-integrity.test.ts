@@ -77,7 +77,7 @@ test('una edición que la cambió queda anotada una vez; aceptar la limpia; sin 
   assert.throws(() => claudeConfigDrift(dir, trust), /claude-config accept/);
 });
 
-test('una base del formato 1 se migra al arrancar si fuera de los plugins nada cambió; si cambió, se queda y bloquea', () => {
+test('una base del formato 1 se migra conservando sus firmas y su changedBy: lo cambiado desde entonces se ve después', () => {
   const v1 = path.join(root, 'trust-v1.json');
   const fp = claudeConfigFingerprint(dir);
   const legacyKeys = Object.fromEntries(Object.entries(fp).filter(([k]) => !k.startsWith('installed:') && !k.startsWith('marketplace:')));
@@ -85,11 +85,12 @@ test('una base del formato 1 se migra al arrancar si fuera de los plugins nada c
   const logs: string[] = [];
   assert.equal(ensureClaudeConfigBaseline(dir, v1, (t) => logs.push(t)), false);
   assert.match(logs[0]!, /migrada/);
-  assert.equal(claudeConfigDrift(dir, v1), null);
-  fs.writeFileSync(v1, JSON.stringify({ version: 1, fingerprint: { ...legacyKeys, 'settings.json': 'otro' }, acceptedAt: 'x', changedBy: [] }));
+  assert.equal(claudeConfigDrift(dir, v1), null, 'sin cambios desde la 1, nada que mirar');
+  fs.writeFileSync(v1, JSON.stringify({ version: 1, fingerprint: { ...legacyKeys, 'settings.json': 'otro' }, acceptedAt: 'x', changedBy: ['r#2'] }));
   ensureClaudeConfigBaseline(dir, v1, (t) => logs.push(t));
-  assert.match(logs[1]!, /cambió fuera de los plugins \(settings\.json\)/);
-  assert.throws(() => claudeConfigDrift(dir, v1), /formato anterior.*claude-config accept/);
+  const drift = claudeConfigDrift(dir, v1);
+  assert.deepEqual(drift?.changed, ['settings.json'], 'lo que cambió desde la 1 sigue bloqueando');
+  assert.deepEqual(drift?.changedBy, ['r#2']);
 });
 
 test('lo que el cli reescribe solo no cuenta: el .git de un directorio-repo, el marcador de ronda y el lastUpdated del manifiesto de skills', () => {
