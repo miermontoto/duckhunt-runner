@@ -21,6 +21,7 @@ import { loadConfig, type RunnerConfig } from '../src/config.js';
 import { RunLease } from '../src/run-lease.js';
 import { internals, legacyOf, setClaudeInfo, type DaemonInternals } from './daemon-harness.js';
 import { FAKE_CLAUDE_VERSION, writeFakeClaude } from './fakes/fake-claude.js';
+import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
 
 const GOLDEN = new URL('../../test/golden/claude-output.json', import.meta.url);
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
@@ -348,7 +349,8 @@ async function runCase(c: Case): Promise<unknown> {
   fs.mkdirSync(dir, { recursive: true });
   const host = `${c.name}.${BASE_HOST}`;
   const configFile = path.join(dir, 'runner.json');
-  const config: RunnerConfig = { baseUrl: `https://${host}`, clientId: 'c1', refreshToken: 'r1', label: 'fa', machineId: MACHINE, machineHost: 'fa', repos: {}, aws: {}, defaults: {} };
+  // canal legacy (t#652): este golden fija el parseo del stream; lo endurecido lo cubre el spawn-plan.
+  const config: RunnerConfig = { baseUrl: `https://${host}`, clientId: 'c1', refreshToken: 'r1', label: 'fa', machineId: MACHINE, machineHost: 'fa', repos: {}, aws: {}, defaults: { claudeTokenChannel: CLAUDE_TOKEN_CHANNEL.legacy } };
   fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
   const server: Server = { runs: new Map(), slash: [], inbox: c.inbox };
   servers.set(host, server);

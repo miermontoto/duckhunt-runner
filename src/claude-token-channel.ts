@@ -1,5 +1,6 @@
-// por dónde viaja el token per-run de un segmento de claude (t#652, `defaults.claudeTokenChannel`):
-// - `legacy` (el de siempre): el mcp de la plataforma como servidor http con el token en la cabecera del mcp-config
+// por dónde viaja el token per-run de un segmento de claude (t#652, `defaults.claudeTokenChannel`). desde 0.43.0 el
+// default es `hardened` (sin la clave en la config) en todo cli verificado; `legacy` queda como interruptor explícito.
+// - `legacy` (el de antes): el mcp de la plataforma como servidor http con el token en la cabecera del mcp-config
 //   (0600 en el run-config, que solo una regla Read() protege) y la tool de permisos como servidor stdio del runner con
 //   el token en su env. con Bash entero, un run de edición alcanza el de un run hermano (`cat` del fichero o
 //   /proc/<pid>/environ del servidor de permisos, mismo uid).
@@ -31,8 +32,8 @@ export interface TokenChannelChoice {
 
 /** el canal que usa un segmento: el de la config si este cli lo cumple; si no, legacy con el motivo. */
 export function resolveTokenChannel(wanted: unknown, version: string | null, supported: ReadonlySet<OptionalFlag>): TokenChannelChoice {
-  if (wanted === undefined || wanted === CLAUDE_TOKEN_CHANNEL.legacy) return { channel: CLAUDE_TOKEN_CHANNEL.legacy, warning: null };
-  if (typeof wanted !== 'string' || !CHANNELS.has(wanted)) {
+  if (wanted === CLAUDE_TOKEN_CHANNEL.legacy) return { channel: CLAUDE_TOKEN_CHANNEL.legacy, warning: null };
+  if (wanted !== undefined && (typeof wanted !== 'string' || !CHANNELS.has(wanted))) {
     return { channel: CLAUDE_TOKEN_CHANNEL.legacy, warning: `defaults.claudeTokenChannel no es ${[...CHANNELS].join(' ni ')}: uso legacy` };
   }
   if (!claudeAtLeast(version, HARDENED_CHANNEL_MIN_VERSION) || !supported.has('--input-format')) {

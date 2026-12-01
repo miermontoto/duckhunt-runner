@@ -176,6 +176,9 @@ if (!live) {
 } else {
   let buf = '';
   let first = true;
+  // lo que llega durante el apretón de manos del canal de control espera a que acabe, como en el cli (stdin en orden).
+  let ready = true;
+  const queued = [];
   const onLine = (msg) => {
     if (msg.type === 'control_response' && pending.has(msg.response.request_id)) {
       pending.get(msg.response.request_id)(msg.response);
@@ -190,8 +193,18 @@ if (!live) {
         else if (msg.message.content.includes('BG:') || msg.message.content.includes('BGMSG:')) background();
         else main(msg.message.content);
       };
-      if (sdkServers.length > 0 || stdioPermissions) handshake().then(go);
-      else go();
+      if (sdkServers.length > 0 || stdioPermissions) {
+        ready = false;
+        handshake().then(() => {
+          go();
+          ready = true;
+          queued.splice(0).forEach(onLine);
+        });
+      } else go();
+      return;
+    }
+    if (!ready) {
+      queued.push(msg);
       return;
     }
     if (msg.type === 'user' && msg.uuid) {
@@ -260,6 +273,8 @@ const fixtureCases = (): Case[] =>
 
 // t#652: la config con el canal endurecido.
 const hardened = (c: RunnerConfig): RunnerConfig => ({ ...c, defaults: { ...c.defaults, claudeTokenChannel: CLAUDE_TOKEN_CHANNEL.hardened } });
+// y con el de antes, el interruptor (desde 0.43.0 el default es hardened).
+const legacy = (c: RunnerConfig): RunnerConfig => ({ ...c, defaults: { ...c.defaults, claudeTokenChannel: CLAUDE_TOKEN_CHANNEL.legacy } });
 const kit = (name: string): Record<string, unknown> => JSON.parse(fs.readFileSync(new URL(`claim-kits/${name}.json`, FIXTURES), 'utf8')) as Record<string, unknown>;
 const withRun = (raw: Record<string, unknown>, run: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   ...raw,
@@ -520,7 +535,9 @@ async function runCase(c: Case): Promise<unknown> {
   const spawnsFile = path.join(dir, 'spawns.jsonl');
   const spawns = (fs.existsSync(spawnsFile) ? fs.readFileSync(spawnsFile, 'utf8').trim().split('\n') : []).map((l) => JSON.parse(l) as Spawn);
   const promptOf = (s: Spawn): string | undefined => s.stdinPrompt ?? s.argv.at(-1);
-  const claimFor = (s: Spawn): ClaimResponse => claims.find((cl) => s.mcp.includes(cl.mcp.token) && (promptOf(s) === cl.prompt || promptOf(s) === cl.fallbackPrompt)) ?? claims[0]!;
+  // por su token en el mcp-config; con el canal endurecido (t#652) el fichero no lo lleva y basta el prompt.
+  const tokenOk = (s: Spawn, cl: ClaimResponse): boolean => s.mcp.includes(cl.mcp.token) || !s.mcp.includes('Bearer ');
+  const claimFor = (s: Spawn): ClaimResponse => claims.find((cl) => tokenOk(s, cl) && (promptOf(s) === cl.prompt || promptOf(s) === cl.fallbackPrompt)) ?? claims[0]!;
   const stdinPlan = (s: Spawn, cl: ClaimResponse): object =>
     s.stdinPrompt === undefined ? {} : { stdin: s.stdinPrompt === cl.prompt ? '<claim.prompt>' : s.stdinPrompt === cl.fallbackPrompt ? '<claim.fallbackPrompt>' : `<prompt ${sha(norm(s.stdinPrompt))}>` };
   const orderedRuns = [...new Set(claims.map((cl) => cl.run.id))];
@@ -654,7 +671,7 @@ test('canal endurecido (t#652): el token per-run no llega al cli por argv, env n
   t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'error', () => {});
   const spawnsOf = (name: string): string => fs.readFileSync(path.join(root, 'cases', name.replace(/[^a-z0-9]+/gi, '-'), 'spawns.jsonl'), 'utf8');
-  await runCase({ name: 'token/legacy', raw: withRun(kit('autonomy-manual'), { id: 940 }) });
+  await runCase({ name: 'token/legacy', raw: withRun(kit('autonomy-manual'), { id: 940 }), cfg: legacy });
   assert.ok(spawnsOf('token/legacy').includes(FIXTURE_TOKEN), 'legacy: el token va en el mcp-config y en el env de la tool de permisos');
   await runCase({ name: 'token/hardened', raw: withRun(kit('autonomy-manual'), { id: 941 }), cfg: hardened });
   assert.ok(!spawnsOf('token/hardened').includes(FIXTURE_TOKEN), 'hardened: ni en argv, ni en env, ni en el mcp-config');
@@ -1030,11 +1047,12 @@ const autonomyFx = (level: 'manual' | 'bypass', id: number): Record<string, unkn
   };
 };
 
-test('autonomía: manual lanza en default con la tool de permisos del runner; bypass, en bypassPermissions sin ella', async (t) => {
+test('autonomía (canal legacy): manual lanza en default con la tool de permisos del runner; bypass, en bypassPermissions sin ella', async (t) => {
   t.mock.method(console, 'log', () => {});
   t.mock.method(console, 'warn', () => {});
   const manualName = 'autonomy/manual';
-  const manual = (await runCase({ name: manualName, raw: autonomyFx('manual', 990) })) as FlipPlan;
+  // la tool de permisos del runner es la del canal legacy (t#652); la del endurecido la fijan los casos synthetic/hardened-*.
+  const manual = (await runCase({ name: manualName, raw: autonomyFx('manual', 990), cfg: legacy })) as FlipPlan;
   const [spawn] = browserSpawns(manualName);
   const flag = (argv: string[], f: string): string | undefined => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
   assert.equal(flag(spawn!.argv, '--permission-mode'), 'default');
