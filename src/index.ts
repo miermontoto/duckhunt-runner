@@ -150,7 +150,7 @@ async function main(): Promise<void> {
     return;
   }
   if (cmd === 'claude-config') {
-    process.exitCode = claudeConfigCommand(rest, claudeConfigDir());
+    process.exitCode = await claudeConfigCommand(rest, claudeConfigDir());
     return;
   }
   if (cmd === 'conformance') {

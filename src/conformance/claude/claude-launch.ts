@@ -149,7 +149,7 @@ export async function launchClaudeProbe(job: ProbeJob, signal: AbortSignal): Pro
   };
   signal.addEventListener('abort', () => spec.lease.kill(STOP_REASON), { once: true });
   try {
-    const prepared = driver.prepare(spec);
+    const prepared = await driver.prepare(spec);
     try {
       const out = await driver.run(spec, prepared, probeIo(c, cwd, notes));
       return { error: null, exitCode: out.facts.exitCode, killedBy: out.facts.killedBy, status: out.report.status, notes };

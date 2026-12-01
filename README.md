@@ -1164,11 +1164,21 @@ Read-only runs load your Claude Code user settings (`--setting-sources user`), s
 or plugin planted there by an edit run would run inside every later read-only run. The daemon keeps a
 fingerprint (size, ctime and mode of each file, no contents) of what loads code or instructions:
 `settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/`, `skills/`, `hooks/`,
-`output-styles/`, `rules/` (following symlinks) and the install path of every installed plugin.
+`output-styles/`, `rules/` (following symlinks), every installed plugin (its commit and the files of its
+install path) and the source of every known marketplace.
 
 The first start records it as accepted. If it changes afterwards, read-only runs fail with the list of
 changed paths (and the edit runs that were running when it changed) until you check it and run
 `duckhunt-runner claude-config accept`. Edit runs are not blocked. `status` prints the state.
+
+Claude Code updates its plugins by itself. When the only change is plugins, the daemon checks each changed
+install against its marketplace's git (the repo `known_marketplaces.json` names, at the install's
+`gitCommitSha`): it fetches that commit's tree without file contents and compares every file's git blob
+id and mode with the cached copy. If they all match, the new config is accepted on its own; if one does
+not (an extra file, a changed hook, a commit the marketplace does not declare, no network), read-only runs
+stay blocked and the message says why. What the CLI or a plugin generates inside its copy
+(`node_modules`, `__pycache__`, `.in_use`) is not in the repo, so it is neither compared nor
+fingerprinted. `duckhunt-runner claude-config` runs the same check.
 
 This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
 user, and its feed shows what it ran). The files a hook points to outside those directories are not
