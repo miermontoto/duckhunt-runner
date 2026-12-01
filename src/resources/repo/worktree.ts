@@ -3,7 +3,7 @@
 // - run-<id>: runs de reglas (investigar). detached sobre la rama del run (local u origin) o HEAD,
 //   sin fetch; el daemon lo borra en done y lo conserva en failed para autopsia.
 // - conv-<id>: prompt runs (t#378), uno POR CONVERSACIÓN. detached sobre origin/<rama> tras un
-//   `git fetch`; si la rama no existe aún, sobre la rama por defecto del remoto (origin/HEAD) y el
+//   `git fetch` (o la rama local si va por delante: commits sin empujar); si la rama no existe aún, sobre la rama por defecto del remoto (origin/HEAD) y el
 //   agente la crea si el prompt lo pide. se CONSERVA entre segmentos (waiting/done/failed): lo que
 //   edite el perfil edit sobrevive a una pregunta o a un seguimiento. lo recoge gc.ts.
 // - un prompt run con isolation=checkout no tiene worktree: corre en el checkout tal cual y aquí solo
@@ -110,6 +110,13 @@ export async function isUsableBranch(repoPath: string, branch: string, env: Node
   );
 }
 
+// ¿`ancestor` está en la historia de `descendant`? (merge-base --is-ancestor: código de salida, sin salida).
+const isAncestor = (repoPath: string, ancestor: string, descendant: string, env: NodeJS.ProcessEnv): Promise<boolean> =>
+  git(repoPath, ['merge-base', '--is-ancestor', '--end-of-options', ancestor, descendant], env).then(
+    () => true,
+    () => false,
+  );
+
 async function fetchRef(repoPath: string, ref: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   return git(repoPath, ['fetch', '--quiet', REMOTE, '--end-of-options', ref], env, GIT_FETCH_TIMEOUT_MS).then(
     () => true,
@@ -204,7 +211,8 @@ async function defaultBase(repoPath: string, env: NodeJS.ProcessEnv): Promise<Ba
 
 /**
  * worktree de una conversación (prompt run): reutiliza conv-<id> si ya existe; si no, lo crea
- * detached sobre origin/<rama> (fetch antes), la rama local, o la base por defecto si la rama es nueva.
+ * detached sobre origin/<rama> (fetch antes), la rama local si va por delante de origin o no está en él, o la base por
+ * defecto si la rama es nueva.
  */
 export async function prepareConversationWorktree(
   repoPath: string,
@@ -224,10 +232,15 @@ export async function prepareConversationWorktree(
     if (branch === null || !usable) return { ...(await defaultBase(repoPath, env)), newBranch: null };
     const fetched = await fetchRef(repoPath, branch, env);
     const remote = await resolveCommit(repoPath, `refs/remotes/${REMOTE}/${branch}`, env);
+    const local = await resolveCommit(repoPath, `refs/heads/${branch}`, env);
+    // la rama local por delante de origin (commits sin empujar de otra conversación o de la persona en esa rama): base la
+    // local, o el worktree nacería sin ellos (t#738: el agente de edición que lanza otro sobre su misma rama).
+    if (remote && local && local !== remote && (await isAncestor(repoPath, remote, local, env))) {
+      return { sha: local, label: branch, warnings: [`${branch} local va por delante de ${REMOTE_PREFIX}${branch}: worktree sobre la rama local`], newBranch: null };
+    }
     if (remote) {
       return { sha: remote, label: `${REMOTE_PREFIX}${branch}`, warnings: fetched ? [] : [`git fetch de ${branch} falló: base con la copia local de ${REMOTE_PREFIX}${branch}`], newBranch: null };
     }
-    const local = await resolveCommit(repoPath, `refs/heads/${branch}`, env);
     if (local) return { sha: local, label: branch, warnings: [`${branch} no existe en ${REMOTE}: worktree sobre la rama local`], newBranch: null };
     return { ...(await defaultBase(repoPath, env)), newBranch: branch };
   })();
