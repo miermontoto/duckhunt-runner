@@ -120,7 +120,6 @@ Every command:
 | `logout [id]` | Unpairs this machine from duckhunt and deletes its credential from the config file (0.11.0 or later; see [Machines](#machines-and-credentials)). With an id, does the same for another platform. |
 | `login <url> --as [id]`, `platforms …`, `audit …` | Add and manage other platforms, and read what each one ran here (0.13.0 or later; see [Platforms](#platforms-0130-or-later)). |
 | `start [--verbose]` | Starts the claim loop. |
-| `claude-config [accept]` | Shows what changed in your Claude Code user config since you accepted it (changes block read-only runs), or accepts the current one (0.41.0 or later; see [Claude config integrity](#claude-config-integrity-0410-or-later)). |
 | `service install\|remove` | Installs the daemon as a service of your session (systemd user unit on Linux, launchd agent on macOS) and starts it, or stops and removes it (0.28.0 or later; see [Keeping it running](#keeping-it-running)). |
 | `run [flags] "<prompt>"` | Runs an agent on this machine with no server (0.13.0 or later; see [Local runs](#local-runs-runner-run-0130-or-later)). `run` with no prompt still starts the daemon, with a deprecation warning. |
 
@@ -1159,36 +1158,6 @@ stays on `legacy` and says so in its log. The daemon's own memory is out of reac
 environment Claude Code gets: `"off"` (default) leaves them, `"shadow"` only logs which ones a read run
 would lose, and `"read"` removes them from read-only runs.
 
-### Claude config integrity (0.41.0 or later)
-
-Read-only runs load your Claude Code user settings (`--setting-sources user`), so a hook, skill, command
-or plugin planted there by an edit run would run inside every later read-only run. The daemon keeps a
-fingerprint (size, ctime and mode of each file, no contents) of what loads code or instructions:
-`settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/`, `skills/`, `hooks/`,
-`output-styles/`, `rules/` (following symlinks), every installed plugin (its commit and the files of its
-install path) and the source of every known marketplace.
-
-The first start records it as accepted. If it changes afterwards, read-only runs fail with the list of
-changed paths (and the edit runs that were running when it changed) until you check it and run
-`duckhunt-runner claude-config accept`. Edit runs are not blocked. `status` prints the state.
-
-Claude Code updates its plugins by itself. When the only change is plugins, the daemon checks each changed
-install against its marketplace's git (the repo `known_marketplaces.json` names, at the install's
-`gitCommitSha`): it fetches that commit's tree without file contents and compares every file's git blob
-id and mode with the cached copy. If they all match, the new config is accepted on its own; if one does
-not (an extra file, a changed hook, a commit the marketplace does not declare, no network), read-only runs
-stay blocked and the message says why. What the CLI or a plugin generates inside its copy
-(`node_modules`, `__pycache__`) is not in the repo, so it is not compared: it is accepted only when it
-arrives with a changed install (the update created it); a change there in an install that did not change
-blocks. Nor do the other files Claude Code rewrites on its own: the per-process `.in_use` markers, a
-`.git` directory inside one of those folders, the round marker of the account's synced skills and the
-`lastUpdated` of their `manifest.json` (that file counts by the rest of its content). A baseline written by
-0.41.0 is migrated on start when nothing outside the plugins changed. `duckhunt-runner claude-config` runs the same check.
-
-This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
-user, and its feed shows what it ran). The files a hook points to outside those directories are not
-covered, and a read-only run already running when a concurrent edit run changes the config is checked
-only when it started.
 
 ## Licence
 
