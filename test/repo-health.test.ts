@@ -1,6 +1,7 @@
 // salud de los repos mapeados contra checkouts git reales en un tmpdir: cada código de aviso, que un
 // worktree enlazado no cuenta como duplicado, la key de un remote copiado del navegador y que
-// `repos discover` no elige entre dos checkouts del mismo repo.
+// `repos discover` mapea uno de varios checkouts del mismo repo (el de su slug o el del commit más reciente) y el
+// chequeo lo anuncia como duplicate con sus candidatos.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -118,18 +119,22 @@ test('al server: sin paths, agrupados por (repo, código) y con los recuentos su
   assert.ok(!JSON.stringify(issues).includes('/home'));
 });
 
-test('discover: dos checkouts del mismo repo no se mapean solos; un worktree enlazado sí es el mismo', async () => {
+test('discover: de varios checkouts mapea el de su slug o el más reciente y los anuncia como duplicate; un worktree enlazado es el mismo', async () => {
   const base = path.join(root, 'discover');
   fs.mkdirSync(base);
-  const one = path.join(base, 'svc');
-  const two = path.join(base, 'svc-parked');
-  [one, two].forEach((d) => {
+  const clone = (d: string, remote: string): string => {
     git(root, 'clone', '-q', path.join(root, 'seed'), d);
-    git(d, 'remote', 'set-url', 'origin', 'https://github.com/acme/svc.git');
-  });
-  const lib = path.join(base, 'lib');
-  git(root, 'clone', '-q', path.join(root, 'seed'), lib);
-  git(lib, 'remote', 'set-url', 'origin', 'https://github.com/acme/lib.git');
+    git(d, 'remote', 'set-url', 'origin', remote);
+    return d;
+  };
+  // una copia aparcada sale antes por orden alfabético: gana la que se llama como el slug.
+  const svc = clone(path.join(base, 'svc'), 'https://github.com/acme/svc.git');
+  clone(path.join(base, 'parked-svc'), 'https://github.com/acme/svc.git');
+  // ninguna se llama como el slug: gana la del commit más reciente.
+  clone(path.join(base, 'web-a'), 'https://github.com/acme/web.git');
+  const webB = clone(path.join(base, 'web-b'), 'https://github.com/acme/web.git');
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'later'], { cwd: webB, env: { ...env, GIT_COMMITTER_DATE: '2099-01-01T00:00:00Z' } });
+  const lib = clone(path.join(base, 'lib'), 'https://github.com/acme/lib.git');
   git(lib, 'worktree', 'add', '-q', '--detach', path.join(base, 'lib-feature'));
 
   const cfgFile = path.join(root, 'runner.json');
@@ -137,7 +142,8 @@ test('discover: dos checkouts del mismo repo no se mapean solos; un worktree enl
   const prev = process.env.DUCKHUNT_RUNNER_CONFIG;
   process.env.DUCKHUNT_RUNNER_CONFIG = cfgFile;
   const log = console.log;
-  console.log = () => {};
+  const lines: string[] = [];
+  console.log = (line: string) => lines.push(line);
   try {
     await reposCommand(['discover', base]);
   } finally {
@@ -146,5 +152,16 @@ test('discover: dos checkouts del mismo repo no se mapean solos; un worktree enl
     else process.env.DUCKHUNT_RUNNER_CONFIG = prev;
   }
   const saved = JSON.parse(fs.readFileSync(cfgFile, 'utf-8')) as { repos: Record<string, RepoConfig> };
-  assert.deepEqual(saved.repos, { 'acme/lib': { path: lib } });
+  assert.deepEqual(saved.repos, { 'acme/svc': { path: svc }, 'acme/web': { path: webB }, 'acme/lib': { path: lib } });
+  assert.ok(lines.some((l) => l.startsWith('  ~ acme/svc') && l.includes('parked-svc')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.startsWith('  + acme/lib')), lines.join('\n'));
+
+  // lo que ve duckhunt: el aviso duplicate y la carpeta para elegir, con la mapeada marcada.
+  const scan = await scanRepos(saved.repos, env);
+  const findings = repoFindings(scan);
+  assert.deepEqual(issuesOf(findings, 'acme/svc'), ['duplicate:1']);
+  assert.deepEqual(issuesOf(findings, 'acme/web'), ['duplicate:1']);
+  assert.deepEqual(issuesOf(findings, 'acme/lib'), []);
+  const svcChoice = (await repoChoices(scan, env)).choices.find((c) => c.repo === 'acme/svc');
+  assert.deepEqual(svcChoice?.candidates.map((c) => [c.name, c.current]).sort(), [['parked-svc', false], ['svc', true]]);
 });
