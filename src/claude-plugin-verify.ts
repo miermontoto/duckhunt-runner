@@ -28,8 +28,10 @@ const execFileP = promisify(execFile);
 const VERIFY_SUBDIR = 'plugin-verify';
 const MARKETPLACE_MANIFEST = '.claude-plugin/marketplace.json';
 /** lo que el cli o el propio plugin generan dentro de su copia (por proceso, al instalar dependencias, al compilar): no
- *  viene de su repo, así que ni se compara ni cuenta en la huella (claude-config-integrity.ts). */
+ *  viene de su repo, así que no se compara (la huella sí lo cuenta: claude-config-integrity.ts). */
 export const PLUGIN_GENERATED: ReadonlySet<string> = new Set(['.in_use', 'node_modules', '__pycache__']);
+/** los marcadores por proceso del cli en una copia instalada. */
+export const IN_USE_DIR = '.in_use';
 const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_BUFFER = 32 * 1024 * 1024;
 const SHA_RE = /^[0-9a-f]{40}$/;

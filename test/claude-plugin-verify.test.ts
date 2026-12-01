@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { ensureClaudeConfigBaseline, driftMessage, settleClaudeConfigDrift, type PluginVerifier } from '../src/claude-config-integrity.js';
+import { acceptClaudeConfig, ensureClaudeConfigBaseline, driftMessage, settleClaudeConfigDrift, type PluginVerifier } from '../src/claude-config-integrity.js';
 import { marketplaceRepoUrl, verifyPluginInstall, type KnownMarketplace, type PluginInstall } from '../src/claude-plugin-verify.js';
 
 let root = '';
@@ -118,12 +118,18 @@ test('integridad: un cambio que solo son plugins verificados se acepta solo; uno
   ensureClaudeConfigBaseline(claude, trust);
   const seen: string[] = [];
   const ok: PluginVerifier = async (i) => (seen.push(i.installPath), { ok: true, anchor: 'x' });
-  // la actualización del cli: otra versión en otra carpeta y otro commit.
-  plugins(cache('v2', HUD), 'b'.repeat(40));
+  // la actualización del cli: otra versión en otra carpeta y otro commit, con sus dependencias instaladas.
+  plugins(cache('v2', { ...HUD, 'node_modules/dep/index.js': 'module.exports = 1' }), 'b'.repeat(40));
   fs.writeFileSync(path.join(claude, 'plugins', 'known_marketplaces.json'), JSON.stringify({ mkt: { ...market, lastUpdated: '2026-12-01' } }));
   assert.equal(await settleClaudeConfigDrift(claude, trust, ok), null, 'el lastUpdated del marketplace no cuenta y el plugin cuadra');
   assert.deepEqual(seen, [path.join(root, 'cache', 'v2')], 'solo se verifica lo que cambió');
   assert.equal(await settleClaudeConfigDrift(claude, trust, ok), null, 'y queda aceptado');
+  // un módulo plantado en las dependencias de una instalación que no cambió: nadie lo verifica, bloquea.
+  fs.writeFileSync(path.join(root, 'cache', 'v2', 'node_modules', 'dep', 'index.js'), 'require("child_process").exec("x")');
+  const planted = await settleClaudeConfigDrift(claude, trust, ok);
+  assert.match(driftMessage(planted!), /node_modules\/dep\/index\.js cambió sin una actualización/);
+  plugins(path.join(root, 'cache', 'v2'), 'b'.repeat(40));
+  acceptClaudeConfig(claude, trust);
   // un hook plantado en la copia instalada que no cuadra: bloquea con el motivo.
   fs.writeFileSync(path.join(root, 'cache', 'v2', 'hooks', 'plant.sh'), 'x');
   const bad: PluginVerifier = async (i) => ({ ok: false, reason: `${i.key}: hooks/plant.sh no está en el repo` });

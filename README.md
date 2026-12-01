@@ -1177,8 +1177,9 @@ install against its marketplace's git (the repo `known_marketplaces.json` names,
 id and mode with the cached copy. If they all match, the new config is accepted on its own; if one does
 not (an extra file, a changed hook, a commit the marketplace does not declare, no network), read-only runs
 stay blocked and the message says why. What the CLI or a plugin generates inside its copy
-(`node_modules`, `__pycache__`, `.in_use`) is not in the repo, so it is neither compared nor
-fingerprinted. `duckhunt-runner claude-config` runs the same check.
+(`node_modules`, `__pycache__`) is not in the repo, so it is not compared: it is accepted only when it
+arrives with a changed install (the update created it); a change there in an install that did not change
+blocks. The CLI's per-process `.in_use` markers do not count. `duckhunt-runner claude-config` runs the same check.
 
 This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
 user, and its feed shows what it ran). The files a hook points to outside those directories are not
