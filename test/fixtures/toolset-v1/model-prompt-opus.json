@@ -124,7 +124,8 @@
       "duckhunt-agent-investigate",
       "duckhunt-atlas-assert",
       "duckhunt-watcher-decide",
-      "duckhunt-run-propose-edit"
+      "duckhunt-run-propose-edit",
+      "duckhunt-run-add-repo"
     ]
   },
   "tools": {
@@ -524,7 +525,8 @@
       "mcp__duckhunt__duckhunt-agent-investigate",
       "mcp__duckhunt__duckhunt-atlas-assert",
       "mcp__duckhunt__duckhunt-watcher-decide",
-      "mcp__duckhunt__duckhunt-run-propose-edit"
+      "mcp__duckhunt__duckhunt-run-propose-edit",
+      "mcp__duckhunt__duckhunt-run-add-repo"
     ],
     "disallowed": [
       "NotebookEdit",

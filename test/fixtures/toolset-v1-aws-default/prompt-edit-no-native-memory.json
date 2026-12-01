@@ -130,7 +130,8 @@
       "duckhunt-run-schedule",
       "duckhunt-run-schedule-list",
       "duckhunt-run-schedule-cancel",
-      "duckhunt-run-propose-edit"
+      "duckhunt-run-propose-edit",
+      "duckhunt-run-add-repo"
     ]
   },
   "tools": {
@@ -244,7 +245,8 @@
       "mcp__duckhunt__duckhunt-run-schedule",
       "mcp__duckhunt__duckhunt-run-schedule-list",
       "mcp__duckhunt__duckhunt-run-schedule-cancel",
-      "mcp__duckhunt__duckhunt-run-propose-edit"
+      "mcp__duckhunt__duckhunt-run-propose-edit",
+      "mcp__duckhunt__duckhunt-run-add-repo"
     ],
     "disallowed": [
       "NotebookEdit"
