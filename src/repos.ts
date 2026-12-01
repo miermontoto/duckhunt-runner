@@ -1,8 +1,10 @@
 // subcomandos `duckhunt-runner repos ...`: gestionan el mapa repo→checkout local de la config sin
 // editar json a mano. el mapa es local A PROPÓSITO (el server nunca ve paths, contrato 42); al
 // server solo viajan las KEYS via el claim (presencia, sin paths). `list` y `add` enseñan la salud
-// de cada repo (resources/repo/health.ts) y `discover` no mapea una key con varios checkouts distintos: antes
-// el último pisaba al primero en silencio (una copia aparcada le ganaba al repo por orden alfabético).
+// de cada repo (resources/repo/health.ts). `discover` mapea una key con varios checkouts distintos al que se llama
+// como su slug o, si no, al del commit más reciente, y lo dice: el chequeo de salud lo anuncia como duplicate con sus
+// candidatos y la carpeta se cambia desde duckhunt (repo-commands.ts). antes el último pisaba al primero en silencio
+// (una copia aparcada le ganaba al repo por orden alfabético) y luego no se mapeaba y pedía `repos add` en la máquina.
 // --no-worktree y --dangerously-skip-permissions están deprecados (0.11.0, se retiran en una versión
 // posterior): ningún duckhunt actual manda trabajo que los aplique; `add` y `list` lo dicen.
 
@@ -11,6 +13,7 @@ import path from 'node:path';
 import { configPath, deprecatedRepoFlags, loadStoredConfig, REPO_FLAGS_DEPRECATED, saveConfig, type RepoConfig, type StoredConfig } from './config.js';
 import { REPO_KEY_RE, sameRepoKey } from './repo-key.js';
 import { describeFinding, inspectCheckouts, repoFindings, scanRepos, type CheckoutState } from './resources/repo/health.js';
+import { gitMaybe } from './resources/repo/worktree.js';
 import { scrubEnv } from './scrub-env.js';
 
 const USAGE = `uso:
@@ -44,6 +47,16 @@ function warnStopHooks(repoPath: string): void {
 const mainCheckout = (group: CheckoutState[]): CheckoutState =>
   group.find((s) => s.commonDir !== null && path.dirname(s.commonDir) === s.real) ?? group[0]!;
 
+// entre varios checkouts del mismo repo: el que se llama como su slug (una copia aparcada lleva otro nombre) y, si
+// ninguno, el del commit más reciente. nunca el orden alfabético.
+async function preferredCheckout(key: string, repos: CheckoutState[], env: NodeJS.ProcessEnv): Promise<CheckoutState> {
+  const slug = key.slice(key.lastIndexOf('/') + 1).toLowerCase();
+  const named = repos.find((s) => path.basename(s.dir).toLowerCase() === slug);
+  if (named) return named;
+  const stamps = await Promise.all(repos.map(async (s) => Number(await gitMaybe(s.dir, ['log', '-1', '--format=%ct'], env)) || 0));
+  return repos[stamps.indexOf(Math.max(...stamps))]!;
+}
+
 /** un repo que `discover` mapearía: su key y su checkout. */
 export interface DiscoveredRepo {
   key: string;
@@ -51,8 +64,9 @@ export interface DiscoveredRepo {
 }
 
 /** lo que `discover` haría en `base` (el dir y sus hijos directos) sobre los repos ya mapeados: lo nuevo, una línea
- *  por repo visto (`+` nuevo, `=` ya mapeado, `?` varios checkouts: elige la persona) y cuántos repos vio. sin
- *  checkouts git con origin, una sola línea que lo dice. lo usan `repos discover` y el paso de repos de `setup`. */
+ *  por repo visto (`+` nuevo, `=` ya mapeado, `~` varios checkouts: mapea uno y la carpeta se cambia desde duckhunt)
+ *  y cuántos repos vio. sin checkouts git con origin, una sola línea que lo dice. lo usan `repos discover` y el paso
+ *  de repos de `setup`. */
 export async function planDiscover(base: string, cfg: Pick<StoredConfig, 'repos'>): Promise<{ fresh: DiscoveredRepo[]; lines: string[]; checkouts: number }> {
   // candidatos: el propio dir + sus hijos directos (los checkouts suelen vivir planos
   // bajo ~/dev; profundidad 1 evita recorrer node_modules y árboles enormes).
@@ -65,14 +79,17 @@ export async function planDiscover(base: string, cfg: Pick<StoredConfig, 'repos'
   ].filter((dir) => fs.existsSync(path.join(dir, '.git')));
 
   // agrupados por key: los worktrees enlazados de un repo comparten git-common-dir y son UN checkout.
-  const groups = (await inspectCheckouts(candidates, scrubEnv(process.env)))
+  const env = scrubEnv(process.env);
+  const groups = (await inspectCheckouts(candidates, env))
     .filter((s) => s.root && s.key !== null)
     .reduce((acc, s) => acc.set(s.key!.toLowerCase(), [...(acc.get(s.key!.toLowerCase()) ?? []), s]), new Map<string, CheckoutState[]>());
   if (groups.size === 0) return { fresh: [], lines: [`sin checkouts git con remote origin bajo ${base}`], checkouts: 0 };
 
-  const seen = [...groups.values()].map((group): { line: string; fresh: DiscoveredRepo | null } => {
+  const seen = await Promise.all([...groups.values()].map(async (group): Promise<{ line: string; fresh: DiscoveredRepo | null }> => {
     const key = group[0]!.key!;
-    const repos = [...new Map(group.map((s) => [s.commonDir ?? s.real, s])).values()];
+    // un checkout por repo distinto: el principal de cada git-common-dir, nunca uno de sus worktrees enlazados.
+    const byCommon = group.reduce((acc, s) => acc.set(s.commonDir ?? s.real, [...(acc.get(s.commonDir ?? s.real) ?? []), s]), new Map<string, CheckoutState[]>());
+    const repos = [...byCommon.values()].map(mainCheckout);
     const mapped = Object.keys(cfg.repos).find((k) => sameRepoKey(k, key));
     if (mapped) {
       const mappedPath = cfg.repos[mapped]!.path;
@@ -81,13 +98,18 @@ export async function planDiscover(base: string, cfg: Pick<StoredConfig, 'repos'
       const others = repos.filter((s) => s.real !== mappedReal && (mappedCommon === null || s.commonDir !== mappedCommon)).map((s) => s.dir);
       return { line: `  = ${mapped} ya mapeado (${mappedPath})${others.length ? `; también en ${others.join(', ')}` : ''}`, fresh: null };
     }
-    // varios checkouts distintos del mismo repo: elegir es del usuario, nunca del orden alfabético.
+    // varios checkouts distintos del mismo repo: se mapea uno y la persona lo cambia en duckhunt (o aquí).
     if (repos.length > 1) {
-      return { line: `  ? ${key}: ${repos.map((s) => s.dir).join(', ')} — varios checkouts: elige uno con \`repos add ${key} <path>\``, fresh: null };
+      const pick = await preferredCheckout(key, repos, env);
+      const others = repos.filter((s) => s !== pick).map((s) => s.dir);
+      return {
+        line: `  ~ ${key} → ${pick.dir} (también en ${others.join(', ')}: cambia la carpeta en duckhunt, en los repos mapeados de esta máquina, o con \`repos add ${key} <path>\`)`,
+        fresh: { key, dir: pick.dir },
+      };
     }
-    const pick = mainCheckout(group);
-    return { line: `  + ${key} → ${pick.dir}`, fresh: { key, dir: pick.dir } };
-  });
+    const [pick] = repos;
+    return { line: `  + ${key} → ${pick!.dir}`, fresh: { key, dir: pick!.dir } };
+  }));
   return { fresh: seen.flatMap((s) => (s.fresh ? [s.fresh] : [])), lines: seen.map((s) => s.line), checkouts: groups.size };
 }
 
