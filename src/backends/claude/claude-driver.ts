@@ -25,7 +25,7 @@ import type { AttemptFacts } from '../../audit.js';
 import { PROMPT_PROFILE, RUN_KIND, type ClaimResponse } from '../../claim.js';
 import { buildClaudeArgs, claudeRunEnv } from '../../claude-args.js';
 import { CLAUDE_TOKEN_CHANNEL, resolveTokenChannel, type ClaudeTokenChannel } from '../../claude-token-channel.js';
-import { claudeConfigDrift, claudeConfigTrustFile, driftMessage, ensureClaudeConfigBaseline, noteClaudeConfigEdit } from '../../claude-config-integrity.js';
+import { claudeConfigTrustFile, settleClaudeConfigDrift, driftMessage, ensureClaudeConfigBaseline, noteClaudeConfigEdit } from '../../claude-config-integrity.js';
 import { ControlChannel, type ControlHandlers } from '../../control-channel.js';
 import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
 import { PlatformMcpProxy } from '../../platform-mcp-proxy.js';
@@ -157,11 +157,11 @@ export class ClaudeDriver implements AgentDriver {
     return announcedCapabilities({ ...facts, supported: this.info.supported, claudeVersion: this.info.version });
   }
 
-  prepare(spec: SegmentSpec): ClaudePrepared {
+  async prepare(spec: SegmentSpec): Promise<ClaudePrepared> {
     const { claim, resourceMcp } = spec;
     // t#652 c: una lectura cargaría la config de usuario; si cambió sin aceptarse, no se lanza.
     const watch = this.configWatch;
-    const drift = watch !== null && isReadRun(claim) ? claudeConfigDrift(watch.dir, watch.trustFile) : null;
+    const drift = watch !== null && isReadRun(claim) ? await settleClaudeConfigDrift(watch.dir, watch.trustFile) : null;
     if (drift !== null) throw new Error(driftMessage(drift));
     const channel = this.channelOf(spec);
     // la tool de permisos (t#527) junto a los de los recursos: res_<tipo>_<clave> nunca choca con su nombre. con el canal

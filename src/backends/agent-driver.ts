@@ -131,7 +131,7 @@ export interface AgentDriver {
   /** las capabilities que este cli deja anunciar, en el orden del cable. */
   capabilities(facts: HostFacts): string[];
   /** lo de un segmento que vive en disco mientras corre (y que `dispose` borra); lanza si no se puede preparar. */
-  prepare(spec: SegmentSpec): PreparedSegment;
+  prepare(spec: SegmentSpec): PreparedSegment | Promise<PreparedSegment>;
   /** lanza el segmento (con los reintentos propios del cli) y lo traduce a su informe; nunca lanza. */
   run(spec: SegmentSpec, prepared: PreparedSegment, io: SegmentIo): Promise<SegmentOutcome>;
 }

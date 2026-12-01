@@ -5,19 +5,26 @@
 // decisiones:
 // - la huella es (tamaño, ctime, modo) de cada fichero, sin leer contenidos: el ctime lo pone el kernel en cualquier
 //   escritura o cambio de metadatos y no se puede fijar a mano (a diferencia del mtime). barata con miles de ficheros.
-// - qué entra: settings.json, settings.local.json, CLAUDE.md y installed_plugins.json, los directorios commands, agents,
-//   skills, hooks, output-styles y rules (siguiendo symlinks: suelen apuntar a unos dotfiles) y el installPath de cada plugin
-//   instalado, sin sus marcadores `.in_use` (el cli los crea por proceso). lo demás de ~/.claude (proyectos, cachés,
-//   credenciales, historial) cambia solo con el uso y no carga código.
+// - qué entra: settings.json, settings.local.json y CLAUDE.md; los directorios commands, agents, skills, hooks,
+//   output-styles y rules (siguiendo symlinks: suelen apuntar a unos dotfiles); cada instalación de installed_plugins.json
+//   (plugin, commit, ámbito) con los ficheros de su installPath; y la fuente de cada marketplace de known_marketplaces.json
+//   (sin su lastUpdated). lo demás de ~/.claude (proyectos, cachés, credenciales, historial) cambia con el uso y no carga
+//   código.
+// - el cli actualiza solo sus plugins (varias veces por semana). si lo único que cambió son plugins, cada instalación
+//   tocada se verifica contra el git de su marketplace (claude-plugin-verify.ts) y, si todas cuadran, la base se acepta
+//   sola. cualquier otra cosa (settings, una skill, un marketplace nuevo, un plugin que no cuadra) bloquea.
 // - la base vive en el home del runner. se crea al arrancar si no existe (confianza en el primer uso); si desaparece con
 //   el daemon en marcha, las lecturas se bloquean igual. tras cada segmento de edición que la cambió se anota el run.
 // - aceptar: `duckhunt-runner claude-config accept` en la máquina.
-// non-goals: los scripts a los que apunta un hook fuera de esos directorios; una lectura ya en marcha cuando un run de
-// edición concurrente cambia la config (se comprueba al prepararla); y un run que reescribe la base o acepta por su cuenta
-// (mismo uid). esto deja rastro en su feed, no lo impide: lo impide el guard de t#440 (P13).
+// non-goals: los scripts a los que apunta un hook fuera de esos directorios; lo que el cli o el plugin generan dentro de su
+// copia (`node_modules`, `__pycache__`, `.in_use`: no vienen de su repo, ni cuentan en la huella ni se verifican); una
+// lectura ya en marcha cuando un run de edición concurrente cambia la config (se comprueba al prepararla); y un run que
+// reescribe la base o acepta por su cuenta (mismo uid). esto deja rastro en su feed, no lo impide: lo impide el guard de
+// t#440 (P13).
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { PLUGIN_GENERATED, verifyPluginInstall, type KnownMarketplace, type PluginInstall, type PluginVerdict } from './claude-plugin-verify.js';
 import { runnerHome } from './config.js';
 
 /** el fichero de la base, en el home del runner. */
@@ -25,8 +32,9 @@ export const CLAUDE_CONFIG_TRUST_FILE = 'claude-config-trust.json';
 const WATCHED_FILES = ['settings.json', 'settings.local.json', 'CLAUDE.md'] as const;
 const WATCHED_DIRS = ['commands', 'agents', 'skills', 'hooks', 'output-styles', 'rules'] as const;
 const INSTALLED_PLUGINS = path.join('plugins', 'installed_plugins.json');
-// lo que el cli escribe dentro de un plugin instalado con cada proceso que lo usa.
-const IN_USE_DIR = '.in_use';
+const KNOWN_MARKETPLACES = path.join('plugins', 'known_marketplaces.json');
+// prefijos de las claves que no son una ruta de la config.
+const KEY = { plugin: 'plugin:', installed: 'installed:', marketplace: 'marketplace:' } as const;
 // tope de entradas recorridas: más allá, la huella no se calcula (mejor bloquear que mirar a medias).
 const MAX_ENTRIES = 100_000;
 const MAX_CHANGED_SHOWN = 5;
@@ -50,9 +58,22 @@ export interface ConfigDrift {
   changedBy: string[];
   // sin base (se borró con el daemon en marcha).
   missingBaseline: boolean;
+  // los plugins que cambiaron y no cuadran con su marketplace, con el motivo.
+  unverified: string[];
+}
+
+/** verifica una instalación de plugin (inyectable en las pruebas). */
+export type PluginVerifier = (install: PluginInstall, marketplace: KnownMarketplace | undefined) => Promise<PluginVerdict>;
+
+/** una instalación de installed_plugins.json con lo que cuenta en la huella. */
+interface Installed extends PluginInstall {
+  scope: string;
+  projectPath: string;
 }
 
 const sign = (st: fs.Stats): string => `${st.size}:${Math.trunc(st.ctimeMs)}:${st.mode}`;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 function statOrNull(p: string): fs.Stats | null {
   try {
@@ -64,30 +85,55 @@ function statOrNull(p: string): fs.Stats | null {
   }
 }
 
-// los installPath de los plugins instalados; un fichero ilegible no da ninguno (su propia firma ya cuenta en la huella).
-function pluginPaths(configDir: string): string[] {
-  let raw: unknown;
+// un json de ~/.claude/plugins: undefined si no está, null si no se entiende.
+function readJson(file: string): unknown {
+  let text: string;
   try {
-    raw = JSON.parse(fs.readFileSync(path.join(configDir, INSTALLED_PLUGINS), 'utf8'));
-  } catch {
-    // sin plugins instalados o un json roto: nada que recorrer.
-    return [];
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
   }
-  const plugins = typeof raw === 'object' && raw !== null ? (raw as { plugins?: unknown }).plugins : undefined;
-  if (typeof plugins !== 'object' || plugins === null) return [];
-  return Object.values(plugins as Record<string, unknown>)
-    .flatMap((v) => (Array.isArray(v) ? v : []))
-    .map((e) => (typeof e === 'object' && e !== null ? (e as { installPath?: unknown }).installPath : undefined))
-    .filter((p): p is string => typeof p === 'string');
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    // roto: cuenta en la huella como tal (ver claudeConfigFingerprint).
+    return null;
+  }
 }
+
+// las instalaciones de installed_plugins.json; null si el fichero existe y no se entiende.
+function pluginInstalls(configDir: string): Installed[] | null {
+  const raw = readJson(path.join(configDir, INSTALLED_PLUGINS));
+  if (raw === undefined) return [];
+  if (!isObj(raw) || !isObj(raw.plugins)) return null;
+  return Object.entries(raw.plugins).flatMap(([key, list]) =>
+    (Array.isArray(list) ? list : []).filter(isObj).map((e) => ({
+      key,
+      installPath: str(e.installPath),
+      gitCommitSha: typeof e.gitCommitSha === 'string' ? e.gitCommitSha : null,
+      scope: str(e.scope),
+      projectPath: str(e.projectPath),
+    })),
+  );
+}
+
+// los marketplaces de known_marketplaces.json; null si el fichero existe y no se entiende.
+function knownMarketplaces(configDir: string): Record<string, KnownMarketplace> | null {
+  const raw = readJson(path.join(configDir, KNOWN_MARKETPLACES));
+  if (raw === undefined) return {};
+  return isObj(raw) ? (raw as Record<string, KnownMarketplace>) : null;
+}
+
+const installedKey = (i: Installed): string => `${KEY.installed}${i.key}#${i.installPath}#${i.scope}#${i.projectPath}`;
 
 /** la huella de lo que carga código o instrucciones en un run de lectura (ver cabecera). lanza si no se puede calcular. */
 export function claudeConfigFingerprint(configDir: string): Fingerprint {
   const out: Fingerprint = {};
   const seen = new Set<string>();
   let entries = 0;
-  // un fichero o un directorio (recursivo, siguiendo symlinks, sin ciclos ni `.in_use`), con su clave.
-  const walk = (abs: string, key: string): void => {
+  // un fichero o un directorio (recursivo, siguiendo symlinks, sin ciclos ni lo que `skip` aparta), con su clave.
+  const walk = (abs: string, key: string, skip: ReadonlySet<string>): void => {
     if (++entries > MAX_ENTRIES) throw new Error(`la config de claude pasa de ${MAX_ENTRIES} entradas: no se puede comprobar su integridad`);
     const st = statOrNull(abs);
     if (st === null) return;
@@ -97,13 +143,27 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
     if (seen.has(real)) return;
     seen.add(real);
     fs.readdirSync(abs)
-      .filter((n) => n !== IN_USE_DIR)
+      .filter((n) => !skip.has(n))
       .sort()
-      .forEach((n) => walk(path.join(abs, n), `${key}/${n}`));
+      .forEach((n) => walk(path.join(abs, n), `${key}/${n}`, skip));
   };
-  [...WATCHED_FILES, INSTALLED_PLUGINS, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel));
-  // un installPath que no es absoluto no se recorre (¿relativo a qué?), pero cuenta: cambiarlo es cambiar la huella.
-  pluginPaths(configDir).forEach((p) => (path.isAbsolute(p) ? walk(p, `plugin:${p}`) : (out[`plugin-path:${p}`] = 'relativo')));
+  const none = new Set<string>();
+  [...WATCHED_FILES, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel, none));
+  // un json de plugins que no se entiende cuenta tal cual: cambiarlo bloquea.
+  const raw = (rel: string): void => {
+    const st = statOrNull(path.join(configDir, rel));
+    if (st !== null) out[rel] = `ilegible:${sign(st)}`;
+  };
+  const installs = pluginInstalls(configDir);
+  if (installs === null) raw(INSTALLED_PLUGINS);
+  (installs ?? []).forEach((i) => {
+    out[installedKey(i)] = i.gitCommitSha ?? '-';
+    // un installPath que no es absoluto no se recorre (¿relativo a qué?), pero su clave cuenta.
+    if (path.isAbsolute(i.installPath)) walk(i.installPath, `${KEY.plugin}${i.installPath}`, PLUGIN_GENERATED);
+  });
+  const markets = knownMarketplaces(configDir);
+  if (markets === null) raw(KNOWN_MARKETPLACES);
+  Object.entries(markets ?? {}).forEach(([name, m]) => (out[`${KEY.marketplace}${name}`] = JSON.stringify({ source: m.source ?? null, installLocation: m.installLocation ?? null })));
   return out;
 }
 
@@ -148,9 +208,54 @@ export function ensureClaudeConfigBaseline(configDir: string, file: string = cla
 /** lo que cambió desde la base aceptada; null si nada. */
 export function claudeConfigDrift(configDir: string, file: string = claudeConfigTrustFile()): ConfigDrift | null {
   const trust = readTrust(file);
-  if (trust === null) return { changed: [], changedBy: [], missingBaseline: true };
+  if (trust === null) return { changed: [], changedBy: [], missingBaseline: true, unverified: [] };
   const changed = diff(trust.fingerprint, claudeConfigFingerprint(configDir));
-  return changed.length === 0 ? null : { changed, changedBy: trust.changedBy, missingBaseline: false };
+  return changed.length === 0 ? null : { changed, changedBy: trust.changedBy, missingBaseline: false, unverified: [] };
+}
+
+// una resolución a la vez por proceso: varios slots preparando lecturas a la vez no verifican lo mismo dos veces.
+let settling: Promise<unknown> = Promise.resolve();
+
+/**
+ * lo que cambió desde la base aceptada, tras verificar los plugins (ver cabecera): si solo cambiaron plugins y todos los
+ * tocados cuadran con su marketplace, acepta la config de ahora y devuelve null. `log` recibe lo que se aceptó solo.
+ */
+export function settleClaudeConfigDrift(
+  configDir: string,
+  file: string = claudeConfigTrustFile(),
+  verify: PluginVerifier = verifyPluginInstall,
+  log: (text: string) => void = (text) => console.log(`[runner] ${text}`),
+): Promise<ConfigDrift | null> {
+  const next = settling.then(() => settle(configDir, file, verify, log));
+  settling = next.catch(() => undefined);
+  return next;
+}
+
+async function settle(configDir: string, file: string, verify: PluginVerifier, log: (text: string) => void): Promise<ConfigDrift | null> {
+  const trust = readTrust(file);
+  if (trust === null) return { changed: [], changedBy: [], missingBaseline: true, unverified: [] };
+  // la huella antes de verificar: lo que cambie mientras tanto ya no casa con ella y se verá la próxima vez.
+  const now = claudeConfigFingerprint(configDir);
+  const changed = diff(trust.fingerprint, now);
+  if (changed.length === 0) return null;
+  const drift: ConfigDrift = { changed, changedBy: trust.changedBy, missingBaseline: false, unverified: [] };
+  if (!changed.every((k) => k.startsWith(KEY.plugin) || k.startsWith(KEY.installed))) return drift;
+  const installs = pluginInstalls(configDir);
+  const markets = knownMarketplaces(configDir);
+  if (installs === null || markets === null) return drift;
+  const touched = (i: Installed): boolean =>
+    changed.some((k) => k === installedKey(i) || k === `${KEY.plugin}${i.installPath}` || k.startsWith(`${KEY.plugin}${i.installPath}/`));
+  // una por copia: varias instalaciones (proyectos) pueden compartir installPath. lo que ya no está (un plugin quitado) no
+  // añade código: no se verifica.
+  const affected = [...new Map(installs.filter(touched).map((i) => [`${i.key}#${i.installPath}`, i])).values()];
+  const verdicts: PluginVerdict[] = [];
+  // i/o secuencial: los plugins de un marketplace comparten su repo bare.
+  for (const i of affected) verdicts.push(await verify(i, markets[i.key.slice(i.key.lastIndexOf('@') + 1)]));
+  const failed = verdicts.flatMap((v) => (v.ok ? [] : [v.reason]));
+  if (failed.length > 0) return { ...drift, unverified: failed };
+  writeTrust(file, { version: TRUST_VERSION, fingerprint: now, acceptedAt: new Date().toISOString(), changedBy: [] });
+  log(`config de claude aceptada sola: solo cambiaron plugins y cuadran con su marketplace (${verdicts.map((v) => (v.ok ? v.anchor : '')).join(', ')})`);
+  return null;
 }
 
 /** tras un segmento de edición: si la config ya no es la aceptada, anota el run (`r#N`). devuelve si cambió. */
@@ -168,7 +273,8 @@ export function driftMessage(drift: ConfigDrift): string {
   const shown = drift.changed.slice(0, MAX_CHANGED_SHOWN).join(', ');
   const more = drift.changed.length > MAX_CHANGED_SHOWN ? ` y ${drift.changed.length - MAX_CHANGED_SHOWN} más` : '';
   const by = drift.changedBy.length > 0 ? ` (cambió mientras corría ${drift.changedBy.join(', ')})` : '';
-  return `la config de usuario de claude de esta máquina cambió desde que la aceptaste${by}: ${shown}${more}. un run de lectura la cargaría, así que no lo lanzo: ${how}`;
+  const unverified = drift.unverified.length > 0 ? ` (plugins que no cuadran con su marketplace: ${drift.unverified.join('; ')})` : '';
+  return `la config de usuario de claude de esta máquina cambió desde que la aceptaste${by}: ${shown}${more}${unverified}. un run de lectura la cargaría, así que no lo lanzo: ${how}`;
 }
 
 /** el estado en una línea (para `status`). nunca lanza. */
@@ -183,7 +289,7 @@ export function claudeConfigSummary(configDir: string, file: string = claudeConf
 }
 
 /** `duckhunt-runner claude-config [accept]`: lo que cambió desde la base, o aceptar la de ahora. */
-export function claudeConfigCommand(args: readonly string[], configDir: string): number {
+export async function claudeConfigCommand(args: readonly string[], configDir: string): Promise<number> {
   if (args[0] === 'accept') {
     acceptClaudeConfig(configDir);
     console.log(`config de usuario de claude (${configDir}) aceptada: las lecturas vuelven a lanzarse`);
@@ -193,9 +299,10 @@ export function claudeConfigCommand(args: readonly string[], configDir: string):
     console.error('uso: duckhunt-runner claude-config [accept]');
     return 1;
   }
-  const drift = claudeConfigDrift(configDir);
+  // los cambios que son solo plugins verificados se aceptan solos, como antes de una lectura.
+  const drift = await settleClaudeConfigDrift(configDir, undefined, undefined, (text) => console.log(text));
   if (drift === null) {
-    console.log(`config de usuario de claude (${configDir}): sin cambios desde que la aceptaste`);
+    console.log(`config de usuario de claude (${configDir}): sin cambios sin aceptar`);
     return 0;
   }
   console.log(driftMessage(drift));

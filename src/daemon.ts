@@ -1508,7 +1508,7 @@ export class RunnerDaemon {
           return { model: d.model, maxBudgetUsd: d.maxBudgetUsd, claudeTokenChannel: d.claudeTokenChannel, scrubVendorKeys: d.scrubVendorKeys };
         },
       };
-      prepared = driver.prepare(spec);
+      prepared = await driver.prepare(spec);
       outcome = await driver.run(spec, prepared, io);
       report = outcome.report;
       // un cambio de turno en vuelo termina antes del cierre: el informe es del último turno.
