@@ -50,7 +50,8 @@ const SYNC_MANIFEST_RE = /^skills\/synced\/[^/]+\/manifest\.json$/;
 const CONTENT_SIGN = 'json:';
 const VOLATILE_FIELD = 'lastUpdated';
 // los metadatos de un directorio que es un repo git (unos dotfiles): cambian con cada operación de git y claude no los carga.
-const GIT_DIR = '.git';
+const TOP_GIT_RE = new RegExp(`^(${['commands', 'agents', 'skills', 'hooks', 'output-styles', 'rules'].join('|')})/\\.git$`);
+const SYNC_ROUND_RE = /^skills\/synced\/[^/]+\/\.last-complete-round$/;
 // tope de entradas recorridas: más allá, la huella no se calcula (mejor bloquear que mirar a medias).
 const MAX_ENTRIES = 100_000;
 const MAX_CHANGED_SHOWN = 5;
@@ -60,7 +61,8 @@ const MAX_CHANGED_BY = 10;
 const TRUST_VERSION = 2;
 const TRUST_VERSION_V1 = 1;
 // las claves de la 1 que cambiaron de forma (lo demás es igual en las dos).
-const V1_PLUGIN_KEY_RE = /^(plugin:|plugin-path:|plugins\/)/;
+// la clave de la 1 que la 2 sustituye por una por instalación.
+const V1_INSTALLED_KEY = 'plugins/installed_plugins.json';
 
 /** ruta → firma (`tamaño:ctime:modo`); una ruta ausente no está. */
 export type Fingerprint = Record<string, string>;
@@ -166,8 +168,8 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
   const out: Fingerprint = {};
   const seen = new Set<string>();
   let entries = 0;
-  // un fichero o un directorio (recursivo, siguiendo symlinks, sin ciclos ni lo que `skip` aparta), con su clave.
-  const walk = (abs: string, key: string, skip: ReadonlySet<string>): void => {
+  // un fichero o un directorio (recursivo, siguiendo symlinks, sin ciclos ni lo que `skip` aparta por su clave), con su clave.
+  const walk = (abs: string, key: string, skip: (key: string) => boolean): void => {
     if (++entries > MAX_ENTRIES) throw new Error(`la config de claude pasa de ${MAX_ENTRIES} entradas: no se puede comprobar su integridad`);
     const st = statOrNull(abs);
     if (st === null) return;
@@ -179,14 +181,19 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
     if (seen.has(real)) return;
     seen.add(real);
     fs.readdirSync(abs)
-      .filter((n) => !skip.has(n))
+      .filter((n) => !skip(`${key}/${n}`))
       .sort()
       .forEach((n) => walk(path.join(abs, n), `${key}/${n}`, skip));
   };
-  const none = new Set<string>([SYNC_ROUND_MARKER, GIT_DIR]);
+  // solo en su sitio exacto: el .git de la raíz de un directorio vigilado y el marcador de ronda de una cuenta sincronizada.
+  const configNoise = (key: string): boolean => TOP_GIT_RE.test(key) || SYNC_ROUND_RE.test(key);
   // los marcadores por proceso del cli; lo demás que se genera en la copia (node_modules, __pycache__) sí cuenta.
-  const IN_USE_ONLY = new Set([IN_USE_DIR, SYNC_ROUND_MARKER]);
-  [...WATCHED_FILES, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel, none));
+  // en un plugin, solo los marcadores `.in_use` de su raíz.
+  const pluginNoise =
+    (root: string) =>
+    (key: string): boolean =>
+      key === `${root}/${IN_USE_DIR}`;
+  [...WATCHED_FILES, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel, configNoise));
   // un json de plugins que no se entiende cuenta tal cual: cambiarlo bloquea.
   const raw = (rel: string): void => {
     const st = statOrNull(path.join(configDir, rel));
@@ -197,7 +204,7 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
   (installs ?? []).forEach((i) => {
     out[installedKey(i)] = i.gitCommitSha ?? '-';
     // un installPath que no es absoluto no se recorre (¿relativo a qué?), pero su clave cuenta.
-    if (path.isAbsolute(i.installPath)) walk(i.installPath, `${KEY.plugin}${i.installPath}`, IN_USE_ONLY);
+    if (path.isAbsolute(i.installPath)) walk(i.installPath, `${KEY.plugin}${i.installPath}`, pluginNoise(`${KEY.plugin}${i.installPath}`));
   });
   const markets = knownMarketplaces(configDir);
   if (markets === null) raw(KNOWN_MARKETPLACES);
@@ -257,22 +264,24 @@ export function ensureClaudeConfigBaseline(configDir: string, file: string = cla
     return true;
   }
   if (stored.version !== TRUST_VERSION_V1) return false;
+  // la base de la 1 se conserva firma a firma (sus claves de ficheros son las de la 2) y solo se le añade lo que la 1 no
+  // registraba: las instalaciones cuya copia ya vigilaba y la fuente de cada marketplace. lo que haya cambiado desde
+  // entonces (también un plugin nuevo o actualizado) aparece en la próxima comprobación y pasa por la verificación normal;
+  // nada se acepta aquí sin mirar. los directorios pasan a contar solo por estar, como en la 2.
   const now = claudeConfigFingerprint(configDir);
-  // fuera de los plugins, con los directorios solo por estar (la 1 los firmaba) y sin lo que la 2 ya no recorre.
-  const kept = (f: Fingerprint): Fingerprint =>
-    Object.fromEntries(
-      Object.entries(f)
-        .filter(([k]) => !V1_PLUGIN_KEY_RE.test(k) && !k.startsWith(KEY.installed) && !k.startsWith(KEY.marketplace))
-        .filter(([k]) => !k.split('/').some((seg) => seg === GIT_DIR || seg === SYNC_ROUND_MARKER))
-        .map(([k, v]) => [k, now[k] === DIR_SIGN || now[k]?.startsWith(CONTENT_SIGN) ? now[k]! : v]),
-    );
-  const changed = diff(kept(stored.fingerprint), kept(now));
-  if (changed.length > 0) {
-    log(`la base de la config de claude es de un formato anterior y cambió fuera de los plugins (${changed.slice(0, MAX_CHANGED_SHOWN).join(', ')}): las lecturas se bloquean hasta \`duckhunt-runner claude-config accept\``);
-    return false;
-  }
-  writeTrust(file, { version: TRUST_VERSION, fingerprint: now, acceptedAt: new Date().toISOString(), changedBy: [] });
-  log('base de la config de claude migrada al formato nuevo (los plugins se toman como están)');
+  const old = stored.fingerprint;
+  // lo que la 2 ya no recorre (y solo eso): el .git de la raíz de un directorio vigilado y el marcador de ronda.
+  const isNoise = (k: string): boolean => k === V1_INSTALLED_KEY || SYNC_ROUND_RE.test(k) || TOP_GIT_RE.test(k.split('/').slice(0, 2).join('/'));
+  const kept = Object.entries(old)
+    .filter(([k]) => !isNoise(k))
+    .map(([k, v]) => [k, now[k] === DIR_SIGN || now[k]?.startsWith(CONTENT_SIGN) ? now[k]! : v] as [string, string]);
+  const watchedInstall = (k: string): boolean => {
+    const installPath = k.slice(KEY.installed.length).split('#')[1] ?? '';
+    return Object.hasOwn(old, `${KEY.plugin}${installPath}`);
+  };
+  const added = Object.entries(now).filter(([k]) => k.startsWith(KEY.marketplace) || (k.startsWith(KEY.installed) && watchedInstall(k)));
+  writeTrust(file, { version: TRUST_VERSION, fingerprint: Object.fromEntries([...kept, ...added]), acceptedAt: new Date().toISOString(), changedBy: stored.changedBy });
+  log('base de la config de claude migrada al formato nuevo: lo que cambió desde la anterior se comprueba en la próxima lectura');
   return false;
 }
 
