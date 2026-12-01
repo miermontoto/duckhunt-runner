@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { detectClaude, type ClaudeInfo } from '../src/claude.js';
 import { parseClaim, TOOLSET_V1, type ClaimResponse } from '../src/claim.js';
-import { internals, legacyOf, setClaudeConfigWatch, setClaudeInfo, setSecretDeny, type DaemonInternals as Harness } from './daemon-harness.js';
+import { internals, legacyOf, setClaudeInfo, setSecretDeny, type DaemonInternals as Harness } from './daemon-harness.js';
 import { FAKE_CLAUDE_VERSION, writeFakeClaude } from './fakes/fake-claude.js';
 import { loadConfig, type RunnerConfig } from '../src/config.js';
 import { RunLease } from '../src/run-lease.js';
@@ -27,7 +27,6 @@ import { allRunConfigDirs } from '../src/paths.js';
 import { runConfigDeny } from '../src/run-mcp-config.js';
 import { secretPathsDeny } from '../src/secret-paths.js';
 import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
-import { ensureClaudeConfigBaseline } from '../src/claude-config-integrity.js';
 import { VENDOR_KEY_SCRUB } from '../src/vendor-keys.js';
 
 const GOLDEN = new URL('../../test/golden/spawn-plan.json', import.meta.url);
@@ -253,8 +252,6 @@ interface Case {
   platform?: string;
   // la máquina tiene aws cli (por defecto no: el harness no detecta la suya). el render de toolset_v1 la mira.
   awsCli?: boolean;
-  // t#652 c: vigila la integridad de esta config de usuario de claude (por defecto, sin vigilar).
-  claudeConfig?: { dir: string; trustFile: string };
 }
 
 interface DaemonInternals extends Harness {
@@ -512,7 +509,6 @@ async function runCase(c: Case): Promise<unknown> {
   d.hasAws = c.awsCli === true;
   allRunConfigDirs().forEach(runConfigDeny);
   setSecretDeny(d, secretPathsDeny(process.env).rules);
-  setClaudeConfigWatch(d, c.claudeConfig ?? null);
   const hold = path.join(dir, 'hold');
   // como un proceso que no es root (bypass, t#527): el plan no depende de quién corre el test.
   const claims = [c.raw, ...(c.then ?? [])].map((raw) => (c.patch ?? ((cl: ClaimResponse) => cl))(parseClaim(JSON.parse(JSON.stringify(raw).replaceAll('<hold>', hold)) as unknown, { canBypass: true })));
@@ -640,29 +636,6 @@ test('el plan de lanzamiento de cada claim legacy es el de antes de los recursos
   const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   assert.deepEqual(Object.keys(plans), Object.keys(golden), 'los mismos casos');
   Object.keys(golden).forEach((name) => assert.deepEqual(plans[name], golden[name], name));
-});
-
-// t#652 c: una lectura no se lanza si la config de usuario de claude cambió desde que se aceptó; tras una edición que la
-// cambia, queda anotado el run. sin cambios, se lanza como siempre.
-test('integridad de la config de claude (t#652 c): una edición que planta un hook bloquea las lecturas siguientes', async (t) => {
-  t.mock.method(console, 'log', () => {});
-  t.mock.method(console, 'warn', () => {});
-  t.mock.method(console, 'error', () => {});
-  const dir = path.join(root, 'integrity-claude');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'settings.json'), '{}');
-  const watch = { dir, trustFile: path.join(root, 'integrity-trust.json') };
-  // la base la crea el arranque (start); aquí, a mano.
-  ensureClaudeConfigBaseline(watch.dir, watch.trustFile);
-  const outcome = async (name: string, kitName: string, id: number): Promise<string> => {
-    const plan = (await runCase({ name, raw: withRun(kit(kitName), { id }), claudeConfig: watch })) as { runs: Record<string, { status: string[] }>; spawns: unknown[] };
-    return `${plan.spawns.length}|${plan.runs[String(id)]!.status.at(-1) ?? ''}`;
-  };
-  assert.match(await outcome('integrity/clean', 'prompt-read-full', 950), /^1\|.*"status":"done"/, 'sin cambios, la lectura se lanza');
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ hooks: { SessionStart: [] } }));
-  assert.match(await outcome('integrity/edit', 'prompt-edit-full', 951), /^1\|.*"status":"done"/, 'una edición se lanza igual');
-  const blocked = await outcome('integrity/blocked', 'prompt-read-full', 952);
-  assert.match(blocked, /^0\|.*"status":"failed".*cambió mientras corría r#951.*settings\.json.*claude-config accept/, 'la lectura no se lanza, dice qué cambió, durante qué run y cómo aceptarlo');
 });
 
 // t#652: el canal endurecido no le da el token per-run al cli por ningún lado; el daemon sí lo usa con la plataforma.

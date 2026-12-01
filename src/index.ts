@@ -39,8 +39,6 @@ import { conformanceCommand } from './conformance/conformance-cli.js';
 import { PROBE_WORKER_SUBCOMMAND, probeWorkerCommand } from './conformance/probe-worker.js';
 import { serviceCommand } from './service.js';
 import { SETUP_USAGE, setupCommand } from './setup.js';
-import { claudeConfigCommand } from './claude-config-integrity.js';
-import { claudeConfigDir } from './slash-commands.js';
 import { runnerVersion } from './version.js';
 
 const VERBOSE_FLAG = '--verbose';
@@ -69,7 +67,6 @@ uso:
   duckhunt-runner browser login|list|check|remove   sesiones de navegador guardadas (odysea)
   duckhunt-runner audit [--platform <id>] [--since 7d|<fecha>] [--json]   lo que corrió cada plataforma
   duckhunt-runner conformance <backend> [--refresh] [--json]   qué garantías cumple el cli de agente instalado (sin tokens)
-  duckhunt-runner claude-config [accept]     qué cambió en la config de usuario de claude (bloquea las lecturas) o aceptarla
   duckhunt-runner --version
 
 config en ~/.duckhunt-runner.json (otra con DUCKHUNT_RUNNER_CONFIG=<fichero>); scratch, logs y
@@ -147,10 +144,6 @@ async function main(): Promise<void> {
   // oculto: la tool de permisos de una conversación en edición que lanza el cli de un run (permission-server.ts, t#527).
   if (cmd === PERMISSION_SUBCOMMAND) {
     await permissionMcpCommand();
-    return;
-  }
-  if (cmd === 'claude-config') {
-    process.exitCode = await claudeConfigCommand(rest, claudeConfigDir());
     return;
   }
   if (cmd === 'conformance') {
