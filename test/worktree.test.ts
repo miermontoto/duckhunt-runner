@@ -89,6 +89,25 @@ test('conversación sobre origin/<rama>, rama nueva sobre origin/HEAD y reutiliz
   await removeCleanWorktree(clone, bad.workdir, env);
 });
 
+test('conversación sobre la rama local cuando va por delante de origin; si no, origin', async () => {
+  // commits sin empujar en feat/x (otra conversación o la persona): la base los lleva.
+  git(clone, 'branch', '-q', 'feat/x', 'origin/feat/x');
+  const ahead = git(clone, 'commit-tree', '-p', featSha, '-m', 'sin empujar', `${featSha}^{tree}`);
+  git(clone, 'update-ref', 'refs/heads/feat/x', ahead);
+  const local = await prepareConversationWorktree(clone, '4', 'feat/x', env, LEGACY_PLATFORM_ID);
+  assert.equal(git(local.workdir, 'rev-parse', 'HEAD'), ahead);
+  assert.equal(local.note, `feat/x@${ahead.slice(0, 7)}`);
+  assert.match(local.warnings[0] ?? '', /va por delante/);
+  await removeCleanWorktree(clone, local.workdir, env);
+  // divergida (o por detrás): manda origin.
+  const diverged = git(clone, 'commit-tree', '-p', mainSha, '-m', 'otra historia', `${mainSha}^{tree}`);
+  git(clone, 'update-ref', 'refs/heads/feat/x', diverged);
+  const remote = await prepareConversationWorktree(clone, '5', 'feat/x', env, LEGACY_PLATFORM_ID);
+  assert.equal(git(remote.workdir, 'rev-parse', 'HEAD'), featSha);
+  await removeCleanWorktree(clone, remote.workdir, env);
+  git(clone, 'branch', '-q', '-D', 'feat/x');
+});
+
 test('checkout: cwd = el checkout, la nota describe rama y cambios, y los worktrees del daemon no cuentan', async () => {
   // la conversación del test anterior dejó .duckhunt/worktrees/ dentro del checkout.
   assert.ok(fs.existsSync(path.join(clone, '.duckhunt')));
