@@ -1,7 +1,8 @@
 // backends de agente de una máquina (t#440): la dimensión que separa el cable del cli concreto. una máquina puede
-// ofrecer varios (claude code hoy; codex y los de acp detrás) y cada run corre en UNO, fijado en su primer claim. por
-// ahora (P2) son constantes y funciones puras que el server usa dormidas: el claim aún no trae `backends` (llega en P4)
-// y una máquina que no los anuncia es claude_code con sus capabilities planas, exactamente como antes.
+// ofrecer varios (claude code hoy; codex y los de acp detrás) y cada run corre en UNO, fijado en su primer claim. desde
+// P4a el claim del daemon trae `backends` (cuenta solo si anuncia la capability `backends`) y el server le manda
+// `run.backend` en un run que no es de claude; una máquina que no los anuncia es claude_code con sus capabilities
+// planas, exactamente como antes.
 // decisiones:
 // - capabilities de backend (BACKEND_SCOPED_CAPABILITIES): las que dependen del cli que corre el run (prompt, la shell
 //   de lectura, el modelo, la autonomía, volver atrás…). el resto (events, checkout, repo_edit, logout, toolset_v1…)
@@ -155,7 +156,7 @@ export interface BackendAttestationClaim {
   by: AttestationEvidence;
 }
 
-/** lo que una máquina anuncia de cada backend que tiene (el cable llega en P4). */
+/** lo que una máquina anuncia de cada backend que tiene (en el claim, con la capability `backends`). */
 export interface BackendAnnounce {
   id: string;
   version: string | null;

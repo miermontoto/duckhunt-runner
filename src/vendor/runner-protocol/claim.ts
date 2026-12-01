@@ -163,6 +163,9 @@ export interface LegacyClaimRun {
   // solo a un daemon con RUNNER_CAPABILITY.multiRepo y solo si la conversación los tiene (t#597), tras resumeAt: sus
   // repos adicionales, como mucho RUN_EXTRA_REPOS_MAX. sin ellos no viaja la clave (el cable de siempre).
   extraRepos?: LegacyClaimExtraRepo[];
+  // t#440 P4a (backends.ts), tras extraRepos: el backend en el que corre el run, solo si no es claude_code y a un daemon
+  // con RUNNER_CAPABILITY.backends. ausente = claude_code. si no puede correrlo, falla con RUN_BACKEND_UNAVAILABLE_ERROR.
+  backend?: string;
 }
 
 /** cadencia y topes del feed de progreso (events.ts) para este run. */
