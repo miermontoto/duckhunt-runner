@@ -76,3 +76,34 @@ test('una edición que la cambió queda anotada una vez; aceptar la limpia; sin 
   fs.writeFileSync(trust, '{"version":99}');
   assert.throws(() => claudeConfigDrift(dir, trust), /claude-config accept/);
 });
+
+test('una base del formato 1 se migra al arrancar si fuera de los plugins nada cambió; si cambió, se queda y bloquea', () => {
+  const v1 = path.join(root, 'trust-v1.json');
+  const fp = claudeConfigFingerprint(dir);
+  const legacyKeys = Object.fromEntries(Object.entries(fp).filter(([k]) => !k.startsWith('installed:') && !k.startsWith('marketplace:')));
+  fs.writeFileSync(v1, JSON.stringify({ version: 1, fingerprint: { ...legacyKeys, 'plugins/installed_plugins.json': '1:1:1' }, acceptedAt: 'x', changedBy: ['r#1'] }));
+  const logs: string[] = [];
+  assert.equal(ensureClaudeConfigBaseline(dir, v1, (t) => logs.push(t)), false);
+  assert.match(logs[0]!, /migrada/);
+  assert.equal(claudeConfigDrift(dir, v1), null);
+  fs.writeFileSync(v1, JSON.stringify({ version: 1, fingerprint: { ...legacyKeys, 'settings.json': 'otro' }, acceptedAt: 'x', changedBy: [] }));
+  ensureClaudeConfigBaseline(dir, v1, (t) => logs.push(t));
+  assert.match(logs[1]!, /cambió fuera de los plugins \(settings\.json\)/);
+  assert.throws(() => claudeConfigDrift(dir, v1), /formato anterior.*claude-config accept/);
+});
+
+test('lo que el cli reescribe solo no cuenta: el .git de un directorio-repo, el marcador de ronda y el lastUpdated del manifiesto de skills', () => {
+  const skills = path.join(dotfiles, 'synced', 'acct');
+  fs.mkdirSync(path.join(dir, 'commands', '.git'), { recursive: true });
+  fs.mkdirSync(skills, { recursive: true });
+  fs.writeFileSync(path.join(skills, 'manifest.json'), JSON.stringify({ lastUpdated: 1, skills: [{ name: 'a' }] }));
+  fs.writeFileSync(path.join(skills, '.last-complete-round'), 'r1');
+  const t = path.join(root, 'trust-noise.json');
+  acceptClaudeConfig(dir, t);
+  fs.writeFileSync(path.join(dir, 'commands', '.git', 'index'), 'x');
+  fs.writeFileSync(path.join(skills, '.last-complete-round'), 'r2');
+  fs.writeFileSync(path.join(skills, 'manifest.json'), JSON.stringify({ lastUpdated: 2, skills: [{ name: 'a' }] }));
+  assert.equal(claudeConfigDrift(dir, t), null);
+  fs.writeFileSync(path.join(skills, 'manifest.json'), JSON.stringify({ lastUpdated: 3, skills: [{ name: 'a' }, { name: 'plantada' }] }));
+  assert.deepEqual(claudeConfigDrift(dir, t)?.changed, ['skills/synced/acct/manifest.json']);
+});

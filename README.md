@@ -1179,7 +1179,10 @@ not (an extra file, a changed hook, a commit the marketplace does not declare, n
 stay blocked and the message says why. What the CLI or a plugin generates inside its copy
 (`node_modules`, `__pycache__`) is not in the repo, so it is not compared: it is accepted only when it
 arrives with a changed install (the update created it); a change there in an install that did not change
-blocks. The CLI's per-process `.in_use` markers do not count. `duckhunt-runner claude-config` runs the same check.
+blocks. Nor do the other files Claude Code rewrites on its own: the per-process `.in_use` markers, a
+`.git` directory inside one of those folders, the round marker of the account's synced skills and the
+`lastUpdated` of their `manifest.json` (that file counts by the rest of its content). A baseline written by
+0.41.0 is migrated on start when nothing outside the plugins changed. `duckhunt-runner claude-config` runs the same check.
 
 This makes a change visible; it does not stop a run that rewrites the baseline itself (it runs as your
 user, and its feed shows what it ran). The files a hook points to outside those directories are not

@@ -18,13 +18,17 @@
 // - aceptar: `duckhunt-runner claude-config accept` en la máquina.
 // - lo que el cli o el plugin generan en su copia (`node_modules`, `__pycache__`) no está en su repo: cuenta en la huella
 //   pero no se verifica. se acepta solo si aparece junto con una instalación que cambió (la actualización lo crea); un
-//   cambio ahí en una instalación que no cambió bloquea. los marcadores `.in_use` del cli no cuentan.
+//   cambio ahí en una instalación que no cambió bloquea. los marcadores `.in_use` del cli no cuentan, ni el
+//   `.last-complete-round` de cada sincronización de las skills de la cuenta, ni el `.git` de un directorio que es un
+//   repo; los directorios cuentan solo por estar. el manifest.json de las skills sincronizadas cuenta por su contenido sin
+//   su lastUpdated (el cli lo reescribe en cada ronda).
 // non-goals: los scripts a los que apunta un hook fuera de esos directorios; lo generado que llega con una actualización
 // verificada (se acepta con ella sin compararlo con nada); una
 // lectura ya en marcha cuando un run de edición concurrente cambia la config (se comprueba al prepararla); y un run que
 // reescribe la base o acepta por su cuenta (mismo uid). esto deja rastro en su feed, no lo impide: lo impide el guard de
 // t#440 (P13).
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IN_USE_DIR, PLUGIN_GENERATED, verifyPluginInstall, type KnownMarketplace, type PluginInstall, type PluginVerdict } from './claude-plugin-verify.js';
@@ -38,11 +42,25 @@ const INSTALLED_PLUGINS = path.join('plugins', 'installed_plugins.json');
 const KNOWN_MARKETPLACES = path.join('plugins', 'known_marketplaces.json');
 // prefijos de las claves que no son una ruta de la config.
 const KEY = { plugin: 'plugin:', installed: 'installed:', marketplace: 'marketplace:' } as const;
+// el marcador de cada ronda de sincronización de las skills de la cuenta (skills/synced): el cli lo reescribe en cada una.
+const SYNC_ROUND_MARKER = '.last-complete-round';
+const DIR_SIGN = 'dir';
+// el manifiesto de las skills de la cuenta: el cli lo reescribe en cada sincronización cambiando solo su lastUpdated.
+const SYNC_MANIFEST_RE = /^skills\/synced\/[^/]+\/manifest\.json$/;
+const CONTENT_SIGN = 'json:';
+const VOLATILE_FIELD = 'lastUpdated';
+// los metadatos de un directorio que es un repo git (unos dotfiles): cambian con cada operación de git y claude no los carga.
+const GIT_DIR = '.git';
 // tope de entradas recorridas: más allá, la huella no se calcula (mejor bloquear que mirar a medias).
 const MAX_ENTRIES = 100_000;
 const MAX_CHANGED_SHOWN = 5;
 const MAX_CHANGED_BY = 10;
-const TRUST_VERSION = 1;
+// 2 (0.41.1): plugins por instalación y marketplaces por fuente. una base de la 1 se migra al arrancar (ver
+// ensureClaudeConfigBaseline).
+const TRUST_VERSION = 2;
+const TRUST_VERSION_V1 = 1;
+// las claves de la 1 que cambiaron de forma (lo demás es igual en las dos).
+const V1_PLUGIN_KEY_RE = /^(plugin:|plugin-path:|plugins\/)/;
 
 /** ruta → firma (`tamaño:ctime:modo`); una ruta ausente no está. */
 export type Fingerprint = Record<string, string>;
@@ -75,6 +93,19 @@ interface Installed extends PluginInstall {
 }
 
 const sign = (st: fs.Stats): string => `${st.size}:${Math.trunc(st.ctimeMs)}:${st.mode}`;
+
+// la firma por contenido del manifiesto de skills sincronizadas, sin su lastUpdated; uno que no se entiende, por su stat.
+function manifestSign(abs: string, st: fs.Stats): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(abs, 'utf8'));
+  } catch {
+    // ilegible o roto: cuenta como cualquier fichero.
+    return sign(st);
+  }
+  const stable = isObj(parsed) ? Object.fromEntries(Object.entries(parsed).filter(([k]) => k !== VOLATILE_FIELD)) : parsed;
+  return `${CONTENT_SIGN}${crypto.createHash('sha256').update(JSON.stringify(stable)).digest('hex')}:${st.mode}`;
+}
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -140,7 +171,9 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
     if (++entries > MAX_ENTRIES) throw new Error(`la config de claude pasa de ${MAX_ENTRIES} entradas: no se puede comprobar su integridad`);
     const st = statOrNull(abs);
     if (st === null) return;
-    out[key] = sign(st);
+    // un directorio cuenta solo por estar: sus ficheros ya dicen qué entra, sale o cambia, y su ctime se mueve con
+    // cualquier escritura atómica (un fichero temporal renombrado) de algo que no cuenta.
+    out[key] = st.isDirectory() ? DIR_SIGN : SYNC_MANIFEST_RE.test(key) ? manifestSign(abs, st) : sign(st);
     if (!st.isDirectory()) return;
     const real = fs.realpathSync(abs);
     if (seen.has(real)) return;
@@ -150,9 +183,9 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
       .sort()
       .forEach((n) => walk(path.join(abs, n), `${key}/${n}`, skip));
   };
-  const none = new Set<string>();
+  const none = new Set<string>([SYNC_ROUND_MARKER, GIT_DIR]);
   // los marcadores por proceso del cli; lo demás que se genera en la copia (node_modules, __pycache__) sí cuenta.
-  const IN_USE_ONLY = new Set([IN_USE_DIR]);
+  const IN_USE_ONLY = new Set([IN_USE_DIR, SYNC_ROUND_MARKER]);
   [...WATCHED_FILES, ...WATCHED_DIRS].forEach((rel) => walk(path.join(configDir, rel), rel, none));
   // un json de plugins que no se entiende cuenta tal cual: cambiarlo bloquea.
   const raw = (rel: string): void => {
@@ -175,7 +208,8 @@ export function claudeConfigFingerprint(configDir: string): Fingerprint {
 /** dónde vive la base de esta máquina. */
 export const claudeConfigTrustFile = (): string => path.join(runnerHome(), CLAUDE_CONFIG_TRUST_FILE);
 
-function readTrust(file: string): TrustState | null {
+// la base tal cual, de cualquier versión; null si no existe.
+function readTrustAnyVersion(file: string): TrustState | null {
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -184,7 +218,7 @@ function readTrust(file: string): TrustState | null {
     throw new Error(`la base de la config de claude (${file}) no se puede leer: ${(err as Error).message}`);
   }
   const s = raw as Partial<TrustState>;
-  if (s.version !== TRUST_VERSION || typeof s.fingerprint !== 'object' || s.fingerprint === null || !Array.isArray(s.changedBy)) {
+  if (typeof s.version !== 'number' || typeof s.fingerprint !== 'object' || s.fingerprint === null || !Array.isArray(s.changedBy)) {
     throw new Error(`la base de la config de claude (${file}) no tiene la forma esperada: acéptala de nuevo con \`duckhunt-runner claude-config accept\``);
   }
   return s as TrustState;
@@ -203,11 +237,43 @@ export function acceptClaudeConfig(configDir: string, file: string = claudeConfi
   writeTrust(file, { version: TRUST_VERSION, fingerprint: claudeConfigFingerprint(configDir), acceptedAt: new Date().toISOString(), changedBy: [] });
 }
 
-/** al arrancar el daemon: crea la base si no existe. true si la creó. */
-export function ensureClaudeConfigBaseline(configDir: string, file: string = claudeConfigTrustFile()): boolean {
-  if (readTrust(file) !== null) return false;
-  acceptClaudeConfig(configDir, file);
-  return true;
+// la base en la versión de ahora; una de otra versión no se compara (sus claves no casan): lanza pidiendo aceptarla.
+function readTrust(file: string): TrustState | null {
+  const s = readTrustAnyVersion(file);
+  if (s !== null && s.version !== TRUST_VERSION) {
+    throw new Error(`la base de la config de claude (${file}) es de un formato anterior y no se pudo migrar: revisa la config y acéptala con \`duckhunt-runner claude-config accept\``);
+  }
+  return s;
+}
+
+/**
+ * al arrancar el daemon: crea la base si no existe (true) y migra una de la versión 1 si lo que no son plugins no cambió
+ * (los plugins se re-basan: sus claves cambiaron de forma). si cambió, la deja y las lecturas piden aceptarla.
+ */
+export function ensureClaudeConfigBaseline(configDir: string, file: string = claudeConfigTrustFile(), log: (text: string) => void = (text) => console.warn(`[runner] ${text}`)): boolean {
+  const stored = readTrustAnyVersion(file);
+  if (stored === null) {
+    acceptClaudeConfig(configDir, file);
+    return true;
+  }
+  if (stored.version !== TRUST_VERSION_V1) return false;
+  const now = claudeConfigFingerprint(configDir);
+  // fuera de los plugins, con los directorios solo por estar (la 1 los firmaba) y sin lo que la 2 ya no recorre.
+  const kept = (f: Fingerprint): Fingerprint =>
+    Object.fromEntries(
+      Object.entries(f)
+        .filter(([k]) => !V1_PLUGIN_KEY_RE.test(k) && !k.startsWith(KEY.installed) && !k.startsWith(KEY.marketplace))
+        .filter(([k]) => !k.split('/').some((seg) => seg === GIT_DIR || seg === SYNC_ROUND_MARKER))
+        .map(([k, v]) => [k, now[k] === DIR_SIGN || now[k]?.startsWith(CONTENT_SIGN) ? now[k]! : v]),
+    );
+  const changed = diff(kept(stored.fingerprint), kept(now));
+  if (changed.length > 0) {
+    log(`la base de la config de claude es de un formato anterior y cambió fuera de los plugins (${changed.slice(0, MAX_CHANGED_SHOWN).join(', ')}): las lecturas se bloquean hasta \`duckhunt-runner claude-config accept\``);
+    return false;
+  }
+  writeTrust(file, { version: TRUST_VERSION, fingerprint: now, acceptedAt: new Date().toISOString(), changedBy: [] });
+  log('base de la config de claude migrada al formato nuevo (los plugins se toman como están)');
+  return false;
 }
 
 /** lo que cambió desde la base aceptada; null si nada. */
