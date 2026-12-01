@@ -97,7 +97,8 @@ function fakeIo(isTTY: boolean, answers: string[] = []): FakeIo {
 }
 
 const writeConfig = (extra: object = {}): void =>
-  fs.writeFileSync(configPath(), JSON.stringify({ repos: {}, aws: {}, defaults: {}, ...extra }), { mode: 0o600 });
+  // canal legacy (t#652): el claude falso llama al mcp con la url y el token del mcp-config, que hardened ya no lleva.
+  fs.writeFileSync(configPath(), JSON.stringify({ repos: {}, aws: {}, defaults: { claudeTokenChannel: 'legacy' }, ...extra }), { mode: 0o600 });
 
 const spawnsOf = (): { argv: string[]; mcp: { url: string } }[] => {
   const file = path.join(caseDir, 'spawns.jsonl');

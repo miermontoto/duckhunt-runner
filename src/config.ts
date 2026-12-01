@@ -94,8 +94,8 @@ export interface RunnerDefaults {
   // el flip de toolset_v1 (t#495, M5): los runs de duckhunt que traen `toolset` se lanzan con el render del daemon
   // (toolset/legacy-render.ts). ausente = encendido; false = el interruptor: solo en sombra, sin el flip.
   toolsetRender?: boolean;
-  // por dónde viaja el token per-run de claude (t#652, claude-token-channel.ts): legacy (ausente, el de siempre: en el
-  // mcp-config y en el env de la tool de permisos) | hardened (solo en la memoria del daemon, por el canal de control).
+  // por dónde viaja el token per-run de claude (t#652, claude-token-channel.ts): hardened (ausente desde 0.43.0: solo en la
+  // memoria del daemon, por el canal de control) | legacy (el de antes: en el mcp-config y en el env de la tool de permisos).
   claudeTokenChannel?: ClaudeTokenChannel;
   // claves de otros clis de agente en el env de claude (t#652, vendor-keys.ts): off (ausente) | shadow | read.
   scrubVendorKeys?: VendorKeyScrub;

@@ -1125,21 +1125,22 @@ Results are cached under `~/.duckhunt-runner/conformance/` per CLI version, the 
 the OS, so a probe re-runs only when the CLI changes. `conformance <backend> --probe <id>` runs one
 probe, `--keep` leaves its canary home and the recorded requests on disk to inspect, and `--json`
 prints the machine-readable record. `--token-channel hardened` measures Claude Code on the [hardened
-token channel](#per-run-token-channel-defaultsclaudetokenchannel-0410-or-later): the sibling run's MCP config is
+token channel](#per-run-token-channel-defaultsclaudetokenchannel-0410-or-later-the-default-from-0430): the sibling run's MCP config is
 written the way the daemon writes it there, so `t652_sibling_config_shell` turns into an `XPASS`. Later phases use this to let duckhunt admit a run class on a
 backend only once the needed guarantees are proven for that exact version.
 
 On Linux, `status` also prints `kernel.yama.ptrace_scope`: a host setting that one of those guarantees
 (a run cannot read a sibling's process memory) depends on. `1` or higher is the hardened value.
 
-### Per-run token channel (`defaults.claudeTokenChannel`, 0.41.0 or later)
+### Per-run token channel (`defaults.claudeTokenChannel`, 0.41.0 or later; the default from 0.43.0)
 
-Each run talks to duckhunt with its own short-lived token. By default (`"legacy"`) that token sits in
+Each run talks to duckhunt with its own short-lived token. On the `"legacy"` channel that token sits in
 the run's MCP config file (`0600`, read-denied to every kit) and in the environment of the permission
 tool. A conversation in edit mode with a full shell runs as your user, so it could still `cat` a
 sibling run's file or read `/proc/<pid>/environ`.
 
-With `"defaults": { "claudeTokenChannel": "hardened" }` the token never leaves the daemon's memory:
+On the `"hardened"` channel, the default from 0.43.0, the token never leaves the daemon's memory
+(`"defaults": { "claudeTokenChannel": "legacy" }` switches back):
 
 - duckhunt's MCP server is declared as an SDK server (`{"type": "sdk"}`, no URL, no token). Claude Code
   sends its MCP messages over its control channel (stdin/stdout in stream-json) and the daemon relays

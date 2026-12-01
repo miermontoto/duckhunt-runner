@@ -330,7 +330,8 @@ async function daemonFor(server: FakeV0, slug: string): Promise<{ d: DaemonInter
   const configFile = path.join(dir, 'runner.json');
   const ceiling = { shell: 'read', fsWrite: false, memory: false, web: true, vcsPush: false, access: { repo: 'read' } };
   const beta = { protocol: 'agent-runner/0', credential: { baseUrl: server.url, clientId: 'b1', refreshToken: 'rb' }, expose: {}, ceiling };
-  const cfg = { baseUrl: 'https://duckhunt.invalid', clientId: 'c1', refreshToken: 'r1', label: 'fa', repos: {}, aws: {}, defaults: {}, version: 2, platforms: { beta } };
+  // canal legacy (t#652): el claude falso lee el prompt del argv; lo endurecido lo cubre el spawn-plan.
+  const cfg = { baseUrl: 'https://duckhunt.invalid', clientId: 'c1', refreshToken: 'r1', label: 'fa', repos: {}, aws: {}, defaults: { claudeTokenChannel: 'legacy' as const }, version: 2, platforms: { beta } };
   fs.writeFileSync(configFile, JSON.stringify(cfg), { mode: 0o600 });
   process.env.DUCKHUNT_RUNNER_CONFIG = configFile;
   process.env.DUCKHUNT_RUNNER_HOME = path.join(dir, 'home');

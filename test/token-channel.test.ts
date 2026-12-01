@@ -49,8 +49,10 @@ const args = (over: Partial<ClaudeArgsInput> = {}, permissions: typeof PERMISSIO
   });
 const flagValue = (argv: string[], flag: string): string | undefined => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
 
-test('canal: legacy sin config; hardened solo con un cli verificado y --input-format; un valor desconocido, legacy con aviso', () => {
-  assert.deepEqual(resolveTokenChannel(undefined, VERIFIED, ALL_FLAGS), { channel: CLAUDE_TOKEN_CHANNEL.legacy, warning: null });
+test('canal: hardened sin config (0.43.0) y legacy solo si se pide; hardened solo con un cli verificado y --input-format; un valor desconocido, legacy con aviso', () => {
+  assert.deepEqual(resolveTokenChannel(undefined, VERIFIED, ALL_FLAGS), { channel: CLAUDE_TOKEN_CHANNEL.hardened, warning: null });
+  assert.deepEqual(resolveTokenChannel('legacy', VERIFIED, ALL_FLAGS), { channel: CLAUDE_TOKEN_CHANNEL.legacy, warning: null });
+  assert.equal(resolveTokenChannel(undefined, '2.1.331 (Claude Code)', ALL_FLAGS).channel, CLAUDE_TOKEN_CHANNEL.legacy, 'un cli sin verificar sigue en legacy');
   assert.deepEqual(resolveTokenChannel('hardened', VERIFIED, ALL_FLAGS), { channel: CLAUDE_TOKEN_CHANNEL.hardened, warning: null });
   assert.equal(resolveTokenChannel('hardened', '2.1.331 (Claude Code)', ALL_FLAGS).channel, CLAUDE_TOKEN_CHANNEL.legacy);
   assert.match(resolveTokenChannel('hardened', '2.1.331 (Claude Code)', ALL_FLAGS).warning ?? '', /2\.1\.332/);
