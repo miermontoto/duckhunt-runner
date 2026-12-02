@@ -40,8 +40,8 @@ export interface CodexHomeConfig {
   roots: readonly string[];
 }
 
-// string básico de toml: comillas, barra y controles escapados.
-const tomlString = (s: string): string =>
+/** string básico de toml: comillas, barra y controles escapados. */
+export const tomlString = (s: string): string =>
   `"${s.replace(/[\\"\u0000-\u001f\u007f]/g, (c) => (c === '\\' ? '\\\\' : c === '"' ? '\\"' : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`))}"`;
 
 /** el config.toml de un run (ver cabecera). puro: mismo input, mismo texto. */

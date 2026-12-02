@@ -11,7 +11,8 @@
 // (t#495, M7) `browser` gestiona las sesiones de navegador guardadas por odysea (browser-cli.ts). `run "<prompt>"` lanza
 // un run por la plataforma local, sin ningún server (run-cli.ts); `run` sin prompt sigue siendo `start`, obsoleto.
 // (t#440 P6) `conformance <backend>` mide qué garantías de seguridad cumple el cli de agente instalado, sin tokens
-// (conformance/conformance-cli.ts); cada sonda corre en el subcomando oculto `conformance-probe`.
+// (conformance/conformance-cli.ts); cada sonda corre en el subcomando oculto `conformance-probe`. (t#440 P7b)
+// `backends verify codex` mide las puertas G1-G13 contra el codex real (backends/codex/verify/).
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
@@ -36,6 +37,7 @@ import { S3_READ_SUBCOMMAND } from './resources/s3-read.js';
 import { s3McpCommand } from './s3-read-server.js';
 import { PERMISSION_SUBCOMMAND, permissionMcpCommand } from './permission-server.js';
 import { conformanceCommand } from './conformance/conformance-cli.js';
+import { backendsCommand } from './backends/codex/verify/codex-verify-cli.js';
 import { PROBE_WORKER_SUBCOMMAND, probeWorkerCommand } from './conformance/probe-worker.js';
 import { serviceCommand } from './service.js';
 import { SETUP_USAGE, setupCommand } from './setup.js';
@@ -67,6 +69,7 @@ uso:
   duckhunt-runner browser login|list|check|remove   sesiones de navegador guardadas (odysea)
   duckhunt-runner audit [--platform <id>] [--since 7d|<fecha>] [--json]   lo que corrió cada plataforma
   duckhunt-runner conformance <backend> [--refresh] [--json]   qué garantías cumple el cli de agente instalado (sin tokens)
+  duckhunt-runner backends verify codex [--refresh] [--json]   las puertas G1-G13 contra el codex instalado (sin tokens)
   duckhunt-runner --version
 
 config en ~/.duckhunt-runner.json (otra con DUCKHUNT_RUNNER_CONFIG=<fichero>); scratch, logs y
@@ -148,6 +151,10 @@ async function main(): Promise<void> {
   }
   if (cmd === 'conformance') {
     process.exitCode = await conformanceCommand(rest);
+    return;
+  }
+  if (cmd === 'backends') {
+    process.exitCode = await backendsCommand(rest);
     return;
   }
   // oculto: el proceso de una sonda de conformidad, con el env de su entorno canario (conformance/probe-worker.ts).
