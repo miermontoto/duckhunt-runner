@@ -16,6 +16,8 @@
 //   cable de backends (P4), cuando un claim no-claude traiga solo su toolset.
 // - el driver de cada run (P4a): `run.backend` del claim; ausente = el principal. un backend que el daemon no tiene o
 //   tiene apagado (`enabled`) cierra el segmento con RUN_BACKEND_UNAVAILABLE_ERROR sin lanzar nada (nunca cae en otro).
+// - sombra (P7a): un driver puede observar los segmentos que ejecuta otro (`shadow`) y decir qué habría hecho, sin lanzar
+//   nada; el daemon lo llama sin esperarlo y escribe su veredicto en la auditoría. un fallo de la sombra nunca toca el run.
 // non-goals (P1): deny-paths neutral (P7, cuando codex necesite las rutas absolutas para su deny_read), vocabulario
 // canónico de tools (P4/P7).
 
@@ -26,7 +28,7 @@ import type { EventUploader } from '../event-uploader.js';
 import type { FeedContext } from '../feed.js';
 import type { MaterializedRun, RunMcp } from '../resources/lifecycle.js';
 import type { RunLease } from '../run-lease.js';
-import type { BackendAttestationClaim, SlashCommand } from '../vendor/runner-protocol/index.js';
+import type { BackendAttestationClaim, SlashCommand, ToolsetV1 } from '../vendor/runner-protocol/index.js';
 import type { StatusReport } from '../status-report.js';
 import type { RunInboxCommand, RunTurnReport } from '../vendor/runner-protocol/index.js';
 import type { RunProgressExtra } from '../platforms/platform.js';
@@ -118,6 +120,29 @@ export interface PreparedSegment {
   dispose(): void;
 }
 
+/** lo que un driver en sombra ve de un segmento que ejecuta otro (t#440 P7a). */
+export interface ShadowInput {
+  claim: ClaimResponse;
+  // el toolset efectivo (tras el techo y el perfil); null = el claim no trajo toolset.
+  toolset: ToolsetV1 | null;
+  platform: string;
+  cwd: string;
+  addDirs: readonly { dir: string; readOnly: boolean }[];
+  env: NodeJS.ProcessEnv;
+  // `defaults.backends` de la config tal cual: lo valida el driver.
+  backends: unknown;
+}
+
+/** lo que habría hecho un driver en sombra (va a la auditoría: códigos y hashes, nunca el plan ni el prompt). */
+export interface ShadowVerdict {
+  backend: string;
+  version: string | null;
+  // planned | gap:<motivos> | unsupported:<motivo>
+  outcome: string;
+  planSha256: string | null;
+  dropped: string[];
+}
+
 /** un cli de agente detrás del seam. */
 export interface AgentDriver {
   // el backend que sirve (RUNNER_BACKEND del protocolo).
@@ -140,6 +165,8 @@ export interface AgentDriver {
   prepare(spec: SegmentSpec): PreparedSegment | Promise<PreparedSegment>;
   /** lanza el segmento (con los reintentos propios del cli) y lo traduce a su informe; nunca lanza. */
   run(spec: SegmentSpec, prepared: PreparedSegment, io: SegmentIo): Promise<SegmentOutcome>;
+  /** observa en sombra un segmento que ejecuta otro driver, sin lanzar nada; null = no observa. ausente = nunca. */
+  shadow?(input: ShadowInput): Promise<ShadowVerdict | null>;
 }
 
 /** el stdin de un proceso, si el driver lo pidió. */

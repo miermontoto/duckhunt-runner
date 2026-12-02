@@ -41,6 +41,7 @@ const seconds = (ms: number): string => `${Math.round(ms / 1000)}s`;
 function row(r: AuditRecord): string[] {
   const head = [when(r.at), r.platform, r.runId ?? NONE];
   if (r.event === AUDIT_EVENT.rejected) return [...head, `rechazado (${r.code})`, NONE, NONE, NONE, NONE, NONE];
+  if (r.event === AUDIT_EVENT.shadow) return [...head, `sombra ${r.backend}${r.version ? ` ${r.version}` : ''}: ${r.outcome}`, NONE, NONE, r.dropped.join(',') || NONE, NONE, NONE];
   if (r.event === AUDIT_EVENT.claimed) {
     const grants = r.grants.map((g) => `${g.type}:${g.key ?? NONE}(${g.access})`).join(',') || NONE;
     return [...head, `reclamado${r.model ? ` · ${r.model}` : ''}`, NONE, grants, r.toolset?.narrowed.join(',') || NONE, NONE, NONE];
