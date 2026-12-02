@@ -134,10 +134,13 @@
 //   dice en su siguiente claim (updateFailed) hasta que el server suelta la petición. las dos solo a la legacy.
 // - adjuntos de una conversación (t#680, attachments.ts): con el bloque `attachments` en el claim, el daemon los baja a
 //   <platformHome>/attachments/<runId>/ antes de tomar los turnos del cwd (no lo tocan) y sustituye
-//   RUN_ATTACHMENTS_DIR_TOKEN del prompt por esa ruta: la única excepción a pasar el prompt tal cual, y sin el bloque no
-//   la hay. es neutral (el driver recibe el claim ya con la ruta) y nunca falla el segmento: lo que no baja se anota y
-//   el agente lo lee por mcp. el gc de conversaciones borra la carpeta con la conversación cerrada (o inactiva), tenga
-//   worktree o no.
+//   RUN_ATTACHMENTS_DIR_TOKEN del prompt por esa ruta: una de las dos excepciones a pasar el prompt tal cual, y sin el
+//   bloque no la hay. es neutral (el driver recibe el claim ya con la ruta) y nunca falla el segmento: lo que no baja se
+//   anota y el agente lo lee por mcp. el gc de conversaciones borra la carpeta con la conversación cerrada (o inactiva),
+//   tenga worktree o no.
+// - avisos de los recursos al agente (t#784, agent-notes.ts): la otra excepción. lo que solo sabe esta máquina y el
+//   agente necesita para seguir (un worktree que git ya no reconocía, apartado y rehecho: dónde quedó la copia) va al
+//   final del prompt y del de respaldo. sin avisos, el prompt tal cual.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -178,6 +181,7 @@ import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidni
 import { clearLegacyTmpConfigs, clearRunMcpConfigs } from './run-mcp-config.js';
 import { CONVERSATION_GC_INTERVAL_MS, listWorktreeCandidates, removeWorktrees, selectForRemoval, type WorktreeCandidate } from './resources/repo/gc.js';
 import { attachmentFolders, removeAttachmentFolders, syncAttachments, withAttachmentsDir } from './attachments.js';
+import { withAgentNotes } from './agent-notes.js';
 import { KeyedMutex } from './keyed-mutex.js';
 import { describeFinding, REPO_HEALTH_INTERVAL_MS, repoChoices, repoFindings, repoIssues, scanRepos, type RepoChoice, type RepoIssue } from './resources/repo/health.js';
 import { ProviderRegistry } from './resources/registry.js';
@@ -1438,7 +1442,7 @@ export class RunnerDaemon {
       note('la sesión de navegador del run no se usa: defaults.toolsetRender está en false (solo en sombra)');
     }
     // los adjuntos (t#680, ver cabecera): antes de los turnos del cwd, que no tocan. el driver lanza con este claim.
-    const launched = await this.withAttachments(sup, claim, lease, note);
+    const launched = withAgentNotes(await this.withAttachments(sup, claim, lease, note), res.agentNotes);
 
     const lockStart = Date.now();
     const releaseLocks = await holdLocks(res.locks, this.cwdLocks, lease.killed, note);

@@ -8,6 +8,8 @@
 //   (nunca el checkout tal cual: no tiene turno exclusivo) va como directorio adicional del run (--add-dir), no como
 //   cwd; su acceso read lo deja en solo lectura. sin mapear o sin checkout degrada igual: el run sigue sin él.
 // - sin mapear o con el checkout borrado degrada: sin cwd (el ciclo de vida pone el scratch) y con un aviso.
+// - un worktree que git ya no reconocía y se apartó (worktree.ts, t#784) deja además un aviso al agente (agentNotes):
+//   dónde quedó la copia, con su path, que solo va al prompt local.
 // - el git de preparar y de borrar va bajo el lock git de su checkout.
 
 import fs from 'node:fs';
@@ -34,6 +36,14 @@ export const REPO_WORKTREE = {
 } as const;
 
 const noRelease = async (): Promise<void> => {};
+
+// el aviso al agente de un worktree que git ya no reconocía y se apartó (worktree.ts): dónde quedó la copia y qué hacer.
+function parkedNotes(key: string, wt: PreparedWorktree): string[] {
+  if (!wt.parked) return [];
+  return [
+    `aviso del runner: el worktree de ${key} de esta conversación ya no era válido para git (perdió su .git o su registro en .git/worktrees), así que se rehízo en ${wt.workdir} sobre ${wt.note}. la copia anterior quedó apartada tal cual en ${wt.parked}, con lo que tuviera sin commitear; los commits que se hicieran allí siguen en el repo como objetos sin rama (git fsck --unreachable los lista). antes de seguir, compárala con el worktree nuevo y trae lo que haga falta (si solo puedes leer, dile a la persona qué hay que recuperar). no borres la copia.`,
+  ];
+}
 
 // sin cwd: el ciclo de vida cae al scratch con esta nota y este aviso.
 const degraded = (note: string, warning: string): Materialized => ({ note, warnings: [warning], release: noRelease });
@@ -64,6 +74,7 @@ export const repoProvider: ResourceProvider<RepoConfig> = {
         addDir: { key, dir: wt.workdir, readOnly: req.access !== ACCESS.full, checkout: true },
         note: `${key}: ${wt.note}`,
         warnings: wt.warnings,
+        agentNotes: parkedNotes(key, wt),
         release: async () => touchWorktree(wt.workdir),
       };
     }
@@ -83,7 +94,7 @@ export const repoProvider: ResourceProvider<RepoConfig> = {
       // worktree salvo que el usuario eligiera el checkout: `worktree: false` y skip-permissions del repo son solo
       // para los kinds de reglas heredados (un server anterior a t#465 P6).
       const wt = await underGit(() => prepareConversationWorktree(ref.path, ctx.runId, branch, ctx.env, ctx.platform));
-      return { cwd: at(wt.workdir), note: wt.note, warnings: wt.warnings, release: async () => touchWorktree(wt.workdir) };
+      return { cwd: at(wt.workdir), note: wt.note, warnings: wt.warnings, agentNotes: parkedNotes(key, wt), release: async () => touchWorktree(wt.workdir) };
     }
     if (ref.worktree === false) return shared({ workdir: ref.path, note: 'checkout · sin worktree', warnings: [] });
     const wt = await underGit(() => prepareRunWorktree(ref.path, ctx.runId, branch, ctx.env, ctx.platform));
@@ -91,6 +102,7 @@ export const repoProvider: ResourceProvider<RepoConfig> = {
       cwd: at(wt.workdir),
       note: wt.note,
       warnings: wt.warnings,
+      agentNotes: parkedNotes(key, wt),
       release: async (outcome) => {
         if (outcome === RELEASE.done) await underGit(() => removeRunWorktree(ref.path, wt.workdir, ctx.env));
         else console.log(`[runner] worktree conservado para autopsia: ${wt.workdir}`);

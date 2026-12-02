@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { listWorktreeCandidates, removeWorktrees, selectForRemoval } from '../src/resources/repo/gc.js';
 import { scrubEnv } from '../src/scrub-env.js';
 import { LEGACY_PLATFORM_ID } from '../src/paths.js';
-import { isUsableBranch, prepareCheckout, prepareConversationWorktree, prepareRunWorktree, removeCleanWorktree, unsavedWork, worktreeWork } from '../src/resources/repo/worktree.js';
+import { isUsableBranch, ORPHANED_WORKTREES_DIR, prepareCheckout, prepareConversationWorktree, prepareRunWorktree, removeCleanWorktree, unsavedWork, worktreeWork } from '../src/resources/repo/worktree.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 // identidad y firma fuera: el test no depende de la config git de la máquina. los submódulos de los tests son
@@ -204,15 +204,68 @@ test('crear un worktree no borra registros ajenos cuyo directorio no existe aqu�
   git(clone, 'worktree', 'prune');
 });
 
-test('conv-<id> con contenido cuyo registro desapareció: no se toca y el error lo dice sin paths absolutos', async () => {
+test('conv-<id> con contenido cuyo registro desapareció: se aparta tal cual y se crea de nuevo, sin paths absolutos en lo que viaja', async () => {
   const conv = await prepareConversationWorktree(clone, '32', null, env, LEGACY_PLATFORM_ID);
   fs.writeFileSync(path.join(conv.workdir, 'trabajo.txt'), 'x');
+  git(conv.workdir, 'commit', '-q', '--allow-empty', '-m', 'solo en el worktree');
+  const lost = git(conv.workdir, 'rev-parse', 'HEAD');
+  // lo que deja el prune de otra máquina con el .git sincronizado: el directorio sigue, su registro no.
   fs.rmSync(path.join(clone, '.git', 'worktrees', 'conv-32'), { recursive: true, force: true });
-  await assert.rejects(prepareConversationWorktree(clone, '32', null, env, LEGACY_PLATFORM_ID), (err: Error) => {
-    assert.match(err.message, /conv-32 existe pero git ya no lo reconoce como worktree/);
-    assert.ok(!err.message.includes(root));
-    return true;
-  });
+  const again = await prepareConversationWorktree(clone, '32', null, env, LEGACY_PLATFORM_ID);
+  assert.equal(again.workdir, conv.workdir);
+  assert.equal(git(again.workdir, 'rev-parse', '--show-toplevel'), fs.realpathSync(again.workdir));
+  assert.equal(git(again.workdir, 'rev-parse', 'HEAD'), mainSha);
+  assert.ok(!fs.existsSync(path.join(again.workdir, 'trabajo.txt')));
+  // la copia apartada conserva el trabajo y el commit sigue en el repo (sin rama).
+  const parked = again.parked!;
+  assert.equal(path.dirname(parked), path.join(clone, '.duckhunt', 'worktrees', ORPHANED_WORKTREES_DIR));
+  assert.match(path.basename(parked), /^conv-32-\d{4}-\d{2}-\d{2}T/);
+  assert.equal(fs.readFileSync(path.join(parked, 'trabajo.txt'), 'utf8'), 'x');
+  assert.equal(git(clone, 'cat-file', '-t', lost), 'commit');
+  assert.equal(again.warnings.length, 1);
+  assert.match(again.warnings[0]!, /^\.duckhunt\/worktrees\/conv-32 existía pero git ya no lo reconocía como worktree: apartado tal cual en \.duckhunt\/worktrees\/\.orphaned\/conv-32-/);
+  assert.ok(![again.note, ...again.warnings].some((t) => t.includes(root)));
+  // el siguiente segmento lo reutiliza sin avisos y el gc no recorre lo apartado.
+  const third = await prepareConversationWorktree(clone, '32', null, env, LEGACY_PLATFORM_ID);
+  assert.deepEqual([third.warnings, third.parked], [[], undefined]);
+  assert.ok(!listWorktreeCandidates([clone], LEGACY_PLATFORM_ID).some((c) => c.dir.includes(ORPHANED_WORKTREES_DIR)));
+});
+
+test('run de reglas con contenido sin registro: también se aparta y se recrea', async () => {
+  const run = await prepareRunWorktree(clone, '33', null, env, LEGACY_PLATFORM_ID);
+  fs.writeFileSync(path.join(run.workdir, 'autopsia.txt'), 'x');
+  fs.rmSync(path.join(clone, '.git', 'worktrees', 'run-33'), { recursive: true, force: true });
+  const again = await prepareRunWorktree(clone, '33', null, env, LEGACY_PLATFORM_ID);
+  assert.equal(git(again.workdir, 'rev-parse', '--show-toplevel'), fs.realpathSync(again.workdir));
+  assert.equal(fs.readFileSync(path.join(again.parked!, 'autopsia.txt'), 'utf8'), 'x');
+});
+
+test('conv-<id> sin su .git pero con el registro en pie: git worktree repair lo re-enlaza con su trabajo y su HEAD', async () => {
+  const conv = await prepareConversationWorktree(clone, '34', 'feat/x', env, LEGACY_PLATFORM_ID);
+  fs.writeFileSync(path.join(conv.workdir, 'trabajo.txt'), 'x');
+  fs.rmSync(path.join(conv.workdir, '.git'));
+  const again = await prepareConversationWorktree(clone, '34', null, env, LEGACY_PLATFORM_ID);
+  assert.equal(again.parked, undefined);
+  assert.equal(git(again.workdir, 'rev-parse', 'HEAD'), featSha);
+  assert.equal(git(again.workdir, 'status', '--porcelain'), '?? trabajo.txt');
+  assert.deepEqual(again.warnings, ['.duckhunt/worktrees/conv-34: git había perdido el enlace con este worktree; re-enlazado con git worktree repair']);
+});
+
+test('apartar no puede: el error dice qué pasó, con el código y sin paths', async (t) => {
+  if (process.getuid?.() === 0) return t.skip('root ignora los permisos del directorio');
+  const conv = await prepareConversationWorktree(clone, '35', null, env, LEGACY_PLATFORM_ID);
+  fs.writeFileSync(path.join(conv.workdir, 'trabajo.txt'), 'x');
+  fs.rmSync(path.join(clone, '.git', 'worktrees', 'conv-35'), { recursive: true, force: true });
+  const parent = path.dirname(conv.workdir);
+  fs.chmodSync(parent, 0o555);
+  try {
+    await assert.rejects(prepareConversationWorktree(clone, '35', null, env, LEGACY_PLATFORM_ID), (err: Error) => {
+      assert.match(err.message, /^\.duckhunt\/worktrees\/conv-35 existe pero git ya no lo reconoce como worktree y no se pudo apartar \(E[A-Z]+\)$/);
+      return true;
+    });
+  } finally {
+    fs.chmodSync(parent, 0o755);
+  }
   assert.ok(fs.existsSync(path.join(conv.workdir, 'trabajo.txt')));
 });
 

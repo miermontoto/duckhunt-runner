@@ -71,8 +71,10 @@ test('cada aviso con su código, sin contar worktrees enlazados ni los registrad
   // worktree enlazado del mismo repo junto a él (mismo git-common-dir) y uno del daemon registrado.
   git(app, 'worktree', 'add', '-q', '--detach', dir('app-linked'));
   git(app, 'worktree', 'add', '-q', '--detach', path.join(app, '.duckhunt', 'worktrees', 'conv-8'));
-  // y uno que git no registra (borrado a medias).
+  // y uno que git no registra (borrado a medias) y dos apartados por el daemon (t#784): cada copia cuenta, no su carpeta.
   fs.mkdirSync(path.join(app, '.duckhunt', 'worktrees', 'conv-9'), { recursive: true });
+  fs.mkdirSync(path.join(app, '.duckhunt', 'worktrees', '.orphaned', 'conv-5-2026-12-02T08-08-20-123Z'), { recursive: true });
+  fs.mkdirSync(path.join(app, '.duckhunt', 'worktrees', '.orphaned', 'conv-6-2026-12-02T08-09-00-000Z'), { recursive: true });
   checkout('other', 'https://bitbucket.org/acme/other/src/main/');
   checkout('local', null);
   // lo que deja mover un checkout: .git sin HEAD ni config, con worktrees del daemon dentro.
@@ -90,7 +92,7 @@ test('cada aviso con su código, sin contar worktrees enlazados ni los registrad
     'acme/gutted': { path: dir('gutted') },
   };
   const findings = repoFindings(await scanRepos(repos, env));
-  assert.deepEqual(issuesOf(findings, 'acme/app'), ['duplicate:1', 'orphan_worktrees:1', 'shared_path:2']);
+  assert.deepEqual(issuesOf(findings, 'acme/app'), ['duplicate:1', 'orphan_worktrees:3', 'shared_path:2']);
   assert.ok(findings.find((f) => f.issue.repo === 'acme/app' && f.issue.kind === 'duplicate')!.detail.includes('app-copy'));
   assert.deepEqual(issuesOf(findings, 'acme/alias'), ['remote_mismatch', 'shared_path:2']);
   assert.deepEqual(issuesOf(findings, 'acme/wrong'), ['remote_mismatch']);

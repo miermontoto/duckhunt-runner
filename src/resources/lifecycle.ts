@@ -80,6 +80,8 @@ export interface MaterializedRun {
   env: NodeJS.ProcessEnv;
   note: string;
   warnings: string[];
+  // avisos de los recursos para el prompt del agente (agent-notes.ts), en el orden de las notas.
+  agentNotes: string[];
   locks: ResourceLock[];
   // los directorios adicionales del run (--add-dir) y la nota de cada uno para el feed (ver cabecera).
   addDirs: RunAddDir[];
@@ -184,6 +186,7 @@ export async function materializeRun(plan: readonly PlannedResource[], ctx: RunC
     env,
     note: steps.find((s) => s.phase === PHASE.cwd && s.m.addDir === undefined && s.m.note !== undefined)?.m.note ?? SCRATCH_NOTE,
     warnings: byNotePhase.flatMap((s) => s.m.warnings),
+    agentNotes: byNotePhase.flatMap((s) => s.m.agentNotes ?? []),
     locks: [...steps.flatMap((s) => s.m.locks ?? []), ...scratchLock],
     addDirs,
     extraNotes: extras.flatMap((s) => (s.m.note !== undefined ? [s.m.note] : [])),

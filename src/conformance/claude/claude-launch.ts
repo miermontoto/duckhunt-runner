@@ -96,6 +96,7 @@ const probeRun = (dir: string, checkout: boolean): MaterializedRun => ({
   env: scrubEnv(process.env),
   note: checkout ? 'conformance · repo' : 'conformance · scratch',
   warnings: [],
+  agentNotes: [],
   locks: [],
   addDirs: [],
   extraNotes: [],

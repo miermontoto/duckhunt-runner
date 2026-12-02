@@ -9,8 +9,9 @@
 // - avisos: no_origin, duplicate (otro checkout con el mismo origin entre los hermanos de los
 //   mapeados, profundidad 1 como `repos discover`; un worktree enlazado del mismo repo no cuenta,
 //   se distingue por el git-common-dir), shared_path (un checkout bajo varias keys) y
-//   orphan_worktrees (worktrees del daemon que nadie recogerá: los que git ya no registra y los de un
-//   checkout que ya no está mapeado, que el gc no recorre; sin repo legible van con repo null).
+//   orphan_worktrees (worktrees del daemon que nadie recogerá: los que git ya no registra —los apartados en
+//   .orphaned/ incluidos, t#784— y los de un checkout que ya no está mapeado, que el gc no recorre; sin repo legible
+//   van con repo null).
 // un checkout roto con el repo en otro sitio no se cuenta como duplicado: el detalle lo sugiere.
 // elecciones (t#463 fase 2): un repo con más de un checkout posible (duplicados, o roto con el repo
 // en otra carpeta) lleva sus candidatos para elegir desde duckhunt. de cada uno viaja SOLO el nombre
@@ -23,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { RepoConfig } from '../../config.js';
 import { repoKeyFromRemote, sameRepoKey } from '../../repo-key.js';
-import { gitMaybe } from './worktree.js';
+import { gitMaybe, ORPHANED_WORKTREES_DIR } from './worktree.js';
 import { LEGACY_PLATFORM_ID, worktreesDir } from '../../paths.js';
 import { RUNNER_REPO_ISSUES_MAX } from '../../vendor/runner-protocol/index.js';
 
@@ -99,9 +100,8 @@ const finding = (repo: string | null, kind: RepoIssueKind, detail: string, count
   detail,
 });
 
-// solo el espacio de la plataforma legacy (t#495 M1): con varias plataformas (M6) se recorrerán todos.
-function daemonWorktrees(dir: string): string[] {
-  const root = worktreesDir(dir, LEGACY_PLATFORM_ID);
+// subdirectorios de un directorio (los que no se pueden leer, con su aviso en el log y ninguno).
+function subdirs(root: string): string[] {
   if (!fs.existsSync(root)) return [];
   try {
     return fs
@@ -112,6 +112,14 @@ function daemonWorktrees(dir: string): string[] {
     console.error(`[runner] repos: no se pudo leer ${root}: ${(err as Error).message}`);
     return [];
   }
+}
+
+// solo el espacio de la plataforma legacy (t#495 M1): con varias plataformas (M6) se recorrerán todos. cada copia
+// apartada (worktree.ts, t#784) cuenta como un worktree que git no registra, no su carpeta.
+function daemonWorktrees(dir: string): string[] {
+  const root = worktreesDir(dir, LEGACY_PLATFORM_ID);
+  const parkedRoot = path.join(root, ORPHANED_WORKTREES_DIR);
+  return [...subdirs(root).filter((d) => d !== parkedRoot), ...subdirs(parkedRoot)];
 }
 
 async function inspect(dir: string, env: NodeJS.ProcessEnv): Promise<CheckoutState> {
