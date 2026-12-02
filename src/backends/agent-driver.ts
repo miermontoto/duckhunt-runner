@@ -14,8 +14,10 @@
 //   plataforma) y vale para todo driver.
 // - el claim sigue siendo el del cable legacy (ClaimResponse): el RunSpec neutral con su `legacy` aparte llega con el
 //   cable de backends (P4), cuando un claim no-claude traiga solo su toolset.
-// non-goals (P1): elegir driver por claim (todo va al de claude_code hasta P4), deny-paths neutral (P7, cuando codex
-// necesite las rutas absolutas para su deny_read), vocabulario canónico de tools (P4/P7).
+// - el driver de cada run (P4a): `run.backend` del claim; ausente = el principal. un backend que el daemon no tiene o
+//   tiene apagado (`enabled`) cierra el segmento con RUN_BACKEND_UNAVAILABLE_ERROR sin lanzar nada (nunca cae en otro).
+// non-goals (P1): deny-paths neutral (P7, cuando codex necesite las rutas absolutas para su deny_read), vocabulario
+// canónico de tools (P4/P7).
 
 import type { Writable } from 'node:stream';
 import type { AttemptFacts } from '../audit.js';
@@ -24,7 +26,7 @@ import type { EventUploader } from '../event-uploader.js';
 import type { FeedContext } from '../feed.js';
 import type { MaterializedRun, RunMcp } from '../resources/lifecycle.js';
 import type { RunLease } from '../run-lease.js';
-import type { SlashCommand } from '../vendor/runner-protocol/index.js';
+import type { BackendAttestationClaim, SlashCommand } from '../vendor/runner-protocol/index.js';
 import type { StatusReport } from '../status-report.js';
 import type { RunInboxCommand, RunTurnReport } from '../vendor/runner-protocol/index.js';
 import type { RunProgressExtra } from '../platforms/platform.js';
@@ -130,6 +132,10 @@ export interface AgentDriver {
   start(): void;
   /** las capabilities que este cli deja anunciar, en el orden del cable. */
   capabilities(facts: HostFacts): string[];
+  /** ¿corre runs ahora? ausente = sí. el principal corre siempre. */
+  enabled?(): boolean;
+  /** las atestaciones que demuestra su versión (backends.ts del protocolo); ausente = ninguna. */
+  attestations?(facts: HostFacts): readonly BackendAttestationClaim[];
   /** lo de un segmento que vive en disco mientras corre (y que `dispose` borra); lanza si no se puede preparar. */
   prepare(spec: SegmentSpec): PreparedSegment | Promise<PreparedSegment>;
   /** lanza el segmento (con los reintentos propios del cli) y lo traduce a su informe; nunca lanza. */

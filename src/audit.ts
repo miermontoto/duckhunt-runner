@@ -23,7 +23,7 @@ import { auditDir, auditPath, auditRoot, PLATFORM_ID_RE } from './paths.js';
 import type { MaterializedSummary } from './resources/lifecycle.js';
 import { ACCESS, type ResourceRequest } from './resources/types.js';
 import type { StatusReport } from './status-report.js';
-import type { ToolsetV1 } from './vendor/runner-protocol/index.js';
+import { RUN_BACKEND_UNAVAILABLE_ERROR, type ToolsetV1 } from './vendor/runner-protocol/index.js';
 
 export const AUDIT_VERSION = 1;
 export const AUDIT_EVENT = {
@@ -43,6 +43,8 @@ export const AUDIT_OUTCOME = {
   exitCode: 'exit_code',
   resourceUnavailable: 'resource_unavailable',
   runnerError: 'runner_error',
+  // el backend del run no está en esta máquina o está apagado (t#440 P4a): no se lanzó nada.
+  backendUnavailable: RUN_BACKEND_UNAVAILABLE_ERROR,
 } as const;
 
 export const AUDIT_LINE_MAX_BYTES = 4096;

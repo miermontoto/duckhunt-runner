@@ -126,5 +126,7 @@ export const RUNNER_CAPABILITY = {
   // por silencio mientras uno vigila y marca `woken` en el informe del turno que abrió un despertar del cli. niega además
   // las programaciones de sesión del backend (mueren con el proceso) y sus avisos o rutinas fuera de la máquina.
   monitor: 'monitor',
+  // t#440 P4a (backends.ts): el daemon la anuncia cuando sabe correr un backend que no es claude; solo entonces el server pone `run.backend` en sus claims.
+  backends: 'backends',
 } as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITY)[keyof typeof RUNNER_CAPABILITY];

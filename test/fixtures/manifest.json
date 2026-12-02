@@ -1,5 +1,5 @@
 {
-  "version": "0.35.0",
+  "version": "0.36.0",
   "files": {
     "claim-kits/autonomy-auto.json": "3ce42665031213be3262cc3e90a5cbc4d2980eaed7c65fd173bce81cbf2157f4",
     "claim-kits/autonomy-bypass.json": "596400eece6923bcce90b50cc403cb91e8ceee250d2a6834d89516dea05dc35f",
@@ -421,6 +421,8 @@
     "claims-browser/prompt-read-browser-read.json": "404c9dc4619434538cefe357d247310689e4e729cee96ee6cc0f10e7d7acb419",
     "claims-multi-repo/prompt-edit-extra-repos-changes.json": "c518ca31d8cd5516096db53e2de5e80e2098e4ce40f29ca06d53cd17c799a4a8",
     "claims-multi-repo/prompt-edit-extra-repos.json": "652d066bcd3f6a311a8ab961da203e71ba1fd84b9d1f33b7633182cb6152858a",
-    "claims-multi-repo/prompt-read-extra-repos.json": "ff7055c1d84b758843188025375feca536c3823655101b6cfc442e88e28eefac"
+    "claims-multi-repo/prompt-read-extra-repos.json": "ff7055c1d84b758843188025375feca536c3823655101b6cfc442e88e28eefac",
+    "claim-kits-backends/prompt-edit-codex.json": "5806b2a1f5ff1098b3ed3dca6f847c19efb0e1020f7bf910530f5f382a634d78",
+    "claim-kits-backends/prompt-read-codex.json": "990266f02a89ec23dc7375cd588825592e6b7f0bc870db098508c6950757d68e"
   }
 }

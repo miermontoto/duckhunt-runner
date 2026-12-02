@@ -19,3 +19,7 @@ export const AGENT_RUN_ERROR_HTTP_STATUS = {
   [AGENT_RUN_ERROR_CODE.illegalTransition]: HTTP_CONFLICT,
 } as const satisfies Record<AgentRunErrorCode, number>;
 export type AgentRunErrorHttpStatus = (typeof AGENT_RUN_ERROR_HTTP_STATUS)[AgentRunErrorCode];
+
+// el error con el que el daemon cierra el segmento de un run cuyo `run.backend` (claim.ts, t#440 P4a) no puede correr
+// (no lo tiene, no lo soporta o su cli no arranca). neutro: nunca cae a claude ni a otro backend.
+export const RUN_BACKEND_UNAVAILABLE_ERROR = 'backend_unavailable';

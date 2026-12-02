@@ -163,7 +163,7 @@ import {
 } from './config.js';
 import { derivedMachineId, ensureMachineId, ensureMachineSecret } from './machine.js';
 import { CLAIM_OUTCOME } from './server-state.js';
-import type { AgentDriver, InboxTarget, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded, TurnHooks } from './backends/agent-driver.js';
+import type { AgentDriver, HostFacts, InboxTarget, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded, TurnHooks } from './backends/agent-driver.js';
 import { ClaudeDriver } from './backends/claude/claude-driver.js';
 import { DriverRegistry } from './backends/driver-registry.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
@@ -205,7 +205,7 @@ import { credentialStore } from './platforms/credentials.js';
 import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { Scheduler } from './platforms/scheduler.js';
 import { PLATFORM_STATE, PlatformSupervisor, type SupervisorHooks } from './platforms/supervisor.js';
-import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
+import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
 import { shadowOf } from './toolset/shadow.js';
 import { intersectToolset } from './toolset/intersect.js';
 import { v0Announce } from './platforms/v0.js';
@@ -628,16 +628,23 @@ export class RunnerDaemon {
     return { platform: sup.id, protocol: sup.platform.protocol, at: Date.now() };
   }
 
-  // capacidades que se anuncian: las del driver principal (t#440) sobre lo que el daemon sabe de la máquina.
-  private capabilities(): string[] {
-    return this.drivers.primary.capabilities({
+  // lo que el daemon sabe de la máquina y de su config, de lo que dependen las capabilities de cada driver.
+  private hostFacts(): HostFacts {
+    return {
       hasAws: this.hasAws,
       bypassPermissions: canBypassPermissions(),
       remoteRepoEdits: this.cfg.defaults.remoteRepoEdits,
       toolsetRender: this.cfg.defaults.toolsetRender,
       // odysea hallado: solo se busca con alguna sesión de navegador configurada.
       browser: this.odysea?.ok === true,
-    });
+    };
+  }
+
+  // capacidades que se anuncian: las del driver principal (t#440) sobre lo que el daemon sabe de la máquina, y al final
+  // `backends` si hay otro driver activo (P4a).
+  private capabilities(): string[] {
+    const facts = this.hostFacts();
+    return [...this.drivers.primary.capabilities(facts), ...(this.drivers.announce(facts) !== null ? [RUNNER_CAPABILITY.backends] : [])];
   }
 
   /** loop principal: gc → claim → ejecutar en un slot libre → repetir, hasta SIGINT/SIGTERM.
@@ -975,6 +982,7 @@ export class RunnerDaemon {
       browsers: this.browsersFor(sup),
       kept: sup.keptWorktrees,
       updateFailed: legacy ? this.updateFailed : null,
+      backends: this.drivers.announce(this.hostFacts()),
     };
   }
 
@@ -1376,6 +1384,18 @@ export class RunnerDaemon {
     // el cierre del segmento en la auditoría (sin el texto del status: solo números, nombres y un código).
     const audited = (c: { lockWaitMs: number; materialized: MaterializedRun['resources']; report: StatusReport; toolsByName: Record<string, number>; code: string | null }): void =>
       this.audit.append(closedRecord(this.auditSubject(sup), claim, { startedAt, ...c }));
+    // el driver del run (t#440 P4a): sin backend, el principal. uno que esta máquina no tiene o tiene apagado cierra el
+    // segmento antes de preparar nada y sin caer en otro.
+    const driver = run.backend === null ? this.drivers.primary : this.drivers.find(run.backend);
+    if (driver === null) {
+      clearInterval(heartbeat);
+      await feed?.close();
+      const failed: StatusReport = { status: 'failed', error: RUN_BACKEND_UNAVAILABLE_ERROR };
+      audited({ lockWaitMs: 0, materialized: [], report: failed, toolsByName: {}, code: AUDIT_OUTCOME.backendUnavailable });
+      await sup.platform.result(run.id, { ...failed, ...withShadow, ...seg });
+      console.log(`${log} ${tag} terminado (failed: ${RUN_BACKEND_UNAVAILABLE_ERROR} ${run.backend})`);
+      return;
+    }
 
     let res: MaterializedRun;
     try {
@@ -1454,7 +1474,6 @@ export class RunnerDaemon {
     };
     // lo que el driver deja en disco para el segmento (claude: el mcp-config con el token per-run, 0600 en un directorio
     // 0700); se retira al terminar.
-    const driver = this.drivers.primary;
     let prepared: PreparedSegment | null = null;
     let report: StatusReport;
     let outcome: SegmentOutcome | null = null;

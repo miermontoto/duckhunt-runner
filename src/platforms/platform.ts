@@ -20,6 +20,7 @@ import type { StatusReport } from '../status-report.js';
 import type { RepoFilesOutcome } from '../repo-files.js';
 import type { SlashUploadOutcome } from '../slash-commands.js';
 import type {
+  BackendAnnounce,
   RunChangesReport,
   RunnerRepoFiles,
   RunnerSlashCommands,
@@ -85,6 +86,9 @@ export interface ClaimAnnounce {
   kept: readonly KeptWorktree[] | null;
   // la actualización que pidió duckhunt y no se pudo hacer (t#670, solo el cable legacy la manda); null = ninguna.
   updateFailed: { version: string; error: string } | null;
+  // los backends de agente de la máquina (t#440 P4a, BackendAnnounce del protocolo, con la capability `backends`); null =
+  // solo el principal: no se anuncian.
+  backends: readonly BackendAnnounce[] | null;
 }
 
 /** lo que la plataforma dijo de esta máquina al reclamar (server-state.ts). */

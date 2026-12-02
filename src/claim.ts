@@ -61,6 +61,9 @@
 // - cerrar el turno (t#690, end-turn.ts del protocolo, capability `end_turn`): de `endTurn.tools` solo cuentan ids de tool
 //   de tools mcp del propio servidor de la plataforma (`mcp__<serverName>__<nombre>`), hasta END_TURN_TOOLS_MAX; sin ninguno, sin
 //   bloque (el turno acaba cuando el modelo para). nunca invalida el claim.
+// - backend (t#440 P4a, backends.ts del protocolo, capability `backends`): `run.backend` es el backend del run, solo si no
+//   es claude_code; ausente o null = el driver principal. elige el driver, así que uno sin la forma de un id
+//   (RUNNER_BACKEND_ID_RE) invalida el claim; uno con forma que el daemon no tiene cierra el segmento (daemon.ts).
 
 import { runIdFromLegacy } from './run-id.js';
 import {
@@ -91,6 +94,7 @@ import {
   isRunEffort,
   RUN_EFFORT_LEVELS,
   RUN_MESSAGE_UUID_RE,
+  RUNNER_BACKEND_ID_RE,
   TOOLSET_V1,
   type AgentAutonomy,
   type AgentPromptProfile,
@@ -290,6 +294,8 @@ export interface ClaimedRun {
   // repos adicionales de la conversación (t#597, extraReposOf): otros directorios de trabajo de la sesión (--add-dir),
   // cada uno en su worktree conv-<id>. [] = solo el principal.
   extraRepos: ExtraRepo[];
+  // backend del run (t#440 P4a; null = el driver principal).
+  backend: string | null;
 }
 
 /** un repo adicional del run (t#597): su clave del mapa, su rama (null = la por defecto del remoto) y su acceso (read = Edit
@@ -593,6 +599,13 @@ function permissionsOf(v: unknown, autonomy: AgentAutonomy | null, mcp: { server
   return { url: url.href, ttlMs, waitMs: Math.min(waitMs, PERMISSION_WAIT_MAX_MS) };
 }
 
+// el backend del run (ver cabecera): ausente o null = ninguno; uno sin forma de id invalida el claim.
+function backendOf(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string' || !RUNNER_BACKEND_ID_RE.test(v)) throw new Error('claim inválido: run.backend no es el id de un backend');
+  return v;
+}
+
 // el punto en el que retomar (ver cabecera): ausente o null = ninguno; uno sin sesión o sin forma de uuid invalida el claim.
 function resumeAtOf(v: unknown, sessionId: string | null): string | null {
   if (v === undefined || v === null) return null;
@@ -691,6 +704,7 @@ export function parseClaimBody(raw: unknown, id: string, machine: ClaimMachine =
   const restore = restoreOf(raw.restore, { kind, profile, isolation, repo, extraRepos });
   const attachments = attachmentsOf(raw.attachments, warnings);
   const endTurn = endTurnOf(raw.endTurn, serverName);
+  const backend = backendOf(r.backend);
 
   return {
     run: {
@@ -715,6 +729,7 @@ export function parseClaimBody(raw: unknown, id: string, machine: ClaimMachine =
       autonomy,
       resumeAt,
       extraRepos,
+      backend,
     },
     prompt,
     fallbackPrompt: str(raw.fallbackPrompt),

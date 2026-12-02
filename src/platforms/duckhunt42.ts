@@ -146,6 +146,8 @@ export class Duckhunt42Platform implements Platform {
           : {}),
         // la actualización que no se pudo hacer (t#670, LegacyClaimUpdateFailed del protocolo): sin ninguna, nada.
         ...(a.updateFailed ? { updateFailed: a.updateFailed } : {}),
+        // los backends de agente (t#440 P4a): solo con otro driver activo además del principal; si no, nada.
+        ...(a.backends ? { backends: a.backends } : {}),
       });
     } catch (err) {
       if (err instanceof PlatformRejectedError) throw err;
