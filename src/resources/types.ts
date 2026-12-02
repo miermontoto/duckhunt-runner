@@ -131,6 +131,8 @@ export interface Materialized {
   note?: string;
   // avisos para el log y el feed (rama ignorada, cuenta sin mapear…).
   warnings: readonly string[];
+  // lo que el agente del run tiene que saber de este recurso para seguir (un worktree apartado, t#784): va a su prompt.
+  agentNotes?: readonly string[];
   locks?: readonly ResourceLock[];
   // su servidor mcp, preparado con los turnos del run tomados (ver cabecera). lanza si no se puede: el run no se lanza.
   mcp?: () => Promise<ResourceMcp>;

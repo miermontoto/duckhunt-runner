@@ -20,6 +20,13 @@
 // reemplaza solo el registro de su path. nunca `git worktree prune`: borra todo registro cuyo directorio
 // no exista EN ESTA máquina, y con el .git compartido entre máquinas (sincronizado) se llevaba los
 // worktrees vivos de las otras.
+// un worktree con contenido que git ya no reconoce (perdió su .git, o su registro en .git/worktrees por el
+// prune de otra máquina o un borrado a mano) no para el run (t#784; antes: «revísalo y bórralo a mano»).
+// `git worktree repair` lo re-enlaza si el registro sigue (sale con 1 aunque arregle: manda volver a
+// mirar, no su código) y repair nunca toca registros sin directorio aquí; si no, se APARTA tal cual a
+// <worktrees>/.orphaned/<nombre>-<fecha> (un rename, nada se borra) y se crea uno nuevo. el agente del
+// run recibe en su prompt dónde quedó la copia (provider.ts) para traer lo sin commitear; el gc no recorre
+// los apartados y la salud los cuenta como huérfanos hasta que alguien los borra.
 // al server solo viaja una nota corta con la base git (`origin/main@a1b2c3d`): ni paths absolutos ni el
 // nombre del directorio (conv-88 se leía en la ui como id del run, que es r#88).
 // submódulos (t#617): el repo de un submódulo de un worktree vive bajo SU directorio de admin
@@ -63,12 +70,17 @@ const POPULATED_SUBMODULES = ['submodule', 'foreach', '--quiet', '--recursive', 
 const GIT_DIR_MARKER = 'HEAD';
 const MODULES_DIR = 'modules';
 
+// donde se aparta lo que git ya no reconoce como worktree (ver cabecera).
+export const ORPHANED_WORKTREES_DIR = '.orphaned';
+
 export interface PreparedWorktree {
   workdir: string;
   // nota para agent_run.workdir (sin paths absolutos).
   note: string;
   // avisos para el log y el feed (fetch fallido, rama que no existe…).
   warnings: string[];
+  // la copia apartada del directorio anterior (path absoluto: solo para el prompt local del agente). ausente = no hubo.
+  parked?: string;
 }
 
 async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv, timeout = GIT_TIMEOUT_MS): Promise<string> {
@@ -151,23 +163,50 @@ export function touchWorktree(dir: string): void {
   }
 }
 
-// reutiliza el worktree si ya existe (segmento siguiente de la misma fila). null = hay que crearlo
-// (addDetached reemplaza el registro que dejó un directorio borrado a mano).
-async function reuseWorktree(repoPath: string, dir: string, env: NodeJS.ProcessEnv): Promise<string | null> {
-  if (!fs.existsSync(dir)) return null;
-  if (await isWorktreeRoot(dir, env)) {
+// lo que queda de un directorio previo: su nota si se reutiliza (null = hay que crearlo) y lo apartado si lo hubo.
+interface Reuse {
+  note: string | null;
+  warnings: string[];
+  parked?: string;
+}
+const FRESH: Reuse = { note: null, warnings: [] };
+
+// aparta tal cual un directorio que git ya no reconoce: un rename junto a los worktrees (mismo sistema de ficheros).
+// el error sale sin paths (viaja al server): solo su código.
+function parkWorktree(dir: string, name: string): string {
+  const to = path.join(path.dirname(dir), ORPHANED_WORKTREES_DIR, `${path.basename(dir)}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  try {
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.renameSync(dir, to);
+  } catch (err) {
+    throw new Error(`${name} existe pero git ya no lo reconoce como worktree y no se pudo apartar (${(err as NodeJS.ErrnoException).code ?? 'error'})`);
+  }
+  return to;
+}
+
+// reutiliza el worktree si ya existe (segmento siguiente de la misma fila); uno que git no reconoce se re-enlaza o se
+// aparta (ver cabecera). addDetached reemplaza el registro que dejó un directorio borrado o apartado.
+async function reuseWorktree(repoPath: string, dir: string, env: NodeJS.ProcessEnv): Promise<Reuse> {
+  if (!fs.existsSync(dir)) return FRESH;
+  const reused = async (warnings: string[]): Promise<Reuse> => {
     touchWorktree(dir);
-    return describeHead(dir, env);
+    return { note: await describeHead(dir, env), warnings };
+  };
+  if (await isWorktreeRoot(dir, env)) return reused([]);
+  const name = path.relative(repoPath, dir);
+  // vacío: nada que salvar, se recrea.
+  if (fs.readdirSync(dir).length === 0) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    return FRESH;
   }
-  // directorio que git ya no reconoce (borraron su .git, o su registro en .git/worktrees/): vacío se
-  // recrea; con contenido no se toca: podría ser trabajo del usuario.
-  if (fs.readdirSync(dir).length > 0) {
-    throw new Error(
-      `${path.relative(repoPath, dir)} existe pero git ya no lo reconoce como worktree (falta su .git o su registro en .git/worktrees): revísalo y bórralo a mano`,
-    );
-  }
-  fs.rmSync(dir, { recursive: true, force: true });
-  return null;
+  await gitMaybe(repoPath, ['worktree', 'repair', '--end-of-options', dir], env);
+  if (await isWorktreeRoot(dir, env)) return reused([`${name}: git había perdido el enlace con este worktree; re-enlazado con git worktree repair`]);
+  const parked = parkWorktree(dir, name);
+  return {
+    note: null,
+    warnings: [`${name} existía pero git ya no lo reconocía como worktree: apartado tal cual en ${path.relative(repoPath, parked)} y creado de nuevo`],
+    parked,
+  };
 }
 
 // añade el directorio del daemon de la plataforma a info/exclude del checkout si falta. sin git (checkout
@@ -223,8 +262,8 @@ export async function prepareConversationWorktree(
 ): Promise<PreparedWorktree> {
   const name = `${CONVERSATION_WORKTREE_PREFIX}${runId}`;
   const dir = path.join(worktreesDir(repoPath, platform), name);
-  const reused = await reuseWorktree(repoPath, dir, env);
-  if (reused !== null) return { workdir: dir, note: reused, warnings: [] };
+  const reuse = await reuseWorktree(repoPath, dir, env);
+  if (reuse.note !== null) return { workdir: dir, note: reuse.note, warnings: reuse.warnings };
 
   const usable = branch !== null && (await isUsableBranch(repoPath, branch, env));
   const rejected = branch !== null && !usable ? [`rama ${JSON.stringify(branch)} no válida para git: worktree sobre la rama por defecto`] : [];
@@ -249,7 +288,8 @@ export async function prepareConversationWorktree(
   return {
     workdir: dir,
     note: base.newBranch ? `${base.newBranch} (rama nueva) sobre ${at}` : at,
-    warnings: [...rejected, ...base.warnings],
+    warnings: [...reuse.warnings, ...rejected, ...base.warnings],
+    ...(reuse.parked ? { parked: reuse.parked } : {}),
   };
 }
 
@@ -273,16 +313,16 @@ export async function prepareRunWorktree(
   const name = `${RUN_WORKTREE_PREFIX}${runId}`;
   const dir = path.join(worktreesDir(repoPath, platform), name);
   // el mismo run re-encolado (respuesta a su pregunta) tras un segmento fallido: su worktree sigue ahí.
-  const reused = await reuseWorktree(repoPath, dir, env);
-  if (reused !== null) return { workdir: dir, note: reused, warnings: [] };
+  const reuse = await reuseWorktree(repoPath, dir, env);
+  if (reuse.note !== null) return { workdir: dir, note: reuse.note, warnings: reuse.warnings };
   const usable = branch !== null && (await isUsableBranch(repoPath, branch, env));
   const candidates = usable ? [`refs/heads/${branch}`, `refs/remotes/${REMOTE}/${branch}`] : [];
   // i/o secuencial con early-exit: la primera ref que exista gana.
   const found = await candidates.reduce<Promise<string | null>>(async (acc, ref) => (await acc) ?? resolveCommit(repoPath, ref, env), Promise.resolve(null));
   const sha = found ?? (await checkoutHead(repoPath, env));
   await addDetached(repoPath, dir, sha, env, platform);
-  const warnings = branch !== null && !found ? [`branch ${branch} no existe localmente: worktree sobre HEAD`] : [];
-  return { workdir: dir, note: `${found ? branch : 'HEAD'}@${sha.slice(0, SHORT_SHA_CHARS)}`, warnings };
+  const warnings = [...reuse.warnings, ...(branch !== null && !found ? [`branch ${branch} no existe localmente: worktree sobre HEAD`] : [])];
+  return { workdir: dir, note: `${found ? branch : 'HEAD'}@${sha.slice(0, SHORT_SHA_CHARS)}`, warnings, ...(reuse.parked ? { parked: reuse.parked } : {}) };
 }
 
 /** borra un worktree de run de reglas (forzado: son de solo lectura). nunca lanza. */

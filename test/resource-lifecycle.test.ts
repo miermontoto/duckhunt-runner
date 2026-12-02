@@ -132,6 +132,16 @@ test('los avisos salen en orden de feed: primero dónde corre (cwd), luego env y
     scratch(),
   );
   assert.deepEqual(res.warnings, ['rama ignorada', 'aws sin mapear', 'mcp']);
+  assert.deepEqual(res.agentNotes, []);
+});
+
+test('los avisos al agente (t#784) siguen el mismo orden y sin ninguno quedan vacíos', async () => {
+  const res = await materializeRun(
+    planOf(fake('aws', PHASE.env, [], { agentNotes: ['de aws'] }), fake('repo', PHASE.cwd, [], { agentNotes: ['worktree apartado'] })),
+    ctx,
+    scratch(),
+  );
+  assert.deepEqual(res.agentNotes, ['worktree apartado', 'de aws']);
 });
 
 test('soltar: al revés y cada uno aislado, uno que lanza no deja a los demás sin soltar', async (t) => {
