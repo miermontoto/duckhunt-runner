@@ -121,6 +121,9 @@
 //   <runnerHome>/audit/<id>/, sin prompts, resultados, argumentos, paths ni tokens; podada al arrancar y a diario.
 //   la cuota diaria de una plataforma (budgetUsdPerDay, runsPerDay) se cuenta ahí: agotada, no reclama hasta
 //   medianoche (estado budget).
+// - backends en sombra (t#440 P7a): tras materializar los recursos, cada otro driver con `shadow` (codex con
+//   defaults.backends.codex.mode "shadow") recibe el segmento sin que se le espere y su veredicto va a la auditoría como
+//   un registro `shadow`. nunca cambia el run: ni lo que ve el driver que lo ejecuta, ni el cable, ni el informe.
 // - plataforma local (t#495, M7, platforms/local.ts): el daemon la aloja y la sirve en local.sock (local/socket.ts)
 //   para `runner run`; sus runs comparten slots, cuota, lock de git y auditoría con los demás. no cuenta para el exit
 //   78 (no tiene credencial que muera), no sale de la config y su estado solo entra en el deny de las demás desde que
@@ -166,8 +169,9 @@ import {
 } from './config.js';
 import { derivedMachineId, ensureMachineId, ensureMachineSecret } from './machine.js';
 import { CLAIM_OUTCOME } from './server-state.js';
-import type { AgentDriver, HostFacts, InboxTarget, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded, TurnHooks } from './backends/agent-driver.js';
+import type { AgentDriver, HostFacts, InboxTarget, ShadowInput, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded, TurnHooks } from './backends/agent-driver.js';
 import { ClaudeDriver } from './backends/claude/claude-driver.js';
+import { CodexDriver } from './backends/codex/codex-driver.js';
 import { DriverRegistry } from './backends/driver-registry.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
 import { EventUploader } from './event-uploader.js';
@@ -177,7 +181,7 @@ import type { StatusReport } from './status-report.js';
 import { combineChanges, remainingLimits, runChanges, startSnapshot, turnChanges, type TurnStartSnapshot } from './turn-changes.js';
 import { assertRestorable, restoreTree } from './rewind-files.js';
 import { sameRepoKey } from './repo-key.js';
-import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidnight, outcomeCode, pruneAudit, rejectedRecord, retentionDays, toolsetSummary, type AuditSubject, type ClaimedRecord } from './audit.js';
+import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidnight, outcomeCode, pruneAudit, rejectedRecord, retentionDays, shadowRecord, toolsetSummary, type AuditSubject, type ClaimedRecord } from './audit.js';
 import { clearLegacyTmpConfigs, clearRunMcpConfigs } from './run-mcp-config.js';
 import { CONVERSATION_GC_INTERVAL_MS, listWorktreeCandidates, removeWorktrees, selectForRemoval, type WorktreeCandidate } from './resources/repo/gc.js';
 import { attachmentFolders, removeAttachmentFolders, syncAttachments, withAttachmentsDir } from './attachments.js';
@@ -209,11 +213,11 @@ import { credentialStore } from './platforms/credentials.js';
 import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { Scheduler } from './platforms/scheduler.js';
 import { PLATFORM_STATE, PlatformSupervisor, type SupervisorHooks } from './platforms/supervisor.js';
-import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
+import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type ToolsetV1, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
 import { shadowOf } from './toolset/shadow.js';
 import { intersectToolset } from './toolset/intersect.js';
 import { v0Announce } from './platforms/v0.js';
-import { CLAIM_REJECT, ClaimRejectedError } from './platforms/claim-v0.js';
+import { CLAIM_REJECT, ClaimRejectedError, forProfile } from './platforms/claim-v0.js';
 import { renderLegacyClaim } from './toolset/legacy-render.js';
 import { LocalPlatform } from './platforms/local.js';
 import { evaluateRequest, type LocalRequest } from './local/policy.js';
@@ -303,7 +307,7 @@ export interface DaemonOptions {
   factories?: PlatformFactories;
   // `runner run` sin daemon (t#495, M7): el núcleo solo con la plataforma local (ver cabecera).
   localOnly?: boolean;
-  // los clis de agente (t#440): el primero es el principal. por defecto, claude code.
+  // los clis de agente (t#440): el primero es el principal. por defecto, claude code y codex (solo en sombra, P7a).
   drivers?: AgentDriver[];
   // cómo se actualiza (t#670, self-update.ts); ausente = el de este proceso. las pruebas pasan uno falso.
   updater?: SelfUpdater;
@@ -469,7 +473,7 @@ export class RunnerDaemon {
     cfg: RunnerConfig | StoredConfig,
     private readonly opts: DaemonOptions = {},
   ) {
-    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver()]);
+    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver()]);
     this.factories = opts.factories ?? PLATFORM_FACTORIES;
     this.updater = opts.updater ?? (opts.localOnly ? { ...processUpdater(), mode: null } : processUpdater());
     if (opts.localOnly) {
@@ -1448,6 +1452,8 @@ export class RunnerDaemon {
     }
     // los adjuntos (t#680, ver cabecera): antes de los turnos del cwd, que no tocan. el driver lanza con este claim.
     const launched = withAgentNotes(await this.withAttachments(sup, claim, lease, note), res.agentNotes);
+    // los demás backends en sombra (t#440 P7a): sin esperarlos y sin que su fallo toque el run.
+    this.observeInShadow(sup, claim, res, driver);
 
     const lockStart = Date.now();
     const releaseLocks = await holdLocks(res.locks, this.cwdLocks, lease.killed, note);
@@ -1700,6 +1706,44 @@ export class RunnerDaemon {
     if (claim.toolsetShadow === null) return null;
     const { toolset, narrowed } = intersectToolset(claim.toolsetShadow.toolset, this.platformsCfg[sup.id]?.ceiling ?? legacyPlatform().ceiling);
     return { requested: toolsetSummary(claim.toolsetShadow.toolset), effective: toolsetSummary(toolset), narrowed };
+  }
+
+  // el toolset efectivo de un claim: el aplicado (v0 o el flip) o, en sombra, el suyo ∩ el techo y el perfil; null = sin él.
+  private effectiveToolset(sup: PlatformSupervisor, claim: ClaimResponse): ToolsetV1 | null {
+    if (claim.policyAudit) return claim.policyAudit.effective;
+    if (claim.toolsetShadow === null) return null;
+    const { toolset } = intersectToolset(claim.toolsetShadow.toolset, this.platformsCfg[sup.id]?.ceiling ?? legacyPlatform().ceiling);
+    return claim.run.profile === null ? toolset : forProfile(toolset, claim.run.profile).toolset;
+  }
+
+  // los drivers con sombra que no ejecutan este segmento le echan un ojo (t#440 P7a, ver cabecera). nunca lanza.
+  private observeInShadow(sup: PlatformSupervisor, claim: ClaimResponse, res: MaterializedRun, executing: AgentDriver): void {
+    const observers = this.drivers.drivers.filter((d) => d !== executing && d.shadow !== undefined);
+    if (observers.length === 0) return;
+    const fail = (d: AgentDriver, err: unknown): void => console.error(`${this.tagOf(sup)} run ${claim.run.id}: sombra de ${d.id}: ${(err as Error).message}`);
+    let input: ShadowInput;
+    try {
+      input = {
+        claim,
+        toolset: this.effectiveToolset(sup, claim),
+        platform: sup.id,
+        cwd: res.cwd.dir,
+        addDirs: res.addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
+        env: res.env,
+        backends: this.cfg.defaults.backends,
+      };
+    } catch (err) {
+      observers.forEach((d) => fail(d, err));
+      return;
+    }
+    observers.forEach((d) => {
+      void Promise.resolve()
+        .then(() => d.shadow!(input))
+        .then((v) => {
+          if (v !== null) this.audit.append(shadowRecord(this.auditSubject(sup), claim, v));
+        })
+        .catch((err: unknown) => fail(d, err));
+    });
   }
 
   // toolset_v1 en sombra de un claim (t#495, M5): su toolset ∩ el techo de la plataforma, renderizado y comparado
