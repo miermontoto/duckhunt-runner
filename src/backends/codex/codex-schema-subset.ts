@@ -1,7 +1,7 @@
-// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema` de codex-cli 0.172.0.
-// sha256 del recorte: e46823078195f725ccc1f4888e62d66d127ef5f2f20e68228270a62ff6a481e1 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
+// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema --experimental --out` de codex-cli 0.172.0.
+// sha256 del recorte: 6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
 export const CODEX_SCHEMA_SUBSET: unknown = {
-  "format": 1,
+  "format": 2,
   "files": {
     "ClientRequest.json": {
       "methods": {
@@ -218,19 +218,10 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
             "null"
           ]
         },
-        "sandbox": {
-          "anyOf": [
-            {
-              "enum": [
-                "read-only",
-                "workspace-write",
-                "danger-full-access"
-              ],
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+        "permissions": {
+          "type": [
+            "string",
+            "null"
           ]
         }
       },
@@ -238,6 +229,32 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
     },
     "v2/ThreadStartResponse.json": {
       "properties": {
+        "activePermissionProfile": {
+          "anyOf": [
+            {
+              "properties": {
+                "extends": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "approvalPolicy": {
           "oneOf": [
             {
@@ -775,106 +792,10 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
             "null"
           ]
         },
-        "sandboxPolicy": {
-          "anyOf": [
-            {
-              "oneOf": [
-                {
-                  "properties": {
-                    "type": {
-                      "enum": [
-                        "dangerFullAccess"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "properties": {
-                    "networkAccess": {
-                      "default": false,
-                      "type": "boolean"
-                    },
-                    "type": {
-                      "enum": [
-                        "readOnly"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "properties": {
-                    "networkAccess": {
-                      "allOf": [
-                        {
-                          "enum": [
-                            "restricted",
-                            "enabled"
-                          ],
-                          "type": "string"
-                        }
-                      ],
-                      "default": "restricted"
-                    },
-                    "type": {
-                      "enum": [
-                        "externalSandbox"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "properties": {
-                    "excludeSlashTmp": {
-                      "default": false,
-                      "type": "boolean"
-                    },
-                    "excludeTmpdirEnvVar": {
-                      "default": false,
-                      "type": "boolean"
-                    },
-                    "networkAccess": {
-                      "default": false,
-                      "type": "boolean"
-                    },
-                    "type": {
-                      "enum": [
-                        "workspaceWrite"
-                      ],
-                      "type": "string"
-                    },
-                    "writableRoots": {
-                      "default": [],
-                      "items": {
-                        "type": "string"
-                      },
-                      "type": "array"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "type": "object"
-                }
-              ]
-            },
-            {
-              "type": "null"
-            }
+        "permissions": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "threadId": {
@@ -1119,9 +1040,28 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
     },
     "CommandExecutionRequestApprovalParams.json": {
       "properties": {
+        "additionalPermissions": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AdditionalPermissionProfile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "approvalId": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "availableDecisions": {
+          "items": {
+            "$ref": "#/definitions/CommandExecutionApprovalDecision"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

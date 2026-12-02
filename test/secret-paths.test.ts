@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { secretPathsDeny } from '../src/secret-paths.js';
+import { osReadDenyPaths, secretPathsDeny } from '../src/secret-paths.js';
 
 let root = '';
 const saved: Record<string, string | undefined> = {};
@@ -121,4 +121,34 @@ test('t#651: los homes reubicados por env de otros clis (CODEX_HOME, XDG_DATA_HO
   const { rules } = secretPathsDeny({ CODEX_HOME: codexHome, XDG_DATA_HOME: xdg }, home);
   assert.ok(rules.includes(rule(codexHome, true)), 'CODEX_HOME');
   assert.ok(rules.includes(rule(path.join(xdg, 'opencode'), true)), 'XDG_DATA_HOME/opencode');
+});
+
+test('t#440 P7c: osReadDenyPaths da las mismas fuentes como rutas absolutas para el deny a nivel de SO', () => {
+  const home = path.join(root, 'u6');
+  const state = path.join(home, '.duckhunt-runner');
+  const dotfiles = path.join(home, 'dotfiles');
+  fs.mkdirSync(path.join(dotfiles, 'aws'), { recursive: true });
+  fs.symlinkSync(path.join(dotfiles, 'aws'), path.join(home, '.aws'));
+  ['scratch', 'run-config', 'attachments/r1', 'attachments/r2', 'platforms/otra/scratch', 'platforms/otra/run-config'].forEach((d) => fs.mkdirSync(path.join(state, d), { recursive: true }));
+  const paths = osReadDenyPaths({ platform: 'duckhunt', runId: 'r1', home, runnerHome: state, configFile: path.join(home, 'runner.json'), env: { CODEX_HOME: path.join(home, 'codex-home') } });
+  [
+    path.join(home, 'runner.json'),
+    path.join(state, 'run-config'),
+    path.join(state, 'backends'),
+    path.join(state, 'attachments', 'r2'),
+    path.join(state, 'platforms', 'otra', 'scratch'),
+    path.join(state, 'platforms', 'otra', 'run-config'),
+    path.join(state, 'platforms', 'otra', 'attachments'),
+    path.join(home, 'codex-home'),
+    path.join(home, '.aws'),
+    path.join(dotfiles, 'aws'),
+    path.join(home, '.codex'),
+    path.join(home, '.claude', '.credentials.json'),
+    // el patrón de los transcripts, recortado a su prefijo literal.
+    path.join(home, '.claude', 'projects'),
+  ].forEach((p) => assert.ok(paths.includes(p), p));
+  // lo del propio run: su scratch (el cwd sin repo) y sus adjuntos.
+  [path.join(state, 'scratch'), path.join(state, 'attachments', 'r1'), path.join(state, 'attachments'), state, home].forEach((p) => assert.ok(!paths.includes(p), p));
+  assert.ok(paths.every((p) => path.isAbsolute(p) && !/[*?]/.test(p)), 'absolutas y sin comodines');
+  assert.deepEqual(paths, [...new Set(paths)].sort());
 });

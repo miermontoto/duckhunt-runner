@@ -185,3 +185,4 @@ export const PLATFORM_SCRATCH_SUBDIR = SCRATCH_SUBDIR;
 // los adjuntos tampoco son privados de la plataforma: cada run lee los suyos (el deny de los ajenos va por segmento).
 export const PLATFORM_ATTACHMENTS_SUBDIR = ATTACHMENTS_SUBDIR;
 export const PLATFORMS_DIR_NAME = PLATFORMS_SUBDIR;
+export const BACKENDS_DIR_NAME = BACKENDS_SUBDIR;

@@ -1,5 +1,5 @@
 // el subconjunto del protocolo app-server de codex que usa el driver (t#440 P7a): qué se recorta del esquema que genera
-// el binario (`codex app-server generate-json-schema`), su hash canónico, la tabla VERIFIED y un validador mínimo de
+// el binario (`codex app-server generate-json-schema --experimental`), su hash canónico, la tabla VERIFIED y un validador mínimo de
 // json schema con el que el plan y el app-server falso de las pruebas se comprueban contra lo vendorizado.
 // decisiones:
 // - solo lo que el driver envía o lee: los métodos de cliente (initialize, thread/start, turn/start, turn/interrupt),
@@ -11,17 +11,20 @@
 // - de las peticiones de aprobación se recortan todas las claves que el runner conoce (CODEX_APPROVAL_KEYS): las que
 //   declina por estar puestas también, para que su forma no cambie sin verlo.
 // - el validador es estricto: una clave que el subconjunto no conoce es un error. el driver solo manda lo verificado.
-// non-goals: validar todo json schema (sin $ref remotos, patternProperties, if/then) ni el esquema experimental.
+// - el esquema es el experimental (t#440 P7c, formato 2): el plan elige su perfil de permisos por nombre (`permissions`),
+//   que solo existe con `experimentalApi`. del sandbox heredado (`sandbox`, `sandboxPolicy`) no se recorta nada en los
+//   params: el validador estricto rechaza un plan que los mande.
+// non-goals: validar todo json schema (sin $ref remotos, patternProperties, if/then).
 
 import { createHash } from 'node:crypto';
 import { CODEX_SCHEMA_SUBSET } from './codex-schema-subset.js';
 
 /** la versión del formato del recorte (cambia el hash si cambia la forma de recortar). */
-export const CODEX_SCHEMA_SUBSET_FORMAT = 1;
+export const CODEX_SCHEMA_SUBSET_FORMAT = 2;
 
 /** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
-  '0.172.0': { schemaSha256: 'e46823078195f725ccc1f4888e62d66d127ef5f2f20e68228270a62ff6a481e1' },
+  '0.172.0': { schemaSha256: '6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4' },
 };
 
 // qué se toma de cada fichero de parámetros/respuesta.
@@ -56,19 +59,35 @@ export const CODEX_NOTIFICATION = {
 
 const APPROVAL_IDS = ['threadId', 'turnId', 'itemId'] as const;
 
-/** las claves de cada petición de aprobación que el runner conoce (otra cualquiera = decline); las `elevating` solo valen
- * ausentes o null. el recorte las vigila todas: una que cambia de forma o desaparece es drift. */
+/** las claves de cada petición de aprobación que el runner conoce (otra cualquiera = decline): `vetted` se leen,
+ * `informative` se admiten con cualquier valor y se ignoran (la respuesta nunca las usa), `local` solo valen ausentes,
+ * null o el entorno local, y `elevating` solo ausentes o null. el recorte las vigila todas: una que cambia de forma o
+ * desaparece es drift. */
 export const CODEX_APPROVAL_KEYS = {
   command: {
     vetted: [...APPROVAL_IDS, 'startedAtMs', 'approvalId', 'command', 'commandActions', 'cwd', 'kind', 'reason'],
-    elevating: ['environmentId', 'networkApprovalContext', 'proposedExecpolicyAmendment', 'proposedNetworkPolicyAmendments'],
+    // t#440 P7c: codex 0.172.0 propone una enmienda de execpolicy en TODA aprobación rutinaria (`git status`) y dice qué
+    // decisiones caben; declinarlas por eso dejaba el modo manual sin ningún sí. el runner contesta accept o decline.
+    informative: ['availableDecisions', 'proposedExecpolicyAmendment'],
+    local: ['environmentId'],
+    elevating: ['additionalPermissions', 'networkApprovalContext', 'proposedNetworkPolicyAmendments'],
   },
-  fileChange: { vetted: [...APPROVAL_IDS, 'startedAtMs', 'reason'], elevating: ['grantRoot'] },
+  // la de ficheros no trae enmiendas ni decisiones (esquema de 0.172.0): nada que tolerar, grantRoot sigue cerrado.
+  fileChange: { vetted: [...APPROVAL_IDS, 'startedAtMs', 'reason'], informative: [], local: [], elevating: ['grantRoot'] },
 } as const;
+/** el único entorno de una aprobación de comando que el runner admite. */
+export const CODEX_LOCAL_ENVIRONMENT = 'local';
+/** las claves de una petición de aprobación, por cómo se tratan. */
+export interface CodexApprovalKeys {
+  vetted: readonly string[];
+  informative: readonly string[];
+  local: readonly string[];
+  elevating: readonly string[];
+}
 // `kind` se sigue entero: una variante nueva es drift.
 const DEEP_APPROVAL_KEYS: readonly string[] = ['kind'];
-const approvalPick = (k: { vetted: readonly string[]; elevating: readonly string[] }): PropsPick => {
-  const all = [...k.vetted, ...k.elevating];
+const approvalPick = (k: CodexApprovalKeys): PropsPick => {
+  const all = [...k.vetted, ...k.informative, ...k.local, ...k.elevating];
   return { deep: all.filter((n) => DEEP_APPROVAL_KEYS.includes(n)), shallow: all.filter((n) => !DEEP_APPROVAL_KEYS.includes(n)) };
 };
 
@@ -80,9 +99,9 @@ export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick
   'ServerNotification.json': { methods: Object.values(CODEX_NOTIFICATION) },
   'v1/InitializeParams.json': { deep: ['clientInfo', 'capabilities'] },
   'v1/InitializeResponse.json': { shallow: ['userAgent', 'codexHome'] },
-  'v2/ThreadStartParams.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'sandbox', 'cwd', 'model', 'ephemeral'] },
-  'v2/ThreadStartResponse.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'sandbox'], shallow: ['thread', 'cwd', 'model', 'instructionSources'] },
-  'v2/TurnStartParams.json': { deep: ['threadId', 'input', 'cwd', 'approvalPolicy', 'approvalsReviewer', 'sandboxPolicy', 'model', 'effort'] },
+  'v2/ThreadStartParams.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'permissions', 'cwd', 'model', 'ephemeral'] },
+  'v2/ThreadStartResponse.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'activePermissionProfile', 'sandbox'], shallow: ['thread', 'cwd', 'model', 'instructionSources'] },
+  'v2/TurnStartParams.json': { deep: ['threadId', 'input', 'cwd', 'approvalPolicy', 'approvalsReviewer', 'permissions', 'model', 'effort'] },
   'v2/TurnStartResponse.json': { shallow: ['turn'] },
   'v2/TurnInterruptParams.json': { deep: ['threadId', 'turnId'] },
   'v2/TurnInterruptResponse.json': {},

@@ -6,6 +6,8 @@
 // - no es un backend reclamable: `enabled()` es false con cualquier config, así que no se anuncia (el cable no cambia) y un
 //   claim con `run.backend: codex` falla neutral como hoy. prepare/run lanzan: llegar ahí sería un fallo del daemon.
 // - en sombra no toca disco: el home se calcula (ruta y config con su hash) pero no se escribe; sin auth (decisión 6).
+// - las rutas que el perfil niega salen por segmento de secret-paths.ts::osReadDenyPaths (solo lee el disco), las mismas
+//   fuentes que el deny de claude.
 // - sin el modo, ni siquiera busca el binario: un daemon sin codex no lo ejecuta nunca.
 // - el veredicto no lleva el prompt, el plan, rutas ni tokens: códigos fijos, la versión y un sha256.
 // - nunca lanza: un fallo inesperado es `unsupported:internal` y se dice en el log.
@@ -15,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { resolveOnPath } from '../../conformance/cli-binary.js';
+import { osReadDenyPaths } from '../../secret-paths.js';
 import { RUNNER_BACKEND } from '../../vendor/runner-protocol/index.js';
 import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, ShadowInput, ShadowVerdict } from '../agent-driver.js';
@@ -105,6 +108,7 @@ export class CodexDriver implements AgentDriver {
       cwd: input.cwd,
       addDirs: input.addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
       home: codexHomePath(input.platform, run.id),
+      denyPaths: osReadDenyPaths({ platform: input.platform, runId: run.id }),
       clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
     };
   }

@@ -1,4 +1,4 @@
-// la guarda de esquema de codex (t#440 P7a): el binario instalado genera su esquema del app-server (sin red, sin login,
+// la guarda de esquema de codex (t#440 P7a): el binario instalado genera su esquema del app-server, el experimental (sin red, sin login,
 // con un CODEX_HOME temporal y vacío: nunca el ~/.codex de la persona), se recorta como el vendorizado y se compara su
 // hash con el de la tabla VERIFIED para esa versión. una versión sin verificar o un drift dejan el backend
 // `unsupported` con su motivo, visible; nunca se degrada en silencio.
@@ -16,6 +16,9 @@ import { promisify } from 'node:util';
 import { CODEX_VERIFIED, extractSubset, subsetSha256, vendoredSubset } from './codex-schema.js';
 
 const execFileP = promisify(execFile);
+
+/** cómo se le pide el esquema al binario (seguido del directorio de salida): el experimental, el que habla el plan. */
+export const CODEX_SCHEMA_ARGS = ['app-server', 'generate-json-schema', '--experimental', '--out'] as const;
 
 const VERSION_RE = /^codex-cli\s+(\d+\.\d+\.\d+(?:[-+][\w.]+)?)\s*$/m;
 // tope de lo que tarda cada llamada al binario y de lo que escribe.
@@ -77,7 +80,7 @@ export async function codexSchemaGuard(binary: string | null): Promise<CodexGuar
     const verified = CODEX_VERIFIED[version];
     if (verified === undefined) return unsupported(`${CODEX_UNSUPPORTED.versionUnverified}:${version}`, version);
     try {
-      await execFileP(binary, ['app-server', 'generate-json-schema', '--out', out], opts);
+      await execFileP(binary, [...CODEX_SCHEMA_ARGS, out], opts);
     } catch {
       return unsupported(CODEX_UNSUPPORTED.generateFailed, version);
     }
