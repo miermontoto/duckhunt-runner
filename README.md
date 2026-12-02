@@ -1190,6 +1190,58 @@ In shadow mode nothing is written to the Codex home and no Codex session starts;
 mode can fail or slow down the Claude Code run. Running Codex for real comes in later releases, once
 each of these guarantees has been checked against the real CLI.
 
+#### Verifying the installed Codex: `backends verify codex`
+
+```sh
+duckhunt-runner backends verify codex
+```
+
+Runs the **real** `codex` on your PATH through the same plan the driver builds (the per-conversation
+`CODEX_HOME`, `codex app-server` in its own process group, the JSON-RPC client with its fixed answers)
+and checks gates G1–G13 against it. Like `conformance`, it **spends no tokens and needs no account**:
+the model is a scripted Responses-API server on `127.0.0.1`, selected with `-c` overrides so the
+`config.toml` in the home is byte for byte the plan's. Every gate runs in throwaway canary homes
+seeded with synthetic secrets (under `$XDG_RUNTIME_DIR`, or `~/.duckhunt-runner/backends/verify-tmp`:
+never under `/tmp`, which Codex's sandbox leaves writable). Each gate is `PASS`, `FAIL`, `SKIP` (with
+its reason) or `ERROR` (it could not be measured: a control was not seen; never a pass). Gates with
+a negative check also run a control session with the opposite setting, so a check that could never
+fail is reported as `ERROR`. The result is cached per Codex version, binary SHA-256, OS and harness
+(`--refresh` measures again, `--gate G2` runs one gate without caching, `--keep` keeps the canaries,
+`--json` prints the record), and `status` shows the latest one.
+
+| gate | what it checks |
+|---|---|
+| G1 | the per-run token never shows up in the Codex home (rollouts, SQLite state, logs), its stderr, the environ or cmdline of any Codex process, or what it sends to the model; platform tools go as `dynamicTools` over the JSON-RPC pipe |
+| G2 | paths set to `none` in a permissions profile (`deny_read`) are unreadable by commands too (also through repo symlinks and when the model asks for `require_escalated`), and the internal readers (`view_image`, bundled skills) are off |
+| G3 | a sibling run's `/proc/<pid>/environ` is unreachable from inside a run |
+| G4 | no Codex process listens on a socket, and its stdin/stdout/stderr cannot be reopened through `/proc` (`ENXIO`: socket pairs) |
+| G5 | cancelling (`turn/interrupt`, then the process group) leaves no survivor, including a command that left the group with `setsid` |
+| G6 | `~/.codex/config.toml` is ignored, and the manual policy (`untrusted`) is accepted and enforced on the wire |
+| G7 | MCP servers from `~/.codex/config.toml` and from the repo's `.codex/config.toml` do not start |
+| G8 | linked auth survives a refresh (decision 6): with the home's `auth.json` a symlink to your login's, Codex writes the refreshed tokens in place through it, keeps it `0600` and leaves no copy |
+| G9 | the feature switches the plan pins (`view_image`, multi-agent, bundled skills) are honoured |
+| G10 | with `web_search` off there is no search tool and commands cannot open a TCP connection |
+| G11 | `dynamicTools` reach the model and come back to the client exactly as given, and `shell_tool = false` removes every shell tool |
+| G12 | the environment the daemon sets (also `AWS_PROFILE`) reaches Codex's subprocesses |
+| G13 | commit and branch work from a git worktree, while `.git/hooks`, `.git/config` and `.git/info` stay unwritable |
+
+G2 and G13 measure the setup the driver will need: with Codex 0.172.0 an explicit legacy `sandbox`
+silently ignores the permissions profile, so the profile has to be selected by name (`permissions` on
+`thread/start` and `turn/start`). What happens with the plan's legacy sandbox is printed as an
+observation, as is the exact shape of every approval request Codex sends (G6).
+
+G8 runs against a synthetic ChatGPT login and a local token endpoint
+(`CODEX_REFRESH_TOKEN_URL_OVERRIDE`). It shows how Codex writes the refreshed file, not that OpenAI
+accepts the rotation. To check that by hand, with a real login and **outside any run**:
+
+1. `cp -p ~/.codex/auth.json ~/auth.json.bak` (a backup you delete afterwards).
+2. Make a throwaway home: `d=$(mktemp -d -p "$XDG_RUNTIME_DIR")`, then `ln -s ~/.codex/auth.json "$d/auth.json"`.
+3. Once the access token in `~/.codex/auth.json` has expired (its JWT `exp`), run
+   `CODEX_HOME="$d" codex exec "say ok"`: Codex refreshes before using it.
+4. Check that `$d/auth.json` is still a symlink, that `~/.codex/auth.json` has a new `refresh_token`
+   and `last_refresh`, and that plain `codex exec "say ok"` (your normal login) still works.
+5. `rm -r "$d" ~/auth.json.bak`.
+
 
 ## Licence
 
