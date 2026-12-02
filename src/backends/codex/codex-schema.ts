@@ -8,6 +8,8 @@
 //   variantes) y `shallow` deja su $ref sin seguir (Thread, Turn, ThreadItem: enormes y recursivos).
 // - se quitan `description`, `title` y `$schema` (texto, no contrato); `default` se queda: cambia lo que vale omitir.
 // - el recorte es idempotente: recortar un recorte da lo mismo (así el app-server falso lo reescribe en disco).
+// - de las peticiones de aprobación se recortan todas las claves que el runner conoce (CODEX_APPROVAL_KEYS): las que
+//   declina por estar puestas también, para que su forma no cambie sin verlo.
 // - el validador es estricto: una clave que el subconjunto no conoce es un error. el driver solo manda lo verificado.
 // non-goals: validar todo json schema (sin $ref remotos, patternProperties, if/then) ni el esquema experimental.
 
@@ -19,7 +21,7 @@ export const CODEX_SCHEMA_SUBSET_FORMAT = 1;
 
 /** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
-  '0.172.0': { schemaSha256: '8e2efc2be12aa89adc65ffc7944fe191149cafc4494d7d617dd6f1966b897813' },
+  '0.172.0': { schemaSha256: 'e46823078195f725ccc1f4888e62d66d127ef5f2f20e68228270a62ff6a481e1' },
 };
 
 // qué se toma de cada fichero de parámetros/respuesta.
@@ -54,6 +56,22 @@ export const CODEX_NOTIFICATION = {
 
 const APPROVAL_IDS = ['threadId', 'turnId', 'itemId'] as const;
 
+/** las claves de cada petición de aprobación que el runner conoce (otra cualquiera = decline); las `elevating` solo valen
+ * ausentes o null. el recorte las vigila todas: una que cambia de forma o desaparece es drift. */
+export const CODEX_APPROVAL_KEYS = {
+  command: {
+    vetted: [...APPROVAL_IDS, 'startedAtMs', 'approvalId', 'command', 'commandActions', 'cwd', 'kind', 'reason'],
+    elevating: ['environmentId', 'networkApprovalContext', 'proposedExecpolicyAmendment', 'proposedNetworkPolicyAmendments'],
+  },
+  fileChange: { vetted: [...APPROVAL_IDS, 'startedAtMs', 'reason'], elevating: ['grantRoot'] },
+} as const;
+// `kind` se sigue entero: una variante nueva es drift.
+const DEEP_APPROVAL_KEYS: readonly string[] = ['kind'];
+const approvalPick = (k: { vetted: readonly string[]; elevating: readonly string[] }): PropsPick => {
+  const all = [...k.vetted, ...k.elevating];
+  return { deep: all.filter((n) => DEEP_APPROVAL_KEYS.includes(n)), shallow: all.filter((n) => !DEEP_APPROVAL_KEYS.includes(n)) };
+};
+
 /** qué se recorta de cada fichero del bundle (rutas relativas a `--out`). */
 export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick>> = {
   'ClientRequest.json': { methods: [CODEX_METHOD.initialize, CODEX_METHOD.threadStart, CODEX_METHOD.turnStart, CODEX_METHOD.turnInterrupt] },
@@ -75,9 +93,9 @@ export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick
   'v2/ItemStartedNotification.json': { shallow: ['threadId', 'turnId', 'item'] },
   'v2/ItemCompletedNotification.json': { shallow: ['threadId', 'turnId', 'item'] },
   'v2/ThreadTokenUsageUpdatedNotification.json': { deep: ['threadId', 'turnId', 'tokenUsage'] },
-  'CommandExecutionRequestApprovalParams.json': { shallow: [...APPROVAL_IDS, 'command', 'cwd'] },
+  'CommandExecutionRequestApprovalParams.json': approvalPick(CODEX_APPROVAL_KEYS.command),
   'CommandExecutionRequestApprovalResponse.json': { deep: ['decision'] },
-  'FileChangeRequestApprovalParams.json': { shallow: [...APPROVAL_IDS] },
+  'FileChangeRequestApprovalParams.json': approvalPick(CODEX_APPROVAL_KEYS.fileChange),
   'FileChangeRequestApprovalResponse.json': { deep: ['decision'] },
   'PermissionsRequestApprovalResponse.json': { deep: ['permissions', 'scope'] },
   'McpServerElicitationRequestResponse.json': { deep: ['action', 'content'] },

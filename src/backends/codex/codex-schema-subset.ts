@@ -1,5 +1,5 @@
 // generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema` de codex-cli 0.172.0.
-// sha256 del recorte: 8e2efc2be12aa89adc65ffc7944fe191149cafc4494d7d617dd6f1966b897813 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
+// sha256 del recorte: e46823078195f725ccc1f4888e62d66d127ef5f2f20e68228270a62ff6a481e1 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
 export const CODEX_SCHEMA_SUBSET: unknown = {
   "format": 1,
   "files": {
@@ -1119,9 +1119,24 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
     },
     "CommandExecutionRequestApprovalParams.json": {
       "properties": {
+        "approvalId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "command": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "commandActions": {
+          "items": {
+            "$ref": "#/definitions/CommandAction"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -1135,8 +1150,75 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
             }
           ]
         },
+        "environmentId": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "itemId": {
           "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "oneOf": [
+                {
+                  "enum": [
+                    "command",
+                    "writeStdin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "humanCommand"
+                  ],
+                  "type": "string"
+                }
+              ]
+            }
+          ],
+          "default": "command"
+        },
+        "networkApprovalContext": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NetworkApprovalContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proposedExecpolicyAmendment": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "proposedNetworkPolicyAmendments": {
+          "items": {
+            "$ref": "#/definitions/NetworkPolicyAmendment"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAtMs": {
+          "format": "int64",
+          "type": "integer"
         },
         "threadId": {
           "type": "string"
@@ -1248,8 +1330,24 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
     },
     "FileChangeRequestApprovalParams.json": {
       "properties": {
+        "grantRoot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "itemId": {
           "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAtMs": {
+          "format": "int64",
+          "type": "integer"
         },
         "threadId": {
           "type": "string"

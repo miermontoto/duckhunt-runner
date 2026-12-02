@@ -1,6 +1,8 @@
 // el cliente json-rpc de codex contra el app-server falso guiado por el recorte (t#440 P7a): el saludo y un turno con los
 // params del plan (que el falso valida contra el esquema), cada petición server→client con su respuesta fija (también
-// validada), y lo que aborta la sesión: una petición fuera de la tabla, una línea sin fin, json roto o una respuesta a nada.
+// validada), las aprobaciones que fallan cerradas sin preguntar (claves de más, campos que amplían, sin cwd, un cambio de
+// ficheros que no se vio empezar) y lo que aborta la sesión: una petición fuera de la tabla, una línea sin fin, json roto
+// o una respuesta a nada.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -10,6 +12,19 @@ import { TOOLSET_SHELL, TOOLSET_V1 } from '../src/vendor/runner-protocol/index.j
 import { FakeCodexAppServer, type ScriptedRequest } from './fakes/fake-codex-app-server.js';
 
 const IDS = { threadId: 'thr_1', turnId: 'turn_1' };
+const CMD = { ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api', startedAtMs: 1 };
+const FILE = { ...IDS, itemId: 'f1', startedAtMs: 1 };
+// el item/started de un fileChange (el que da las rutas al puente).
+const fileItem = (itemId: string, changes: unknown[], turnId = IDS.turnId): ScriptedRequest => ({
+  method: 'item/started',
+  notification: true,
+  params: { threadId: IDS.threadId, turnId, startedAtMs: 1, item: { type: 'fileChange', id: itemId, status: 'inProgress', changes } },
+});
+const CHANGES = [
+  { path: '/w/api/a.ts', kind: { type: 'update', move_path: null }, diff: '@@' },
+  { path: '/w/api/b.ts', kind: { type: 'add' }, diff: '+' },
+  { path: '/w/api/c.ts', kind: { type: 'update', move_path: '/w/api/d.ts' }, diff: '' },
+];
 
 const PLAN = renderCodexPlan({
   toolset: { v: TOOLSET_V1, shell: TOOLSET_SHELL.none, fsRead: false, fsWrite: true, memory: false, web: false, vcsPush: false, grants: [], platformTools: [] },
@@ -73,14 +88,15 @@ test('cada petición server→client recibe su respuesta fija, válida contra el
     return a.command === 'git status';
   };
   const script: ScriptedRequest[] = [
-    { method: 'item/commandExecution/requestApproval', params: { ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api', startedAtMs: 1 } },
+    { method: 'item/commandExecution/requestApproval', params: CMD },
+    fileItem('i2', CHANGES),
     { method: 'item/fileChange/requestApproval', params: { ...IDS, itemId: 'i2', startedAtMs: 1 } },
     { method: 'item/permissions/requestApproval', params: { ...IDS, itemId: 'i3', cwd: '/w/api', permissions: {}, startedAtMs: 1 } },
     { method: 'mcpServer/elicitation/request', params: { threadId: 'thr_1', serverName: 'x' } },
     { method: 'item/tool/requestUserInput', params: { ...IDS, itemId: 'i4', isBlocking: true, questions: [] } },
   ];
   const s = session(script, bridge);
-  await runTurn(s, script.length);
+  await runTurn(s, script.filter((r) => !r.notification).length);
   const result = (m: string): unknown => s.server.answers.get(m)?.result;
   assert.deepEqual(result('item/commandExecution/requestApproval'), { decision: 'accept' });
   assert.deepEqual(result('item/fileChange/requestApproval'), { decision: 'decline' });
@@ -92,7 +108,80 @@ test('cada petición server→client recibe su respuesta fija, válida contra el
     asked.map((a) => a.kind),
     ['command', 'fileChange'],
   );
+  assert.deepEqual(asked[0], { kind: 'command', ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api' });
   assert.equal(s.rpc.aborted, null);
+});
+
+// una aprobación sola contra el falso: su respuesta y si llegó al puente (que aceptaría todo).
+async function approval(script: ScriptedRequest[]): Promise<{ result: unknown; asked: CodexApproval[] }> {
+  const asked: CodexApproval[] = [];
+  const s = session(script, async (a) => (asked.push(a), true));
+  await runTurn(s, script.filter((r) => !r.notification).length);
+  const method = script.find((r) => !r.notification)!.method;
+  assert.deepEqual(s.server.log.find((e) => e.dir === 'in' && e.message.id !== undefined && e.message.method === undefined)?.schemaErrors, [], method);
+  assert.equal(s.rpc.aborted, null);
+  return { result: s.server.answers.get(method)?.result, asked };
+}
+
+test('aprobación de comando: falla cerrada sin preguntar ante claves de más, campos que amplían, sin cwd u otro kind', async () => {
+  const cmd = 'item/commandExecution/requestApproval';
+  const declined: Record<string, unknown> = {
+    'clave desconocida': { ...CMD, sandboxPermissions: 'requireEscalated' },
+    additionalPermissions: { ...CMD, additionalPermissions: { network: { enabled: true } } },
+    networkApprovalContext: { ...CMD, networkApprovalContext: { host: 'example.com', protocol: 'https' } },
+    proposedExecpolicyAmendment: { ...CMD, proposedExecpolicyAmendment: ['git', 'status'] },
+    proposedNetworkPolicyAmendments: { ...CMD, proposedNetworkPolicyAmendments: [{ action: 'allow', host: 'example.com' }] },
+    environmentId: { ...CMD, environmentId: 'remote-1' },
+    'sin cwd': { ...CMD, cwd: undefined },
+    'cwd null': { ...CMD, cwd: null },
+    'kind writeStdin': { ...CMD, kind: 'writeStdin' },
+    'kind humanCommand': { ...CMD, kind: 'humanCommand' },
+  };
+  for (const [name, params] of Object.entries(declined)) {
+    const { result, asked } = await approval([{ method: cmd, params }]);
+    assert.deepEqual(result, { decision: 'decline' }, name);
+    assert.equal(asked.length, 0, `${name}: no llega al puente`);
+  }
+  // lo conocido y las que amplían a null pasan al puente.
+  const vetted = { ...CMD, approvalId: null, commandActions: [{ type: 'unknown', command: 'git status' }], kind: 'command', reason: null, environmentId: null, networkApprovalContext: null, proposedExecpolicyAmendment: null, proposedNetworkPolicyAmendments: null };
+  const ok = await approval([{ method: cmd, params: vetted }]);
+  assert.deepEqual(ok.result, { decision: 'accept' });
+  assert.deepEqual(ok.asked, [{ kind: 'command', ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api' }]);
+});
+
+test('aprobación de cambio de ficheros: el puente ve rutas y tipos; sin item visto, con claves de más o grantRoot, decline', async () => {
+  const fc = 'item/fileChange/requestApproval';
+  const ok = await approval([fileItem('f1', CHANGES), { method: fc, params: { ...FILE, reason: null, grantRoot: null } }]);
+  assert.deepEqual(ok.result, { decision: 'accept' });
+  assert.deepEqual(ok.asked, [
+    {
+      kind: 'fileChange',
+      ...IDS,
+      itemId: 'f1',
+      paths: ['/w/api/a.ts', '/w/api/b.ts', '/w/api/c.ts', '/w/api/d.ts'],
+      changes: [
+        { path: '/w/api/a.ts', kind: 'update' },
+        { path: '/w/api/b.ts', kind: 'add' },
+        { path: '/w/api/c.ts', kind: 'update', movePath: '/w/api/d.ts' },
+      ],
+    },
+  ]);
+  const declined: Record<string, ScriptedRequest[]> = {
+    'item que no se vio empezar': [{ method: fc, params: FILE }],
+    'item de otro id': [fileItem('f2', CHANGES), { method: fc, params: FILE }],
+    'item de otro turno': [fileItem('f1', CHANGES, 'turn_0'), { method: fc, params: FILE }],
+    'item ya completado': [fileItem('f1', CHANGES), { method: 'item/completed', notification: true, params: { ...IDS, item: { type: 'fileChange', id: 'f1' } } }, { method: fc, params: FILE }],
+    'item sin cambios': [fileItem('f1', []), { method: fc, params: FILE }],
+    'cambio que no se entiende': [fileItem('f1', [...CHANGES, { path: '/w/api/e.ts', kind: { type: 'chmod' } }]), { method: fc, params: FILE }],
+    grantRoot: [fileItem('f1', CHANGES), { method: fc, params: { ...FILE, grantRoot: '/' } }],
+    additionalPermissions: [fileItem('f1', CHANGES), { method: fc, params: { ...FILE, additionalPermissions: { fileSystem: { write: ['/'] } } } }],
+    'clave desconocida': [fileItem('f1', CHANGES), { method: fc, params: { ...FILE, writableRoots: ['/'] } }],
+  };
+  for (const [name, script] of Object.entries(declined)) {
+    const { result, asked } = await approval(script);
+    assert.deepEqual(result, { decision: 'decline' }, name);
+    assert.equal(asked.length, 0, `${name}: no llega al puente`);
+  }
 });
 
 test('una aprobación de comando sin comando se declina sin preguntar; un puente que falla, decline', async () => {
@@ -103,7 +192,8 @@ test('una aprobación de comando sin comando se declina sin preguntar; un puente
   };
   const s = session(
     [
-      { method: 'item/commandExecution/requestApproval', params: { ...IDS, itemId: 'i1', startedAtMs: 1 } },
+      { method: 'item/commandExecution/requestApproval', params: { ...IDS, itemId: 'i1', cwd: '/w/api', startedAtMs: 1 } },
+      fileItem('i2', CHANGES),
       { method: 'item/fileChange/requestApproval', params: { ...IDS, itemId: 'i2', startedAtMs: 1 } },
     ],
     bridge,

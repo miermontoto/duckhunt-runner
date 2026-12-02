@@ -308,6 +308,67 @@
       ]
     }
   },
+  "edit manual, web on": {
+    "gaps": [],
+    "outcome": {
+      "planned": true
+    },
+    "plan": {
+      "command": "codex",
+      "argv": [
+        "app-server",
+        "--strict-config",
+        "--listen",
+        "stdio://"
+      ],
+      "env": {
+        "inherit": "run",
+        "set": {
+          "CODEX_HOME": "/runner/backends/codex/duckhunt.1"
+        }
+      },
+      "home": {
+        "dir": "/runner/backends/codex/duckhunt.1",
+        "config": "web_search = \"disabled\"\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n",
+        "configSha256": "e9c504dac757dbe27ac809ce0e8dd74ea88e0cafcab992c42af24cd487ecd7bc"
+      },
+      "initialize": {
+        "clientInfo": {
+          "name": "duckhunt-runner",
+          "version": "0.0.0-test"
+        },
+        "capabilities": {
+          "experimentalApi": false
+        }
+      },
+      "threadStart": {
+        "cwd": "/w/api",
+        "sandbox": "workspace-write",
+        "approvalPolicy": "untrusted",
+        "approvalsReviewer": "user"
+      },
+      "turnStart": {
+        "threadId": "{{threadId}}",
+        "input": [
+          {
+            "type": "text",
+            "text": "{{prompt}}"
+          }
+        ],
+        "cwd": "/w/api",
+        "sandboxPolicy": {
+          "type": "workspaceWrite",
+          "networkAccess": false,
+          "writableRoots": []
+        },
+        "approvalPolicy": "untrusted",
+        "approvalsReviewer": "user"
+      },
+      "dropped": [
+        "web"
+      ]
+    }
+  },
   "edit bypass": {
     "gaps": [],
     "outcome": {

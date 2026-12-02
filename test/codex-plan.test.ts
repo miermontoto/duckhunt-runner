@@ -56,6 +56,7 @@ const CASES: Record<string, CodexRunSpec> = {
   'edit fixed kit': spec(toolset()),
   'edit fixed kit, plannable': spec(toolset(PLANNABLE)),
   'edit manual': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.manual, approvals: ['Bash(make:*)'] })),
+  'edit manual, web on': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.manual, web: true })),
   'edit bypass': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.bypass })),
   'edit auto': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.auto })),
   'web on, push on': spec(toolset({ ...PLANNABLE, web: true, vcsPush: true })),
@@ -104,6 +105,11 @@ test('invariantes de cada plan: approval y sandbox explícitos, reviewer user, l
   assert.equal(renderCodexPlan(CASES['edit bypass']!).threadStart.sandbox, 'workspace-write');
   assert.equal(renderCodexPlan(CASES['edit bypass']!).threadStart.approvalPolicy, 'never');
   assert.equal(renderCodexPlan(CASES['edit manual']!).threadStart.approvalPolicy, 'untrusted');
+  // la web no pasa por las aprobaciones de codex: con una autonomía que pregunta se recorta, visible en `dropped`.
+  const manualWeb = renderCodexPlan(CASES['edit manual, web on']!);
+  assert.match(manualWeb.home.config, /^web_search = "disabled"$/m);
+  assert.ok(manualWeb.dropped.includes('web'));
+  assert.match(renderCodexPlan(CASES['web on, push on']!).home.config, /^web_search = "live"$/m);
 });
 
 // un plan limpio y una mutación suya que el auto-chequeo tiene que rechazar.
@@ -120,6 +126,10 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
   'GOOSE_MODE en el env': ['env', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, GOOSE_MODE: 'auto' } } })],
   'un switch fijado encendido': ['pins', (p) => ({ ...p, home: { ...p.home, config: p.home.config.replace('hooks = false', 'hooks = true') } })],
   'proyecto de confianza': ['pins', (p) => ({ ...p, home: { ...p.home, config: `${p.home.config}trust_level = "trusted"\n` } })],
+  'web viva con una política que pregunta': [
+    'web_unapproved',
+    (p) => ({ ...p, home: { ...p.home, config: p.home.config.replace('web_search = "disabled"', 'web_search = "live"') }, threadStart: { ...p.threadStart, approvalPolicy: 'untrusted' }, turnStart: { ...p.turnStart, approvalPolicy: 'untrusted' } }),
+  ],
   'una clave fuera del esquema': ['schema', (p) => ({ ...p, threadStart: { ...p.threadStart, dynamicTools: [] } as CodexPlan['threadStart'] })],
 };
 

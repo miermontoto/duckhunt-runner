@@ -2,7 +2,7 @@
 // del cliente se valida contra el esquema de sus params (una que no casa recibe un error), cada respuesta del cliente a
 // una petición server→client se valida contra el esquema de su respuesta, y lo que pasa queda en `log`. contesta
 // initialize, thread/start (devolviendo lo que se puso), turn/start y turn/interrupt, y al empezar un turno lanza las
-// peticiones server→client del guion antes de cerrarlo con turn/completed.
+// peticiones server→client del guion (y sus notificaciones, en orden) antes de cerrarlo con turn/completed.
 
 import { PassThrough } from 'node:stream';
 import { paramsSchema, responseSchema, schemaErrors, vendoredSubset } from '../../src/backends/codex/codex-schema.js';
@@ -10,10 +10,11 @@ import { paramsSchema, responseSchema, schemaErrors, vendoredSubset } from '../.
 const INVALID_PARAMS = -32602;
 const METHOD_NOT_FOUND = -32601;
 
-/** una petición server→client del guion y, cuando llega, la respuesta del cliente. */
+/** una petición server→client del guion y, cuando llega, la respuesta del cliente; `notification` = se manda sin id. */
 export interface ScriptedRequest {
   method: string;
   params: unknown;
+  notification?: true;
 }
 
 export interface FakeLogEntry {
@@ -89,6 +90,7 @@ export class FakeCodexAppServer {
       this.send({ id, result: { turn: { id: 'turn_1', status: 'inProgress', items: [] } } });
       this.send({ method: 'turn/started', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'inProgress', items: [] } } });
       this.script.forEach((r) => {
+        if (r.notification) return this.send({ method: r.method, params: r.params });
         const sid = this.nextServerId++;
         this.waiting.set(sid, r.method);
         this.send({ id: sid, method: r.method, params: r.params });

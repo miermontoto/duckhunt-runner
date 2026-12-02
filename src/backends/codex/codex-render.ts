@@ -11,7 +11,8 @@
 // desde el daemon), sin fsRead con shell, shell sin deny de rutas de secretos a nivel de SO (P7b, G2), tools de la
 // plataforma sin canal del token verificado (P7b, G1) y grants que no son repos (aws y navegador: P12).
 // recortes (no bloquean, el plan es más estrecho): memoria nativa, subagentes, workflows, monitor, approvals «siempre
-// aquí», un modelo que codex no acepta y un esfuerzo que no conoce.
+// aquí», un modelo que codex no acepta, un esfuerzo que no conoce y la web cuando la autonomía pregunta (web_search no
+// pasa por las aprobaciones de codex: con ella viva, la red sortearía a la persona).
 // non-goals: lanzar el plan (P8), las respuestas del puente de aprobaciones (codex-rpc.ts) y el deny_read (P7b/P8).
 
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
@@ -112,8 +113,9 @@ export function codexGaps(t: ToolsetV1 | null): string[] {
   ];
 }
 
-// lo que se concede y codex no tendrá.
-const droppedOf = (t: ToolsetV1, spec: CodexRunSpec): string[] => [
+// lo que se concede y codex no tendrá (`asks`: la autonomía pregunta).
+const droppedOf = (t: ToolsetV1, spec: CodexRunSpec, asks: boolean): string[] => [
+  ...(t.web && asks ? ['web'] : []),
   ...(t.memory ? ['memory'] : []),
   ...(t.subagents ? ['subagents'] : []),
   ...(t.workflows ? ['workflows'] : []),
@@ -135,7 +137,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   const sandboxPolicy: CodexSandboxPolicy = edit ? { type: 'workspaceWrite', networkAccess: t.vcsPush, writableRoots: writable } : { type: 'readOnly', networkAccess: false };
   const model = spec.model !== null && CODEX_MODEL_RE.test(spec.model) ? { model: spec.model } : {};
   const effort = spec.effort !== null && CODEX_EFFORTS.has(spec.effort) ? { effort: spec.effort } : {};
-  const config = renderCodexConfig({ web: t.web, shell: t.shell !== TOOLSET_SHELL.none, projectDocs: edit, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)] });
+  const config = renderCodexConfig({ web: t.web && !asks, shell: t.shell !== TOOLSET_SHELL.none, projectDocs: edit, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)] });
   return {
     command: CODEX_COMMAND,
     argv: [...CODEX_APP_SERVER_ARGS],
@@ -153,7 +155,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
       ...model,
       ...effort,
     },
-    dropped: droppedOf(t, spec),
+    dropped: droppedOf(t, spec, asks),
   };
 }
 
@@ -164,6 +166,7 @@ const FORBIDDEN_POLICIES: ReadonlySet<string> = new Set(['dangerFullAccess', 'ex
 const FORBIDDEN_ENV_RE = /^(GOOSE_MODE|CODEX_.*_BYPASS.*)$/;
 const ALLOWED_ENV: ReadonlySet<string> = new Set(['CODEX_HOME']);
 const ALLOWED_POLICIES: ReadonlySet<string> = new Set(Object.values(CODEX_APPROVAL));
+const WEB_LIVE_RE = /^web_search = "live"$/m;
 
 /** las reglas del auto-chequeo que incumple un plan (ver cabecera); `secrets` = los tokens del run. [] = limpio. */
 export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[]): string[] {
@@ -183,6 +186,7 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     ['env', Object.keys(plan.env.set).some((k) => !ALLOWED_ENV.has(k) || FORBIDDEN_ENV_RE.test(k))],
     ['token', secrets.some((s) => s.length > 0 && text.includes(s))],
     ['pins', CODEX_PINNED_FEATURES_OFF.some((f) => !new RegExp(`^${f} = false$`, 'm').test(plan.home.config)) || /trust_level = "trusted"/.test(plan.home.config)],
+    ['web_unapproved', WEB_LIVE_RE.test(plan.home.config) && (ts.approvalPolicy !== CODEX_APPROVAL.never || tu.approvalPolicy !== CODEX_APPROVAL.never)],
     ['config_hash', codexConfigSha256(plan.home.config) !== plan.home.configSha256],
     ['schema', invalid(CODEX_METHOD.initialize, plan.initialize) || invalid(CODEX_METHOD.threadStart, ts) || invalid(CODEX_METHOD.turnStart, tu)],
   ];
