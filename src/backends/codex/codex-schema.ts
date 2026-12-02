@@ -19,7 +19,7 @@ export const CODEX_SCHEMA_SUBSET_FORMAT = 1;
 
 /** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
-  '0.172.0': { schemaSha256: '612fdecf3be2aa4ff301af3ab319edf836c97f8e9a5994e1f075311239a38b14' },
+  '0.172.0': { schemaSha256: '8e2efc2be12aa89adc65ffc7944fe191149cafc4494d7d617dd6f1966b897813' },
 };
 
 // qué se toma de cada fichero de parámetros/respuesta.
@@ -82,8 +82,6 @@ export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick
   'PermissionsRequestApprovalResponse.json': { deep: ['permissions', 'scope'] },
   'McpServerElicitationRequestResponse.json': { deep: ['action', 'content'] },
   'ToolRequestUserInputResponse.json': { deep: ['answers'] },
-  'ApplyPatchApprovalResponse.json': { deep: ['decision'] },
-  'ExecCommandApprovalResponse.json': { deep: ['decision'] },
 };
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
