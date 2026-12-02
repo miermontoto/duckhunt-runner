@@ -1408,7 +1408,12 @@ export class RunnerDaemon {
       // legacy de duckhunt, nunca.
       const isolate = claim.toolset !== null || sup.id !== LEGACY_PLATFORM_ID;
       const plan = this.registry.plan(requests, (type, key) => this.refOf(sup, type, key), isolate);
-      res = await materializeRun(plan, { platform: sup.id, runId: run.id, env, gitLocks: this.gitLocks, toolset: claim.toolset !== null }, { dir: () => scratchDir(sup.id), exclusive: legacyScratchExclusive(run) });
+      const inFlight = new Set([...sup.leases].map((lease) => lease.runId));
+      res = await materializeRun(
+        plan,
+        { platform: sup.id, runId: run.id, env, gitLocks: this.gitLocks, toolset: claim.toolset !== null, inFlight },
+        { dir: () => scratchDir(sup.id), exclusive: legacyScratchExclusive(run) },
+      );
     } catch (err) {
       clearInterval(heartbeat);
       await feed?.close();
@@ -1546,11 +1551,12 @@ export class RunnerDaemon {
       clearInterval(heartbeat);
     }
     // los slash commands que cargó el segmento (t#555), con el cwd aún en pie: sus ficheros dan las descripciones. los del
-    // proyecto solo cuentan en edición (lectura va con --setting-sources user).
+    // proyecto solo cuentan en edición (lectura va con --setting-sources user). una reparación del entorno (t#784) no
+    // registra nada: corre en el scratch con solo los settings del usuario y dejaría el repo sin los suyos.
     // nunca lanza: un fallo aquí no puede saltarse la liberación de los recursos ni el informe.
     const edit = run.profile === PROMPT_PROFILE.edit;
     try {
-      const commands = outcome?.commands(edit ? res.cwd.dir : null) ?? null;
+      const commands = run.isolation === RUN_ISOLATION.repair ? null : (outcome?.commands(edit ? res.cwd.dir : null) ?? null);
       if (commands) this.slashCatalogOf(sup.id).record({ edit, repo: run.repo, commands });
     } catch (err) {
       console.error(`${log} ${tag}: slash commands sin registrar: ${(err as Error).message}`);

@@ -128,5 +128,9 @@ export const RUNNER_CAPABILITY = {
   monitor: 'monitor',
   // t#440 P4a (backends.ts): el daemon la anuncia cuando sabe correr un backend que no es claude; solo entonces el server pone `run.backend` en sus claims.
   backends: 'backends',
+  // t#784 (claim.ts, AGENT_RUN_ISOLATION.repair): corre una reparación del entorno: el checkout del repo TAL CUAL como
+  // directorio adicional junto a un cwd vacío, solo con los settings del usuario (ni hooks ni CLAUDE.md del repo), con
+  // borrar y podar negados, y le dice al agente la ruta del checkout y qué worktrees están en uso. sin ella no recibe una.
+  envRepair: 'env_repair',
 } as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITY)[keyof typeof RUNNER_CAPABILITY];

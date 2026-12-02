@@ -641,6 +641,17 @@ function restoreOf(
   return { tree: v.tree, head: v.head, ...(parsed.length > 0 ? { extras: parsed } : {}) };
 }
 
+// dónde trabaja un prompt run: su worktree (lo de siempre), el checkout tal cual o, t#784, la reparación del entorno de su
+// repo (cwd fuera de él y el checkout como directorio adicional): solo en edición y con repo, si no el claim no vale.
+function isolationOf(kind: string, profile: PromptProfile | null, repo: string | null, raw: unknown): RunIsolation {
+  if (kind !== RUN_KIND.prompt) return RUN_ISOLATION.worktree;
+  if (raw === RUN_ISOLATION.repair) {
+    if (profile !== PROMPT_PROFILE.edit || repo === null) throw new Error('claim inválido: una reparación del entorno es un prompt run en edición con repo');
+    return RUN_ISOLATION.repair;
+  }
+  return raw === RUN_ISOLATION.checkout ? RUN_ISOLATION.checkout : RUN_ISOLATION.worktree;
+}
+
 /** valida y normaliza la respuesta 200 del claim. lanza con el motivo si algo no es seguro. */
 export function parseClaim(raw: unknown, machine: ClaimMachine = thisMachine()): ClaimResponse {
   if (!isObj(raw) || !isObj(raw.run)) throw new Error('claim inválido: falta run');
@@ -698,7 +709,7 @@ export function parseClaimBody(raw: unknown, id: string, machine: ClaimMachine =
   const live = liveConfig(raw.live);
   const segment = posInt(r.segment);
   const permissions = permissionsOf(raw.permissions, autonomy, { serverName, url }, segment);
-  const isolation = kind === RUN_KIND.prompt && r.isolation === RUN_ISOLATION.checkout ? RUN_ISOLATION.checkout : RUN_ISOLATION.worktree;
+  const isolation = isolationOf(kind, profile, repo, r.isolation);
   const resumeAt = resumeAtOf(r.resumeAt, sessionId);
   const extraRepos = extraReposOf(r.extraRepos, { kind, profile, repo }, warnings);
   const restore = restoreOf(raw.restore, { kind, profile, isolation, repo, extraRepos });

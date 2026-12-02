@@ -51,12 +51,19 @@ export type AgentPromptProfile = (typeof AGENT_PROMPT_PROFILE)[keyof typeof AGEN
 // no aplica). el daemon serializa los runs que comparten checkout. una semilla de plantilla con repo
 // nace worktree y NUNCA va al checkout (t#465): el claim la manda como conversación de lectura, así que
 // `worktree: false` y skip-permissions de la config local del daemon ya no le aplican. null = sin repo
-// (o fila de reglas anterior a t#465: el claim la trata como worktree).
+// (o fila de reglas anterior a t#465: el claim la trata como worktree). repair (t#784, solo a un daemon con
+// RUNNER_CAPABILITY.envRepair) = la reparación del entorno que lanza duckhunt tras un fallo al preparar un run: el
+// checkout tal cual como directorio adicional y el cwd en un directorio vacío (ver la capability).
 export const AGENT_RUN_ISOLATION = {
   worktree: 'worktree',
   checkout: 'checkout',
+  repair: 'repair',
 } as const;
 export type AgentRunIsolation = (typeof AGENT_RUN_ISOLATION)[keyof typeof AGENT_RUN_ISOLATION];
+// las que elige quien lanza (el composer, el alta por http o mcp, la preselección de un espacio): repair solo la pone
+// duckhunt (t#784).
+export const AGENT_LAUNCH_ISOLATIONS = [AGENT_RUN_ISOLATION.worktree, AGENT_RUN_ISOLATION.checkout] as const;
+export type AgentLaunchIsolation = (typeof AGENT_LAUNCH_ISOLATIONS)[number];
 
 // estado del daemon que el claim le dice en una cabecera de su 204 (t#465). upgrade_required = no
 // anuncia `prompt` y no va a recibir trabajo; paused = la persona o esta máquina están en pausa; full
