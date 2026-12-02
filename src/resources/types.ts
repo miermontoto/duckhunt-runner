@@ -67,6 +67,9 @@ export interface RunContext {
   // el claim manda con toolset_v1 (render del daemon, v0 o la plataforma local): un recurso puede poner tools propias
   // en el run (la lectura s3 de la aws). ausente o false = las listas del server, que no las nombran.
   toolset?: boolean;
+  // los otros runs en vuelo de esta plataforma en el daemon (t#784): la reparación del entorno nombra sus worktrees para
+  // no tocarlos. ausente = ninguno.
+  inFlight?: ReadonlySet<string>;
 }
 
 /** cómo acabó el run: lo que el proveedor hace al soltar (borrar el worktree de un run de reglas solo si done).

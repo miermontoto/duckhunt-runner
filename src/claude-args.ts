@@ -64,8 +64,26 @@
 // canal endurecido (t#652, claude-token-channel.ts): todo segmento lleva stdin en stream-json con el prompt como primer
 // mensaje (por ahí habla el cli con el daemon: el mcp de la plataforma y los permisos), y si pregunta,
 // --permission-prompt-tool stdio en vez de la tool del runner; sin MCP_TOOL_TIMEOUT (no hay tool que esperar).
+// reparación del entorno (0.47.0, t#784, isolation repair): un agente sin nadie detrás sobre el checkout de la persona tal
+// cual. va con `--setting-sources user` como lectura (los hooks del repo no corren) y con ENV_REPAIR_DENY al final del deny,
+// sea cual sea el kit (también el render de toolset_v1): nada que borre o descarte (rm, git clean, podar o quitar
+// worktrees, ramas, stashes, refs, reset/checkout/restore/switch sobre el checkout) ni que salga de la máquina (push,
+// remotos, gh, sudo). con Bash entero no es una jaula: de mejor esfuerzo, como dice su prompt.
 
-import { BASH_TOOL, MEMORY_WRITE_TOOLS, PROMPT_PROFILE, RUN_KIND, RUN_SEED, type ClaimedRun, type ClaimResponse, type PromptProfile, type RunEffort, type RunSeed } from './claim.js';
+import {
+  BASH_TOOL,
+  MEMORY_WRITE_TOOLS,
+  PROMPT_PROFILE,
+  RUN_ISOLATION,
+  RUN_KIND,
+  RUN_SEED,
+  type ClaimedRun,
+  type ClaimResponse,
+  type PromptProfile,
+  type RunEffort,
+  type RunIsolation,
+  type RunSeed,
+} from './claim.js';
 import type { OptionalFlag } from './claude.js';
 import { AGENT_PERMISSION_TOOL_ID } from './vendor/runner-protocol/index.js';
 import { CLAUDE_TOKEN_CHANNEL, type ClaudeTokenChannel } from './claude-token-channel.js';
@@ -78,9 +96,40 @@ export const SUBAGENT_MODEL_ENV = 'CLAUDE_CODE_SUBAGENT_MODEL';
 export const SUBAGENT_EFFORT_ENV = 'CLAUDE_CODE_SUBAGENT_EFFORT';
 // --permission-prompt-tool del canal endurecido: las peticiones de permiso por el canal de control.
 export const PERMISSION_PROMPT_STDIO = 'stdio';
+// lo que una reparación del entorno nunca ejecuta (ver cabecera), como prefijo de la orden (la forma del deny del server:
+// `rm*` cubre también rmdir y `git stash*` el stash a secas, que se llevaría el trabajo de la persona).
+const ENV_REPAIR_DENIED_COMMANDS = [
+  'rm',
+  'shred',
+  'truncate',
+  'dd ',
+  'sudo',
+  'gh ',
+  'git rm',
+  'git clean',
+  'git worktree prune',
+  'git worktree remove',
+  'git branch -d',
+  'git branch -D',
+  'git branch --delete',
+  'git stash',
+  'git reset',
+  'git checkout',
+  'git switch',
+  'git restore',
+  'git gc',
+  'git prune',
+  'git update-ref -d',
+  'git reflog expire',
+  'git push',
+  'git remote',
+] as const;
+export const ENV_REPAIR_DENY: readonly string[] = [...ENV_REPAIR_DENIED_COMMANDS.map((c) => `${BASH_TOOL}(${c}*)`), `${BASH_TOOL}(find * -delete*)`];
 
 export interface ClaudeArgsInput {
-  claim: Pick<ClaimResponse, 'tools' | 'permissionMode' | 'maxTurns' | 'maxBudgetUsd' | 'permissions'> & { run: { kind: string; profile: PromptProfile | null; seed?: RunSeed | null } };
+  claim: Pick<ClaimResponse, 'tools' | 'permissionMode' | 'maxTurns' | 'maxBudgetUsd' | 'permissions'> & {
+    run: { kind: string; profile: PromptProfile | null; seed?: RunSeed | null; isolation?: RunIsolation };
+  };
   prompt: string;
   mcpConfigFile: string;
   // flags opcionales que `claude --help` lista en esta máquina.
@@ -133,6 +182,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
   const has = (f: OptionalFlag): boolean => i.supported.has(f);
   const isPrompt = claim.run.kind === RUN_KIND.prompt;
   const readPrompt = isPrompt && claim.run.profile === PROMPT_PROFILE.read;
+  const repair = isPrompt && claim.run.isolation === RUN_ISOLATION.repair;
   if (!has('--permission-mode')) {
     throw new Error('el claude instalado no soporta --permission-mode: actualiza claude code (sin él heredaría tus permisos por defecto)');
   }
@@ -177,6 +227,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
       ...(i.withoutShell ? [BASH_TOOL] : []),
       ...(i.readOnlyDirsDeny ?? []),
       ...i.runConfigDeny,
+      ...(repair ? ENV_REPAIR_DENY : []),
     ]),
   );
   return [
@@ -194,7 +245,7 @@ export function buildClaudeArgs(i: ClaudeArgsInput): string[] {
     ...(i.settingsFile && has('--settings') ? ['--settings', i.settingsFile] : []),
     ...(addDirs.length > 0 ? ['--add-dir', ...addDirs] : []),
     ...(has('--strict-mcp-config') ? ['--strict-mcp-config'] : []),
-    ...(readPrompt ? ['--setting-sources', 'user'] : []),
+    ...(readPrompt || repair ? ['--setting-sources', 'user'] : []),
     ...(allowed.length > 0 ? ['--allowedTools', allowed.join(',')] : []),
     '--disallowedTools',
     disallowed.join(','),

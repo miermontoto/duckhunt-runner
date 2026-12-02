@@ -6,17 +6,20 @@
 // de verdad sigue siendo el kit del server. un claim legacy nunca aísla la aws: sin bloque aws, el env del usuario.
 
 import { PROMPT_PROFILE, RUN_ISOLATION, RUN_KIND, type ClaimedRun, type ExtraRepo } from '../claim.js';
+import { RUN_WORKDIR_FAILED_PREFIX } from '../vendor/runner-protocol/index.js';
 import { AWS_PARAM, AWS_TYPE } from './aws.js';
 import { REPO_MOUNT, REPO_PARAM, REPO_TYPE, REPO_WORKTREE } from './repo/provider.js';
 import { ACCESS, ResourceUnavailableError, type ResourceRequest } from './types.js';
 
-// prefijo del error de /status de un run cuyo cwd no se pudo preparar (el texto de siempre en el cable legacy).
-const WORKDIR_FAILED_PREFIX = 'no se pudo preparar el directorio del run';
+// prefijo del error de /status de un run cuyo cwd no se pudo preparar (el texto de siempre en el cable legacy): el server
+// lo clasifica (t#784, failures.ts del protocolo) para lanzar la reparación del entorno en esta máquina.
+const WORKDIR_FAILED_PREFIX = RUN_WORKDIR_FAILED_PREFIX;
 const RUN_FAILED_PREFIX = 'no se pudo preparar el run';
 
 // dónde trabaja el repo de un run legacy: lo decidían kind e isolation.
 function repoWorktree(run: ClaimedRun): string {
   if (run.kind !== RUN_KIND.prompt) return REPO_WORKTREE.run;
+  if (run.isolation === RUN_ISOLATION.repair) return REPO_WORKTREE.repair;
   return run.isolation === RUN_ISOLATION.checkout ? REPO_WORKTREE.checkout : REPO_WORKTREE.conversation;
 }
 
@@ -48,8 +51,9 @@ export function legacyRequests(run: ClaimedRun): ResourceRequest[] {
 }
 
 /** un run legacy en el scratch se turna con los demás si escribe en él (perfil edit): la auto-memory compartida
- *  es la gracia del cwd fijo, pero dos ediciones a la vez se pisarían. */
-export const legacyScratchExclusive = (run: ClaimedRun): boolean => run.profile === PROMPT_PROFILE.edit;
+ *  es la gracia del cwd fijo, pero dos ediciones a la vez se pisarían. una reparación del entorno (t#784) no: su
+ *  trabajo es el checkout (con su propio turno) y sin memoria; no espera a una conversación larga en el scratch. */
+export const legacyScratchExclusive = (run: ClaimedRun): boolean => run.profile === PROMPT_PROFILE.edit && run.isolation !== RUN_ISOLATION.repair;
 
 /** error de /status de un run cuyos recursos no se pudieron preparar: el del repo (su cwd) con el texto de siempre;
  *  el de otro recurso sin paths, solo tipo, clave y motivo (el detalle va al log local). */

@@ -43,6 +43,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isValidBranchName } from '../../claim.js';
 import { checkoutExcludePattern, worktreesDir } from '../../paths.js';
+import { RUN_ORPHANED_WORKTREES_DIR } from '../../vendor/runner-protocol/index.js';
 
 const execFileP = promisify(execFile);
 
@@ -70,8 +71,8 @@ const POPULATED_SUBMODULES = ['submodule', 'foreach', '--quiet', '--recursive', 
 const GIT_DIR_MARKER = 'HEAD';
 const MODULES_DIR = 'modules';
 
-// donde se aparta lo que git ya no reconoce como worktree (ver cabecera).
-export const ORPHANED_WORKTREES_DIR = '.orphaned';
+// donde se aparta lo que git ya no reconoce como worktree (ver cabecera): el del protocolo, que también lo dice la reparación.
+export const ORPHANED_WORKTREES_DIR = RUN_ORPHANED_WORKTREES_DIR;
 
 export interface PreparedWorktree {
   workdir: string;
