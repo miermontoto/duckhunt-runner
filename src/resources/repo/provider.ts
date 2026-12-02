@@ -10,14 +10,29 @@
 // - sin mapear o con el checkout borrado degrada: sin cwd (el ciclo de vida pone el scratch) y con un aviso.
 // - un worktree que git ya no reconocía y se apartó (worktree.ts, t#784) deja además un aviso al agente (agentNotes):
 //   dónde quedó la copia, con su path, que solo va al prompt local.
+// - `worktree` repair (t#784, capability env_repair): la reparación del entorno. el checkout TAL CUAL como directorio
+//   adicional con acceso entero, sin git que prepare nada (lo roto es justo eso) y con turno exclusivo como el checkout;
+//   el cwd es el scratch. sus notas al agente dan la ruta del checkout, la de sus worktrees, los que están en uso en
+//   este daemon (no se tocan) y dónde se aparta lo que estorba. paths solo al prompt local.
 // - el git de preparar y de borrar va bajo el lock git de su checkout.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { RepoConfig } from '../../config.js';
 import { CWD_WAIT_NOTE } from '../lifecycle.js';
-import { ACCESS, PHASE, RELEASE, RESOURCE_TYPE, type Materialized, type ResourceProvider } from '../types.js';
-import { prepareCheckout, prepareConversationWorktree, prepareRunWorktree, removeRunWorktree, touchWorktree, type PreparedWorktree } from './worktree.js';
+import { worktreesDir } from '../../paths.js';
+import { ACCESS, PHASE, RELEASE, RESOURCE_TYPE, type Materialized, type ResourceProvider, type RunContext } from '../types.js';
+import {
+  CONVERSATION_WORKTREE_PREFIX,
+  ORPHANED_WORKTREES_DIR,
+  RUN_WORKTREE_PREFIX,
+  prepareCheckout,
+  prepareConversationWorktree,
+  prepareRunWorktree,
+  removeRunWorktree,
+  touchWorktree,
+  type PreparedWorktree,
+} from './worktree.js';
 
 export const REPO_TYPE = RESOURCE_TYPE.repo;
 export const REPO_PARAM = {
@@ -33,6 +48,7 @@ export const REPO_WORKTREE = {
   conversation: 'conversation',
   checkout: 'checkout',
   run: 'run',
+  repair: 'repair',
 } as const;
 
 const noRelease = async (): Promise<void> => {};
@@ -42,6 +58,29 @@ function parkedNotes(key: string, wt: PreparedWorktree): string[] {
   if (!wt.parked) return [];
   return [
     `aviso del runner: el worktree de ${key} de esta conversación ya no era válido para git (perdió su .git o su registro en .git/worktrees), así que se rehízo en ${wt.workdir} sobre ${wt.note}. la copia anterior quedó apartada tal cual en ${wt.parked}, con lo que tuviera sin commitear; los commits que se hicieran allí siguen en el repo como objetos sin rama (git fsck --unreachable los lista). antes de seguir, compárala con el worktree nuevo y trae lo que haga falta (si solo puedes leer, dile a la persona qué hay que recuperar). no borres la copia.`,
+  ];
+}
+
+// los worktrees de un run en vuelo de este daemon en `dir` (conv-<id> o run-<id> con su id en `inFlight`).
+function inUseWorktrees(dir: string, inFlight: ReadonlySet<string>): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const ids = [...inFlight];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => ids.some((id) => name === `${CONVERSATION_WORKTREE_PREFIX}${id}` || name === `${RUN_WORKTREE_PREFIX}${id}`))
+    .sort();
+}
+
+// lo que la reparación del entorno necesita saber de esta máquina (ver cabecera): rutas reales, solo al prompt local.
+function repairNotes(key: string, root: string, ctx: RunContext): string[] {
+  const dir = worktreesDir(root, ctx.platform);
+  const inUse = inUseWorktrees(dir, new Set([...(ctx.inFlight ?? [])].filter((id) => id !== ctx.runId)));
+  return [
+    `aviso del runner: el checkout de ${key} está en ${root} (directorio adicional de este run, con acceso entero) y sus worktrees, en ${dir}.`,
+    inUse.length > 0
+      ? `en uso ahora en este runner (no los toques): ${inUse.join(', ')}.`
+      : 'ningún otro run de este runner usa ahora uno de esos worktrees.',
+    `lo que estorbe se aparta tal cual a ${path.join(dir, ORPHANED_WORKTREES_DIR)}/<nombre>-<fecha>.`,
   ];
 }
 
@@ -89,6 +128,16 @@ export const repoProvider: ResourceProvider<RepoConfig> = {
       release: noRelease,
     });
     const mode = req.params[REPO_PARAM.worktree];
+    if (mode === REPO_WORKTREE.repair) {
+      return {
+        addDir: { key, dir: root, readOnly: false, checkout: true },
+        note: `${key}: reparación · checkout tal cual`,
+        warnings: [],
+        agentNotes: repairNotes(key, root, ctx),
+        locks: [{ key: root, waitNote: CWD_WAIT_NOTE }],
+        release: noRelease,
+      };
+    }
     if (mode === REPO_WORKTREE.checkout) return shared(await underGit(() => prepareCheckout(ref.path, ctx.env, ctx.platform)));
     if (mode === REPO_WORKTREE.conversation) {
       // worktree salvo que el usuario eligiera el checkout: `worktree: false` y skip-permissions del repo son solo

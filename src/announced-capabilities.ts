@@ -82,6 +82,9 @@ export function announcedCapabilities(kit: MachineKit): RunnerCapability[] {
     // cerrar el turno al responder (t#690, end-turn.ts): con prompt y un cli que carga settings por flag (el hook). no
     // depende de la versión del cli: va antes de las que sí.
     ...(prompt && kit.supported.has('--settings') ? [RUNNER_CAPABILITY.endTurn] : []),
+    // la reparación del entorno (t#784, isolation repair): con prompt y un cli que monta el checkout por --add-dir. no
+    // depende de la versión del cli: va antes de las que sí.
+    ...(prompt && kit.supported.has('--add-dir') ? [RUNNER_CAPABILITY.envRepair] : []),
     // autonomía de las conversaciones en edición (t#527): con prompt y un cli que acepta --permission-prompt-tool;
     // bypass además fuera de root (el cli lo rechaza).
     ...(autonomy ? [RUNNER_CAPABILITY.autonomy] : []),

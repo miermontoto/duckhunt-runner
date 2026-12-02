@@ -664,6 +664,24 @@ own settings, including the hooks in `.claude/settings.local.json` that a worktr
 daemon adds `/.duckhunt/` to the checkout's `.git/info/exclude` so its worktrees never show up as
 your changes.
 
+### When a worktree breaks
+
+From 0.46.0, a `conv-<id>` directory that git no longer recognises as a worktree (its `.git` file or its
+entry under `.git/worktrees` is gone) no longer fails the step. The daemon re-registers it if it can and
+otherwise moves it aside as it is, to `<worktrees>/.orphaned/<name>-<date>`, recreates the worktree and tells
+the agent where the old copy is. Nothing is deleted.
+
+From 0.47.0 the daemon announces `env_repair`. When a step still fails while preparing its repo, duckhunt
+can launch a repair on the same machine (a setting you can turn off): an unattended `edit` run whose working
+directory is the scratch and which reaches your checkout as it is through `--add-dir`, taking its turn like a
+`checkout` conversation. It loads only your user settings (`--setting-sources user`, so no repo hooks), and
+the daemon denies anything that deletes or discards work, whatever the claim says: `rm`, `git clean`,
+`git worktree prune`/`remove`, `git reset`/`checkout`/`restore`/`switch`/`stash`, deleting branches or refs,
+`git gc`/`prune`, `find -delete`, and also `git push`, `git remote`, `gh` and `sudo`. The agent is told where the
+checkout and its worktrees are, which worktrees runs on this daemon are using right now, and to move aside
+anything in the way to `.orphaned/`. Bash is not a sandbox, so this is a best-effort guard. When the repair
+finishes, the failed conversation resumes on its own.
+
 ### Progress feed
 
 While a run works, the daemon streams a short feed to duckhunt with what the agent says and one line
