@@ -1158,6 +1158,38 @@ stays on `legacy` and says so in its log. The daemon's own memory is out of reac
 environment Claude Code gets: `"off"` (default) leaves them, `"shadow"` only logs which ones a read run
 would lose, and `"read"` removes them from read-only runs.
 
+### Codex (shadow)
+
+Support for OpenAI's Codex CLI as a second agent backend is being built in steps. Today it only runs in
+**shadow mode**: it never starts Codex for real work, is never offered to duckhunt as a backend, and
+leaves every Claude Code run exactly as it was. To turn it on:
+
+```json
+{ "defaults": { "backends": { "codex": { "mode": "shadow" } } } }
+```
+
+`"shadow"` is the only value accepted for now; anything else is treated as off and logged. With it, for
+each run the daemon executes with Claude Code it also works out what it *would* send to Codex, in the
+background:
+
+- it checks the installed `codex` once per binary: its version must be one the runner was verified
+  against, and the app-server schema it generates (in a throwaway `CODEX_HOME`, with a minimal
+  environment) must hash to the vendored one. Otherwise Codex is `unsupported` with the reason.
+- it builds the plan: the `codex app-server` command line (stdio only, strict config), the per-conversation
+  `CODEX_HOME` config (hooks, plugins, apps, multi-agent, memories, image viewing, bundled skills and the
+  background daemon off; web search only when the run may browse; every project untrusted) and the exact
+  `thread/start` and `turn/start` parameters: an explicit sandbox and approval policy on both, read-only
+  runs in the read-only sandbox without network, edits in `workspace-write` with network only when the
+  run may push. A self-check refuses any plan with full disk access, a bypass flag, an automatic
+  approval reviewer, a run token in it, or anything Codex cannot enforce yet (a *gap*).
+- it appends one `shadow` line per segment to the [local audit](#status-and-audit): `planned`,
+  `gap:<reasons>` or `unsupported:<reason>`, with the plan's SHA-256 and the features Codex would lack.
+  Never the prompt, the plan, paths or tokens.
+
+In shadow mode nothing is written to the Codex home and no Codex session starts; nothing in shadow
+mode can fail or slow down the Claude Code run. Running Codex for real comes in later releases, once
+each of these guarantees has been checked against the real CLI.
+
 
 ## Licence
 

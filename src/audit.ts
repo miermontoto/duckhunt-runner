@@ -4,7 +4,8 @@
 // - registros: `claimed` (el run reclamado: tipo, modelo pedido, sha256 del prompt, grants, servidores mcp, toolset
 //   pedido y aplicado con lo que el techo recortó, lo que el runner atestigua), `rejected` (un claim que no se
 //   aceptó, con el código) y `closed` (cada segmento al cerrar: tiempos, espera de turno, lo materializado, modelo,
-//   tool calls por nombre, coste y resultado con un código).
+//   tool calls por nombre, coste y resultado con un código). `shadow` (t#440 P7a): lo que otro backend en sombra habría
+//   hecho con el run (planned, gap:<motivos> o unsupported:<motivo>), con el hash de su plan y lo que recortaría.
 // - NUNCA el texto del prompt, el resultado, los argumentos de las tools, paths ni tokens: solo ids, claves de
 //   recurso (ws/slug, cuenta aws), nombres (modelo, tools, servidores mcp) y números. test/audit.test.ts lo
 //   comprueba contra un run de verdad.
@@ -30,6 +31,7 @@ export const AUDIT_EVENT = {
   claimed: 'claimed',
   rejected: 'rejected',
   closed: 'closed',
+  shadow: 'shadow',
 } as const;
 export type AuditEvent = (typeof AUDIT_EVENT)[keyof typeof AUDIT_EVENT];
 
@@ -60,6 +62,8 @@ const BY_TOOL_MAX = 20;
 const LIST_MAX = 16;
 const NAME_MAX_CHARS = 80;
 const PROMPT_HASH = 'sha256';
+// el resultado de una sombra: códigos fijos y, como mucho, una lista de motivos.
+const SHADOW_OUTCOME_MAX_CHARS = 240;
 const BUDGET_EXHAUSTED_SUBTYPE = 'error_max_budget_usd';
 
 export interface AuditGrant {
@@ -123,7 +127,17 @@ export interface ClosedRecord extends AuditBase {
   outcome: { status: string; code: string | null };
 }
 
-export type AuditRecord = ClaimedRecord | RejectedRecord | ClosedRecord;
+/** lo que un backend en sombra habría hecho con un segmento (t#440 P7a): nunca su plan, solo su hash. */
+export interface ShadowRecord extends AuditBase {
+  event: typeof AUDIT_EVENT.shadow;
+  backend: string;
+  version: string | null;
+  outcome: string;
+  planSha256: string | null;
+  dropped: string[];
+}
+
+export type AuditRecord = ClaimedRecord | RejectedRecord | ClosedRecord | ShadowRecord;
 
 const name = (s: string): string => s.slice(0, NAME_MAX_CHARS);
 const grantOf = (g: { type: string; key: string | null; access?: string }): AuditGrant => ({ type: name(g.type), key: g.key === null ? null : name(g.key), access: g.access ?? ACCESS.read });
@@ -173,6 +187,21 @@ export function claimedRecord(
 
 /** registro de un claim que no se aceptó. */
 export const rejectedRecord = (s: AuditSubject, runId: string | null, code: string): RejectedRecord => ({ ...base(s, runId, null), event: AUDIT_EVENT.rejected, code: name(code) });
+
+/** registro de la sombra de otro backend sobre un segmento (ver cabecera). */
+export const shadowRecord = (
+  s: AuditSubject,
+  claim: ClaimResponse,
+  v: { backend: string; version: string | null; outcome: string; planSha256: string | null; dropped: readonly string[] },
+): ShadowRecord => ({
+  ...base(s, claim.run.id, claim.run.segment),
+  event: AUDIT_EVENT.shadow,
+  backend: name(v.backend),
+  version: v.version === null ? null : name(v.version),
+  outcome: v.outcome.slice(0, SHADOW_OUTCOME_MAX_CHARS),
+  planSha256: v.planSha256,
+  dropped: v.dropped.slice(0, LIST_MAX).map(name),
+});
 
 /** lo que se sabe del intento que cerró un segmento (claude.ts / status-report.ts), sin su salida. */
 export interface AttemptFacts {
