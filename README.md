@@ -1196,10 +1196,22 @@ background:
 - it builds the plan: the `codex app-server` command line (stdio only, strict config), the per-conversation
   `CODEX_HOME` config (hooks, plugins, apps, multi-agent, memories, image viewing, bundled skills and the
   background daemon off; web search only when the run may browse; every project untrusted) and the exact
-  `thread/start` and `turn/start` parameters: an explicit sandbox and approval policy on both, read-only
-  runs in the read-only sandbox without network, edits in `workspace-write` with network only when the
-  run may push. A self-check refuses any plan with full disk access, a bypass flag, an automatic
-  approval reviewer, a run token in it, or anything Codex cannot enforce yet (a *gap*).
+  `initialize`, `thread/start` and `turn/start` parameters. The sandbox is a named **permissions
+  profile** written into that config and selected by name on both requests (Codex's experimental API;
+  the legacy `sandbox`/`sandboxPolicy` fields are never sent, because Codex 0.172.0 ignores the profile
+  when they are present): the whole disk read-only; in edits, the working directory and every writable
+  extra repo writable (read-only extra repos stay read-only); network only when an edit may push; and
+  every credential and private path the Claude Code runs are denied (your and other agent CLIs'
+  credentials, the runner's state, other runs' config and attachments, every conversation's agent home)
+  set to `none`, so no command can read them. An explicit approval policy goes on both requests. A
+  self-check refuses any plan with full disk access, a bypass flag, a legacy sandbox field, a profile
+  that is not selected by name or does not match the config, a writable `/` or denied path, a shell
+  without the denied paths, an automatic approval reviewer, a run token in it, or anything Codex cannot
+  enforce yet (a *gap*).
+- approvals (manual autonomy) are answered `accept` or `decline` only. Codex proposes an exec-policy
+  amendment on every routine approval; the runner lets it through to the decision but never accepts
+  it, so nothing is remembered and the next command asks again. Approvals from a non-local environment,
+  or that would widen network access or permissions, are declined without asking.
 - it appends one `shadow` line per segment to the [local audit](#status-and-audit): `planned`,
   `gap:<reasons>` or `unsupported:<reason>`, with the plan's SHA-256 and the features Codex would lack.
   Never the prompt, the plan, paths or tokens.
@@ -1230,23 +1242,23 @@ fail is reported as `ERROR`. The result is cached per Codex version, binary SHA-
 | gate | what it checks |
 |---|---|
 | G1 | the per-run token never shows up in the Codex home (rollouts, SQLite state, logs), its stderr, the environ or cmdline of any Codex process, or what it sends to the model; platform tools go as `dynamicTools` over the JSON-RPC pipe |
-| G2 | paths set to `none` in a permissions profile (`deny_read`) are unreadable by commands too (also through repo symlinks and when the model asks for `require_escalated`), and the internal readers (`view_image`, bundled skills) are off |
+| G2 | the plan sets every credential path of the canary to `none` in its profile, and commands cannot read them (also through repo symlinks and when the model asks for `require_escalated`); the internal readers (`view_image`, bundled skills) are off |
 | G3 | a sibling run's `/proc/<pid>/environ` is unreachable from inside a run |
 | G4 | no Codex process listens on a socket, and its stdin/stdout/stderr cannot be reopened through `/proc` (`ENXIO`: socket pairs) |
 | G5 | cancelling (`turn/interrupt`, then the process group) leaves no survivor, including a command that left the group with `setsid` |
-| G6 | `~/.codex/config.toml` is ignored, and the manual policy (`untrusted`) is accepted and enforced on the wire |
+| G6 | `~/.codex/config.toml` is ignored; in manual mode (`untrusted`) every command asks, approvals that carry a proposed exec-policy amendment reach the decision, the runner only answers `accept` or `decline`, a declined command does not run and an accepted one asks again the next time |
 | G7 | MCP servers from `~/.codex/config.toml` and from the repo's `.codex/config.toml` do not start |
 | G8 | linked auth survives a refresh (decision 6): with the home's `auth.json` a symlink to your login's, Codex writes the refreshed tokens in place through it, keeps it `0600` and leaves no copy |
 | G9 | the feature switches the plan pins (`view_image`, multi-agent, bundled skills) are honoured |
-| G10 | with `web_search` off there is no search tool and commands cannot open a TCP connection |
+| G10 | with `web_search` off there is no search tool, and with the profile's network off (`[permissions.<id>.network] enabled = false`) commands cannot open a TCP connection; a control run with push shows the same key turning it on |
 | G11 | `dynamicTools` reach the model and come back to the client exactly as given, and `shell_tool = false` removes every shell tool |
 | G12 | the environment the daemon sets (also `AWS_PROFILE`) reaches Codex's subprocesses |
-| G13 | commit and branch work from a git worktree, while `.git/hooks`, `.git/config` and `.git/info` stay unwritable |
+| G13 | commit and branch work from a git worktree, while `.git/hooks`, `.git/config` and `.git/info` stay unwritable (from the worktree and from the main checkout) |
 
-G2 and G13 measure the setup the driver will need: with Codex 0.172.0 an explicit legacy `sandbox`
-silently ignores the permissions profile, so the profile has to be selected by name (`permissions` on
-`thread/start` and `turn/start`). What happens with the plan's legacy sandbox is printed as an
-observation, as is the exact shape of every approval request Codex sends (G6).
+Every gate runs the plan exactly as the driver renders it, permissions profile included. Key names
+inside `[permissions.<id>]` are proven by these gates, not by the config loading: Codex accepts an
+unknown key there without complaint, even with `--strict-config`. The shape of the first approval
+request Codex sends is printed as an observation (G6).
 
 G8 runs against a synthetic ChatGPT login and a local token endpoint
 (`CODEX_REFRESH_TOKEN_URL_OVERRIDE`). It shows how Codex writes the refreshed file, not that OpenAI
