@@ -143,7 +143,13 @@ export const repoProvider: ResourceProvider<RepoConfig> = {
       // worktree salvo que el usuario eligiera el checkout: `worktree: false` y skip-permissions del repo son solo
       // para los kinds de reglas heredados (un server anterior a t#465 P6).
       const wt = await underGit(() => prepareConversationWorktree(ref.path, ctx.runId, branch, ctx.env, ctx.platform));
-      return { cwd: at(wt.workdir), note: wt.note, warnings: wt.warnings, agentNotes: parkedNotes(key, wt), release: async () => touchWorktree(wt.workdir) };
+      return {
+        cwd: { dir: wt.workdir, checkout: true, skipPermissions, conversationWorktree: true },
+        note: wt.note,
+        warnings: wt.warnings,
+        agentNotes: parkedNotes(key, wt),
+        release: async () => touchWorktree(wt.workdir),
+      };
     }
     if (ref.worktree === false) return shared({ workdir: ref.path, note: 'checkout · sin worktree', warnings: [] });
     const wt = await underGit(() => prepareRunWorktree(ref.path, ctx.runId, branch, ctx.env, ctx.platform));

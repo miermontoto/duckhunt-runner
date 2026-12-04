@@ -113,6 +113,13 @@ export const MONITOR_CLI_MIN_VERSION = '2.1.319';
 /** ¿tiene el cli la tool Monitor en headless? (ver MONITOR_CLI_MIN_VERSION). */
 export const supportsMonitor = (version: string | null): boolean => claudeAtLeast(version, MONITOR_CLI_MIN_VERSION);
 
+// ramas en lectura (t#738, read-git.ts): el hook PreToolUse con `cwd` de la shell y allow + updatedInput en dontAsk,
+// verificados con 2.1.334. un cli que ejecutara el comando original sin reescribir correría git con los hooks del repo.
+export const READ_GIT_CLI_MIN_VERSION = '2.1.334';
+
+/** ¿cumple el cli lo que el hook de ramas en lectura necesita? (ver READ_GIT_CLI_MIN_VERSION). */
+export const supportsReadGit = (version: string | null): boolean => claudeAtLeast(version, READ_GIT_CLI_MIN_VERSION);
+
 /** ¿acepta el cli --resume-session-at + --fork-session? flags ocultos del --help: se decide por versión (protocolo). */
 export const supportsRewind = (version: string | null): boolean => claudeAtLeast(version, REWIND_CLI_MIN_VERSION);
 
