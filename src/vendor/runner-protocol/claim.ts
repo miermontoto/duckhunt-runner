@@ -9,6 +9,7 @@ import type { AgentAutonomy, LegacyClaimPermissions } from './autonomy.js';
 import type { RunEffort } from './effort.js';
 import type { LegacyClaimRestore } from './rewind.js';
 import type { LegacyClaimEndTurn } from './end-turn.js';
+import type { LegacyClaimReadGit } from './read-git.js';
 import type { LegacyClaimLive } from './live.js';
 import type { LegacyClaimAttachments } from './attachments.js';
 import type { LegacyClaimChanges } from './changes.js';
@@ -241,6 +242,9 @@ export interface LegacyClaimBody {
   attachments?: LegacyClaimAttachments;
   // solo a un daemon con RUNNER_CAPABILITY.endTurn (t#690, end-turn.ts), tras attachments: las tools que cierran el turno.
   endTurn?: LegacyClaimEndTurn;
+  // solo a un daemon con RUNNER_CAPABILITY.readGit (t#738, read-git.ts), tras endTurn y solo en un segmento de lectura con
+  // shell de lectura en el worktree de su conversación: puede hacer git fetch y cambiar de rama ahí.
+  readGit?: LegacyClaimReadGit;
   mcp: LegacyClaimMcp;
   runner?: LegacyClaimRunner;
 }

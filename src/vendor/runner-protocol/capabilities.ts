@@ -132,5 +132,9 @@ export const RUNNER_CAPABILITY = {
   // directorio adicional junto a un cwd vacío, solo con los settings del usuario (ni hooks ni CLAUDE.md del repo), con
   // borrar y podar negados, y le dice al agente la ruta del checkout y qué worktrees están en uso. sin ella no recibe una.
   envRepair: 'env_repair',
+  // t#738 (read-git.ts): con el bloque `readGit` del claim, un segmento de lectura en su worktree de conversación puede hacer
+  // git fetch y cambiar de rama (switch, checkout) ahí y solo ahí: un hook del daemon los deja pasar sueltos, reescritos con
+  // los hooks del repo apagados, y rechaza lo demás. sin ella el claim no lleva la clave (la shell de lectura de siempre).
+  readGit: 'read_git',
 } as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITY)[keyof typeof RUNNER_CAPABILITY];

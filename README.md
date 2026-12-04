@@ -485,6 +485,33 @@ pattern other than a read-only AWS CLI one:
 
 Older daemons keep the previous `read` profile: no shell.
 
+#### Branches in read conversations (0.48.0 or later)
+
+The read-only shell refuses `git fetch`, `git switch` and `git checkout`, so a `read` conversation
+could not look at another branch. With Claude Code 2.1.334 or later the daemon announces `read_git`,
+and a `read` step with the read-only shell whose working directory is its own conversation worktree
+(`.duckhunt/worktrees/conv-<id>`, never your checkout, a run without a repo or an extra repo's
+worktree) gets a `PreToolUse` hook on `Bash` (via `--settings`, like the end-of-turn hook):
+
+- `git fetch`, `git switch` and `git checkout` pass only as a standalone command (no `&&`, `;`,
+  `|`, subshells, redirects, `$…` or env assignments, no global options such as `-C`, `-c` or
+  `--git-dir`), with options from a fixed list, and only while the shell's current directory is
+  inside that worktree. Branch switching never discards work: no `-f`, `--discard-changes`,
+  `--merge`, `-B`/`-C` or paths (`checkout` gets a trailing `--`). `fetch` only takes a remote by
+  name and refs without a destination (`a:b`) or `+`.
+- The command runs rewritten as `git -C <worktree> -c core.hooksPath=/dev/null -c core.fsmonitor=false
+  -c submodule.recurse=false …`: the repo's hooks never run (any branch can bring its own). Switching
+  also sets `core.symlinks=false` (symlinks are only checked when a step starts, see above) and
+  `GIT_LFS_SKIP_SMUDGE=1`; fetching sets `protocol.file.allow=never` and `protocol.ext.allow=never`
+  (a remote whose URL is a local path can't be fetched this way).
+- Anything else that names one of those subcommands is denied with the reason; every other command
+  is left to the CLI as before. No `Bash(git …)` rule is ever added to the allow list.
+
+Checked with Claude Code 2.1.334: the hook input carries the shell's current directory (an earlier
+`cd` moves it), an `allow` with `updatedInput` runs the rewritten command in `dontAsk`, and with
+`Bash` denied outright the hook never runs. The hook works the same with the hardened token channel:
+a `read` step has no permission prompt either way.
+
 #### Credential paths (0.11.0 or later)
 
 duckhunt denies `Read` on a fixed list of home-relative credential paths in every `read` kit

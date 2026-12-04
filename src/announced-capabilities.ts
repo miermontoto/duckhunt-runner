@@ -4,7 +4,7 @@
 
 import { RUNNER_CAPABILITY, type RunnerCapability } from './claim.js';
 import { PROMPT_REQUIRED_FLAGS } from './claude-args.js';
-import { supportsMonitor, supportsPermissionPromptTool, supportsRewind, type OptionalFlag } from './claude.js';
+import { supportsMonitor, supportsPermissionPromptTool, supportsReadGit, supportsRewind, type OptionalFlag } from './claude.js';
 
 export interface MachineKit {
   // aws cli instalada.
@@ -97,5 +97,8 @@ export function announcedCapabilities(kit: MachineKit): RunnerCapability[] {
     ...(prompt && kit.supported.has('--input-format') && kit.supported.has('--replay-user-messages') && supportsMonitor(kit.claudeVersion ?? null)
       ? [RUNNER_CAPABILITY.monitor]
       : []),
+    // ramas en lectura (t#738, read-git.ts): con prompt, un cli que carga settings por flag (el hook) y uno que cumple el
+    // hook (supportsReadGit). al final: el orden de las anteriores no cambia para el server.
+    ...(prompt && kit.supported.has('--settings') && supportsReadGit(kit.claudeVersion ?? null) ? [RUNNER_CAPABILITY.readGit] : []),
   ];
 }
