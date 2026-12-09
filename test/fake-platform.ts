@@ -1,7 +1,8 @@
 // plataforma falsa para las pruebas (t#495, M6): el mismo seam (src/platforms/platform.ts) que usará la plataforma
 // local. cada claim saca la siguiente respuesta de `claims` (sin más, idle) y apunta lo que le llega; `reject` hace
 // que toda llamada lance PlatformRejectedError (la credencial murió; con `rejectNamesClient`, nombrando su clientId
-// como el refresh real, y el daemon la borra del fichero); `hold` deja el claim colgado hasta soltarlo.
+// como el refresh real, y el daemon la borra del fichero); `hold` deja el claim colgado hasta soltarlo. habla
+// duckhunt-42 o, si se pide (0.49.0), otro protocolo: el daemon sustituye la que no habla el de su config.
 
 import type { ClaimResponse } from '../src/claim.js';
 import type { RunnerCredential } from '../src/config.js';
@@ -15,6 +16,7 @@ import {
   type HeartbeatVerdict,
   type Platform,
   type PlatformFactories,
+  type Protocol,
   type RunSegment,
   type UnpairOutcome,
 } from '../src/platforms/platform.js';
@@ -26,7 +28,6 @@ export const UNAVAILABLE: ClaimResult = { kind: CLAIM_RESULT.unavailable, comman
 export const runResult = (claim: ClaimResponse): ClaimResult => ({ kind: CLAIM_RESULT.run, claim, said: { state: 'claimed', runner: null }, commandsPending: false });
 
 export class FakePlatform implements Platform {
-  readonly protocol = PROTOCOL.duckhunt42;
   readonly announces: ClaimAnnounce[] = [];
   readonly results: { runId: string; report: StatusReport }[] = [];
   readonly observed: RunnerCredential[] = [];
@@ -38,6 +39,7 @@ export class FakePlatform implements Platform {
   constructor(
     readonly id: string,
     public credential: RunnerCredential,
+    readonly protocol: Protocol = PROTOCOL.duckhunt42,
   ) {}
 
   private alive(): void {
@@ -92,15 +94,18 @@ export class FakePlatform implements Platform {
   }
 }
 
-/** fábricas que crean (y guardan por id) plataformas falsas para el protocolo duckhunt-42. */
-export function fakeFactories(): { factories: PlatformFactories; created: Map<string, FakePlatform> } {
+/** fábricas que crean (y guardan por id) plataformas falsas para los protocolos `protocols` (duckhunt-42). */
+export function fakeFactories(protocols: readonly Protocol[] = [PROTOCOL.duckhunt42]): { factories: PlatformFactories; created: Map<string, FakePlatform> } {
   const created = new Map<string, FakePlatform>();
-  const factories: PlatformFactories = {
-    [PROTOCOL.duckhunt42]: (id, credential) => {
-      const p = new FakePlatform(id, credential);
-      created.set(id, p);
-      return p;
-    },
-  };
+  const factories: PlatformFactories = Object.fromEntries(
+    protocols.map((protocol) => [
+      protocol,
+      (id: string, credential: RunnerCredential): FakePlatform => {
+        const p = new FakePlatform(id, credential, protocol);
+        created.set(id, p);
+        return p;
+      },
+    ]),
+  );
   return { factories, created };
 }

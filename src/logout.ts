@@ -12,10 +12,11 @@
 // - (t#495, M6.4) `logout <id>` hace lo mismo con OTRA plataforma: la desvincula en su server con su credencial y su
 //   protocolo, y borra solo esa credencial (su exposición, su techo y lo demás se quedan; `platforms remove` la
 //   quita entera). `logout` a secas (o `logout duckhunt`) es el de siempre.
-// - (0.49.0) lo que dice sale de messages.ts.
+// - (0.49.0) lo que dice sale de messages.ts. sin credencial de duckhunt, `logout` a secas no desvincula ninguna otra:
+//   dice cuáles hay vinculadas y cómo desvincular una (`logout <id>`).
 
 import path from 'node:path';
-import { configPath, loadConfigV2, loadStoredConfig, saveConfig, saveConfigV2, type RunnerCredential } from './config.js';
+import { configPath, loadConfigV2, loadStoredConfig, pairedPlatforms, saveConfig, saveConfigV2, type RunnerCredential } from './config.js';
 import { daemonLockHolder } from './daemon-lock.js';
 import { messages } from './messages.js';
 import { clearServerState } from './server-state.js';
@@ -89,6 +90,9 @@ export async function logoutCommand(id?: string): Promise<void> {
   const cfg = loadStoredConfig();
   if (!cfg?.baseUrl || !cfg.clientId || !cfg.refreshToken) {
     console.log(m.noCredential(configPath()));
+    const v2 = loadConfigV2();
+    const others = (v2 ? pairedPlatforms(v2) : []).map(([other]) => other);
+    if (others.length > 0) console.log(m.otherPlatforms(others.join(', ')));
     clearServerState(LEGACY_PLATFORM_ID);
     return;
   }

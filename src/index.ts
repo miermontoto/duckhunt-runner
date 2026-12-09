@@ -16,10 +16,11 @@
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
-// (0.49.0) lo que dicen `setup`, `login`, `status` y `logout` sale de messages.ts (inglés, o español con un locale `es`).
+// (0.49.0) `start` arranca también sin duckhunt con una plataforma v0 vinculada.
+// lo que dicen `setup`, `login`, `status` y `logout` sale de messages.ts (inglés, o español con un locale `es`).
 
 import { interactiveAuth, NO_BROWSER_FLAG } from './browser-open.js';
-import { configPath, DEFAULT_BASE_URL, loadConfig } from './config.js';
+import { configPath, DEFAULT_BASE_URL, loadDaemonConfig } from './config.js';
 import { acquireDaemonLock } from './daemon-lock.js';
 import { awaitHandoff } from './self-update.js';
 import { login, parseLoginArgs } from './oauth.js';
@@ -183,7 +184,7 @@ async function main(): Promise<void> {
 
 // el loop de claim (`start`, y `setup` en primer plano): el lock de un solo daemon y la salida con su código.
 async function startDaemon(verboseLog: boolean): Promise<void> {
-  const cfg = loadConfig();
+  const cfg = loadDaemonConfig();
   if (!cfg) {
     console.error(messages().start.noConfig(configPath()));
     process.exitCode = 1;

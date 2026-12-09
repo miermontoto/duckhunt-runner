@@ -11,14 +11,17 @@
 // siendo, byte a byte, el de siempre.
 // (t#440 P6) también kernel.yama.ptrace_scope (ptrace-scope.ts), la precondición de host de `token_isolation`.
 // (t#440 P7b) y el codex del PATH con su última `backends verify codex` guardada (sin medir nada).
-// (0.49.0) lo que dice sale de messages.ts, y lo que dijo el server de otra plataforma, con su nombre.
+// (0.49.0) lo que dice sale de messages.ts. una máquina solo de otras plataformas (sin duckhunt) enseña cada
+// plataforma vinculada con lo que dijo su server en vez del bloque de duckhunt, sin lo que solo es de duckhunt
+// (machine id, actualizar, mapa); con duckhunt, `status` dice lo de siempre. `status --platforms` no lista una duckhunt que nunca
+// se vinculó.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { concurrency, configPath, deprecatedRepoFlags, loadConfigV2, loadStoredConfig, REPO_FLAGS_DEPRECATED, type StoredConfig } from './config.js';
+import { concurrency, configPath, deprecatedRepoFlags, loadConfigV2, loadStoredConfig, pairedPlatforms, REPO_FLAGS_DEPRECATED, type StoredConfig } from './config.js';
 import { AUDIT_EVENT, DAY_MS, dayUsage, readAudit } from './audit.js';
 import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { PROTOCOL } from './platforms/platform.js';
@@ -143,9 +146,11 @@ export function platformsStatus(cfg: StoredConfig, findings: readonly RepoFindin
   const m = messages().status;
   const v2 = loadConfigV2();
   if (!v2) return [m.noPlatformsConfig];
-  const slots = concurrency(cfg.defaults, legacyMaxSlots());
+  const slots = concurrency(cfg.defaults, legacyMaxSlots(cfg));
   const day = readAudit(now - DAY_MS);
-  return Object.entries(v2.platforms).flatMap(([id, p]) => {
+  // duckhunt sale si alguna vez se vinculó (su url se queda tras un `logout`); en una máquina solo de otras, no.
+  const listed = Object.entries(v2.platforms).filter(([id]) => id !== LEGACY_PLATFORM_ID || cfg.baseUrl !== undefined);
+  return listed.flatMap(([id, p]) => {
     const legacy = id === LEGACY_PLATFORM_ID;
     const credentialId = legacy ? cfg.clientId : p.credential?.clientId;
     const baseUrl = legacy ? cfg.baseUrl : p.credential?.baseUrl;
@@ -182,8 +187,8 @@ export function platformsStatus(cfg: StoredConfig, findings: readonly RepoFindin
   });
 }
 
-// el tope de slots que fijó duckhunt en su último claim.
-const legacyMaxSlots = (): number | null => readServerState(LEGACY_PLATFORM_ID)?.runner?.maxSlots ?? null;
+// el tope de slots que fijó duckhunt en su último claim; solo con su credencial (sin ella no manda en el pool).
+const legacyMaxSlots = (cfg: StoredConfig): number | null => (cfg.clientId ? (readServerState(LEGACY_PLATFORM_ID)?.runner?.maxSlots ?? null) : null);
 
 // el bloque de duckhunt de `status`, el de siempre.
 function legacyStatus(cfg: StoredConfig): void {
@@ -194,10 +199,24 @@ function legacyStatus(cfg: StoredConfig): void {
   line(l.machine, `${cfg.machineId ?? m.noMachineId}${cfg.machineId && !ownedHere(cfg) ? m.otherHost(cfg.machineHost) : ''}`);
   if (cfg.clientId) describeServerState(readServerState(LEGACY_PLATFORM_ID), cfg.clientId).forEach((said) => console.log(said));
   line(l.model, m.model(m.modelDuckhunt, modelFallback(cfg)));
-  const fixed = legacyMaxSlots();
+  const fixed = legacyMaxSlots(cfg);
   line(l.slots, m.slotsLine(concurrency(cfg.defaults, fixed), fixed !== null));
   line(l.update, m.update(cfg.defaults.remoteUpdate === false));
   line(l.map, m.map(cfg.defaults.remoteRepoEdits === false));
+}
+
+// una máquina solo de otras plataformas: cada una con lo que dijo su server, sin lo que solo es de duckhunt (su
+// machine id, el pool que fija, sus actualizaciones y su mapa).
+function platformsOnlyStatus(cfg: StoredConfig, paired: readonly [string, PlatformConfig][]): void {
+  const m = messages().status;
+  const l = m.label;
+  line(l.runner, cfg.label ?? os.hostname());
+  paired.forEach(([id, p]) => {
+    line(l.platform, m.platformLine(id, p.name, p.credential!.baseUrl, p.credential!.clientId));
+    describeServerState(readServerState(id), p.credential!.clientId, Date.now(), id).forEach((said) => console.log(said));
+  });
+  line(l.model, m.model(m.modelPlatform, modelFallback(cfg)));
+  line(l.slots, m.slotsLine(concurrency(cfg.defaults, null), false));
 }
 
 const modelFallback = (cfg: StoredConfig): string => (cfg.defaults.model ? `${cfg.defaults.model} (defaults.model)` : messages().status.cliDefault);
@@ -218,8 +237,13 @@ export async function statusCommand(args: string[] = []): Promise<void> {
   const running = daemonLockHolder();
   line(l.running, running ? m.runningSince(running.pid, running.startedAt, running.config) : 'no');
   const cfg = loadStoredConfig();
+  const v2 = cfg ? loadConfigV2() : null;
+  // sin duckhunt (nunca vinculada) y con otra plataforma vinculada, la vista de esa máquina (ver cabecera).
+  const paired = cfg?.baseUrl === undefined && v2 ? pairedPlatforms(v2) : [];
+  const legacy = paired.length === 0;
   if (!cfg) console.log(m.noConfig(configPath()));
-  else legacyStatus(cfg);
+  else if (legacy) legacyStatus(cfg);
+  else platformsOnlyStatus(cfg, paired);
   const claude = await detectClaude();
   line(l.claude, claude.version ?? m.claudeMissing);
   if (claude.version) {
@@ -236,9 +260,11 @@ export async function statusCommand(args: string[] = []): Promise<void> {
   if (claude.version) {
     line(l.capabilities, announcedCapabilities({ hasAws: aws !== null, supported: claude.supported, claudeVersion: claude.version, bypassPermissions: canBypassPermissions(), remoteRepoEdits: cfg?.defaults.remoteRepoEdits, toolsetRender: cfg?.defaults.toolsetRender }).join(' '));
   }
-  line(l.scratch, scratchDir(LEGACY_PLATFORM_ID));
+  // las de duckhunt o, en una máquina solo de otras plataformas, las de cada una.
+  const homes = legacy ? [LEGACY_PLATFORM_ID] : paired.map(([id]) => id);
+  line(l.scratch, homes.map(scratchDir).join(', '));
   // los adjuntos que bajan las conversaciones (t#680): una carpeta por conversación, sin crearla.
-  line(l.attachments, m.attachmentsDir(attachmentsRoot(LEGACY_PLATFORM_ID)));
+  line(l.attachments, homes.map((id) => m.attachmentsDir(attachmentsRoot(id))).join(', '));
   if (!cfg) return;
   const repos = Object.entries(cfg.repos);
   line(l.repos, repos.length === 0 ? m.noRepos : '');
@@ -247,7 +273,7 @@ export async function statusCommand(args: string[] = []): Promise<void> {
     console.log(`  ${k} → ${r.path}${flags.length > 0 ? ` (${flags.join(', ')}: ${REPO_FLAGS_DEPRECATED})` : ''}`);
   });
   const findings = repoFindings(await scanRepos(cfg.repos, scrubEnv(process.env)));
-  line(l.warnings, m.warnings(findings.length, true));
+  line(l.warnings, m.warnings(findings.length, legacy));
   findings.forEach((f) => console.log(`  ⚠ ${describeFinding(f)}`));
   const accounts = Object.entries(cfg.aws);
   line(l.accounts, accounts.length === 0 ? m.noAccounts : '');
