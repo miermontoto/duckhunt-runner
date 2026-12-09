@@ -1,8 +1,8 @@
-// protocolo vendorizado (@duckhunt/runner-protocol, t#495 M3): el mismo candado que el test del server, sobre lo
-// que copió scripts/vendor-protocol.mjs. los fixtures de test/fixtures son los de su manifiesto (ni uno más ni uno
-// menos), el conjunto es el que versions.json fijó para la versión vendorizada, esa versión llega al mínimo que
-// este daemon entiende, y los módulos de src/vendor/runner-protocol son los que se copiaron: un retoque a mano se
-// nota (el cambio se hace en duckhunt y se vuelve a vendorizar).
+// protocolo vendorizado (t#495 M3; módulos de @platform/runner-protocol y fixtures de @duckhunt/runner-protocol desde
+// P1): el mismo candado que el test del server, sobre lo que copió scripts/vendor-protocol.mjs. los fixtures de
+// test/fixtures son los de su manifiesto (ni uno más ni uno menos), el conjunto es el que versions.json fijó para la
+// versión vendorizada, esa versión llega al mínimo que este daemon entiende, y los módulos de src/vendor/runner-protocol
+// son los que se copiaron: un retoque a mano se nota (el cambio se hace en platform y se vuelve a vendorizar).
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -26,7 +26,8 @@ interface Manifest {
 interface VendorRecord {
   version: string;
   contentHash: string;
-  commit: string | null;
+  modulesVersion: string;
+  commits: { modules: string | null; fixtures: string | null };
   files: Record<string, string>;
 }
 
@@ -69,7 +70,7 @@ test('la versión vendorizada llega al mínimo y su conjunto es el que versions.
 test('los módulos vendorizados son los copiados: un retoque a mano se nota', () => {
   const modules = fs.readdirSync(VENDOR).filter((f) => f.endsWith(MODULE_EXT)).sort();
   assert.deepEqual(modules, Object.keys(record.files).sort(), 'módulos de más o de menos en src/vendor/runner-protocol');
-  modules.forEach((m) => assert.equal(sha256(fs.readFileSync(new URL(m, VENDOR))), record.files[m], `${m} no es el vendorizado: cámbialo en duckhunt y vuelve a vendorizar`));
+  modules.forEach((m) => assert.equal(sha256(fs.readFileSync(new URL(m, VENDOR))), record.files[m], `${m} no es el vendorizado: cámbialo en platform y vuelve a vendorizar`));
 });
 
 // las listas a mano del script de vendorizar (t#440 P0): sus FIXTURE_SUBDIRS son los de este test y los del manifiesto, y
