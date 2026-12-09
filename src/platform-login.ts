@@ -12,7 +12,7 @@
 //   reservados. mismo id y mismo issuer = renovar la credencial (exposición, techo y cuota se quedan, y la nueva
 //   reemplaza a la vieja en el server con replacesClientId); otro issuer con el mismo id se rechaza antes del oauth.
 // - una nueva arranca sin nada expuesto, con el techo más bajo (DEFAULT_CEILING) y un slot.
-// - (0.49.0) lo que dice sale de messages.ts.
+// - (0.49.0) lo que dice sale de messages.ts; `setup <url> --as` (setup.ts) usa este mismo login.
 
 import path from 'node:path';
 import { configPath, loadConfigV2, loadStoredConfig, saveConfigV2, type RunnerCredential } from './config.js';
@@ -58,6 +58,16 @@ function fail(message: string): never {
 }
 const isFlag = (token: string | undefined): boolean => token?.startsWith(FLAG_PREFIX) ?? false;
 
+/** el id que sigue a --as, si lo hay: lo que no es un flag ni parece una url (eso queda para la url). */
+export const asIdOf = (next: string | undefined): string | null => (next !== undefined && !isFlag(next) && !URL_LIKE_RE.test(next) ? next : null);
+
+/** la base de una plataforma: https:// si no trae esquema, sin la barra final, y en https salvo en loopback. lanza si no. */
+export function platformBaseOf(input: string): string {
+  const raw = (SCHEME_RE.test(input) ? input : `${HTTPS_PREFIX}${input}`).replace(/\/+$/, '');
+  const url = urlOf(raw);
+  return url && isSecureOrLoopback(url) ? raw : fail(messages().platformLogin.notSecure(raw));
+}
+
 /** los argumentos de un `login` de plataforma (lleva --as); null = el `login` de siempre. lanza con el uso. */
 export function parsePlatformLoginArgs(rest: readonly string[]): PlatformLoginArgs | null {
   if (!rest.includes(PLATFORM_LOGIN_FLAG.as)) return null;
@@ -67,7 +77,11 @@ export function parsePlatformLoginArgs(rest: readonly string[]): PlatformLoginAr
     const token = rest[i]!;
     const next = rest[i + 1];
     if (token === PLATFORM_LOGIN_FLAG.as) {
-      if (next !== undefined && !isFlag(next) && !URL_LIKE_RE.test(next)) parsed.id = rest[++i]!;
+      const id = asIdOf(next);
+      if (id !== null) {
+        parsed.id = id;
+        i++;
+      }
     } else if (token === PLATFORM_LOGIN_FLAG.name) {
       if (next === undefined || isFlag(next)) fail(usage());
       parsed.name = rest[++i]!;
@@ -80,10 +94,7 @@ export function parsePlatformLoginArgs(rest: readonly string[]): PlatformLoginAr
     }
   }
   if (parsed.url === undefined) return fail(usage());
-  const raw = (SCHEME_RE.test(parsed.url) ? parsed.url : `${HTTPS_PREFIX}${parsed.url}`).replace(/\/+$/, '');
-  const url = urlOf(raw);
-  if (!url || !isSecureOrLoopback(url)) fail(messages().platformLogin.notSecure(raw));
-  return { baseUrl: raw, id: parsed.id, ...(parsed.name ? { name: parsed.name } : {}), trusted: parsed.trusted };
+  return { baseUrl: platformBaseOf(parsed.url), id: parsed.id, ...(parsed.name ? { name: parsed.name } : {}), trusted: parsed.trusted };
 }
 
 /** el id que se deriva del host del issuer (null si no sale uno válido y libre). */
@@ -144,8 +155,8 @@ async function loginTarget(base: string, trusted: boolean): Promise<LoginTarget>
 }
 
 /** `login <url> --as [id]`: discovery, oauth y la plataforma en la config (ver cabecera). `auth` = navegador y code
- *  pegado (browser-open.ts::interactiveAuth); sin él, solo el code pegado. lanza con el motivo. */
-export async function platformLogin(args: PlatformLoginArgs, ask?: AskCode, auth: Pick<AuthorizeOptions, 'browser' | 'paste'> = {}): Promise<void> {
+ *  pegado (browser-open.ts::interactiveAuth); sin él, solo el code pegado. devuelve su id. lanza con el motivo. */
+export async function platformLogin(args: PlatformLoginArgs, ask?: AskCode, auth: Pick<AuthorizeOptions, 'browser' | 'paste'> = {}): Promise<string> {
   const m = messages();
   if (args.id !== null) checkId(args.id);
   const base = args.baseUrl;
@@ -191,4 +202,5 @@ export async function platformLogin(args: PlatformLoginArgs, ask?: AskCode, auth
   if (target.protocol === PROTOCOL.duckhunt42) console.warn(out.duckhuntContract(id));
   const daemon = daemonLockHolder();
   if (daemon?.config === path.resolve(configPath())) console.log(out.daemonPicksUp(daemon.pid));
+  return id;
 }

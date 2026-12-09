@@ -16,7 +16,7 @@
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
-// (0.49.0) `start` arranca también sin duckhunt con una plataforma v0 vinculada.
+// (0.49.0) `start` arranca también sin duckhunt con una plataforma v0 vinculada, y `setup <url> --as <id>` vincula una.
 // lo que dicen `setup`, `login`, `status` y `logout` sale de messages.ts (inglés, o español con un locale `es`).
 
 import { interactiveAuth, NO_BROWSER_FLAG } from './browser-open.js';
@@ -52,6 +52,7 @@ const USAGE = `duckhunt-runner — daemon local de agent runs
 
 uso:
   duckhunt-runner setup [base-url]           alta guiada: conecta, mapea repos y lo deja en marcha (\`setup --help\`)
+  duckhunt-runner setup <url> --as [id]      lo mismo con otra plataforma (sin repos ni aws)
   duckhunt-runner login [base-url] [label] [--no-browser]
                                             conecta el runner (abre el navegador y vuelve solo, o pega el código)
                                             sin base-url apunta a ${DEFAULT_BASE_URL}

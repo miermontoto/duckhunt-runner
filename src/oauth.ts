@@ -99,6 +99,9 @@ async function postToken(tokenUrl: string, form: Record<string, string>): Promis
   return body as TokenResponse;
 }
 
+/** ¿un argumento es la instancia y no una etiqueta? con esquema, o un host con punto o puerto. */
+export const looksLikeUrl = (token: string): boolean => /^https?:\/\//i.test(token) || /[.:]/.test(token);
+
 /**
  * argumentos de `login`: ambos posicionales son opcionales. el primero es la instancia si parece
  * una url (esquema, o un host con punto o puerto) y si no es la etiqueta, para que `login` a secas
@@ -106,7 +109,7 @@ async function postToken(tokenUrl: string, form: Record<string, string>): Promis
  */
 export function parseLoginArgs(rest: string[]): { baseUrl: string; label?: string } {
   const [first, second] = rest;
-  if (first === undefined || !(/^https?:\/\//i.test(first) || /[.:]/.test(first))) {
+  if (first === undefined || !looksLikeUrl(first)) {
     return { baseUrl: DEFAULT_BASE_URL, label: first };
   }
   return { baseUrl: /^https?:\/\//i.test(first) ? first : `https://${first}`, label: second };

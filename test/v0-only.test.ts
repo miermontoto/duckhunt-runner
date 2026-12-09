@@ -1,8 +1,8 @@
 // una máquina solo de otras plataformas (0.49.0): sin las claves de duckhunt el daemon arranca si hay una plataforma v0
 // vinculada y no supervisa duckhunt (ni su cable, ni el pool, ni sus actualizaciones, ni sus comandos de repos); un
 // `login` lo da de alta en caliente. sin ninguna de las dos, `start` dice cómo vincular una. con duckhunt, todo como
-// antes. y `status` y `logout` en esa máquina. el arranque de punta a punta contra un server v0 de verdad está en
-// platform-v0.test.ts.
+// antes. y `setup <url> --as [id]`, `status` y `logout` en esa máquina. el arranque de punta a punta contra un server
+// v0 de verdad está en platform-v0.test.ts.
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -18,6 +18,7 @@ import { CLAIM_RESULT, PROTOCOL, type ClaimResult } from '../src/platforms/platf
 import type { RepoCommandResult } from '../src/repo-commands.js';
 import { UPDATE_MODE, type SelfUpdater } from '../src/self-update.js';
 import type { RunnerBlock } from '../src/server-state.js';
+import { parseSetupArgs } from '../src/setup.js';
 import { internals, type DaemonInternals } from './daemon-harness.js';
 import { fakeFactories, IDLE, type FakePlatform } from './fake-platform.js';
 import { SPANISH_ENV } from './locale.js';
@@ -204,4 +205,22 @@ test('cli con duckhunt: `status` dice lo de siempre, en español con un locale `
     'cuentas aws: ninguna mapeada (`aws add <account-id> <profile>`)',
   ].forEach((line) => assert.ok(lines(es.stdout).includes(line), `${line}\n---\n${es.stdout}`));
   assert.ok(!es.stdout.includes('plataforma:'), 'las otras plataformas, en `status --platforms`');
+});
+
+test('setup <url> --as [id]: la url es obligatoria, el id opcional (el de su issuer) y sin repos que mapear; sin --as, el de siempre', () => {
+  assert.deepEqual(parseSetupArgs(['https://jevi.mier.info', '--as', 'jevi']), { baseUrl: 'https://jevi.mier.info', yes: false, platform: { id: 'jevi', trusted: false } });
+  assert.deepEqual(parseSetupArgs(['jevi.mier.info/', 'portatil', '--as', '--trusted', '-y', '--no-service', '--no-repos', '--no-browser']), {
+    baseUrl: 'https://jevi.mier.info',
+    yes: true,
+    name: 'portatil',
+    service: false,
+    platform: { id: null, trusted: true },
+  });
+  assert.deepEqual(parseSetupArgs(['--as', 'http://127.0.0.1:4000']).platform, { id: null, trusted: false }, 'una url tras --as no es el id');
+  assert.equal(parseSetupArgs(['--as', 'dev', 'http://127.0.0.1:4000']).baseUrl, 'http://127.0.0.1:4000', 'http solo en loopback');
+  [['--as', 'jevi'], ['portatil', '--as'], ['jevi.test', '--as', 'jevi', '--repos', '~/dev'], ['jevi.test', '--trusted']].forEach((args) =>
+    assert.throws(() => parseSetupArgs(args), /setup <url> --as \[id\]/, args.join(' ')),
+  );
+  assert.throws(() => parseSetupArgs(['http://jevi.test', '--as', 'jevi']), /https/);
+  assert.deepEqual(parseSetupArgs(['dh.example.com']), { baseUrl: 'https://dh.example.com', yes: false });
 });
