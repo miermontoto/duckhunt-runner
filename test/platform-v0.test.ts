@@ -4,7 +4,8 @@
 // recursos de sus grants, y rechazo entero si un grant no se puede servir. los 109 claims v0 de los fixtures se
 // aplican y su render solo difiere de las listas del server en lo explicado. y de punta a punta contra un server v0
 // de verdad (http en 127.0.0.1): discovery → claim → lease → events → result, un result duplicado sin reintentos y
-// un cancel atendido en un latido.
+// un cancel atendido en un latido. (0.49.0) y una máquina solo de esa plataforma, sin las claves de duckhunt: el daemon
+// arranca (run()) sin cable duckhunt-42, reclama, ejecuta y publica el result.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { detectClaude, type ClaudeInfo } from '../src/claude.js';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, loadDaemonConfig } from '../src/config.js';
+import { RunnerDaemon } from '../src/daemon.js';
 import { allRunConfigDirs } from '../src/paths.js';
 import { CLAIM_REJECT, claimOfV0, ClaimRejectedError, type V0Enforcement } from '../src/platforms/claim-v0.js';
 import { parseDiscovery } from '../src/platforms/discovery.js';
@@ -324,17 +326,24 @@ const e2eRun = (prompt: string) => (url: string): Obj => {
   return run;
 };
 
-async function daemonFor(server: FakeV0, slug: string): Promise<{ d: DaemonInternals; sup: SupervisorInternals; dir: string }> {
+// la config del caso, con beta en el server; `legacy` añade la credencial de duckhunt (falsa: nunca se le habla).
+function writeCase(server: FakeV0, slug: string, legacy: boolean): string {
   const dir = path.join(root, slug);
   fs.mkdirSync(dir);
   const configFile = path.join(dir, 'runner.json');
   const ceiling = { shell: 'read', fsWrite: false, memory: false, web: true, vcsPush: false, access: { repo: 'read' } };
   const beta = { protocol: 'agent-runner/0', credential: { baseUrl: server.url, clientId: 'b1', refreshToken: 'rb' }, expose: {}, ceiling };
+  const duckhunt = legacy ? { baseUrl: 'https://duckhunt.invalid', clientId: 'c1', refreshToken: 'r1' } : {};
   // canal legacy (t#652): el claude falso lee el prompt del argv; lo endurecido lo cubre el spawn-plan.
-  const cfg = { baseUrl: 'https://duckhunt.invalid', clientId: 'c1', refreshToken: 'r1', label: 'fa', repos: {}, aws: {}, defaults: { claudeTokenChannel: 'legacy' as const }, version: 2, platforms: { beta } };
+  const cfg = { ...duckhunt, label: 'fa', repos: {}, aws: {}, defaults: { claudeTokenChannel: 'legacy' as const }, version: 2, platforms: { beta } };
   fs.writeFileSync(configFile, JSON.stringify(cfg), { mode: 0o600 });
   process.env.DUCKHUNT_RUNNER_CONFIG = configFile;
   process.env.DUCKHUNT_RUNNER_HOME = path.join(dir, 'home');
+  return dir;
+}
+
+async function daemonFor(server: FakeV0, slug: string): Promise<{ d: DaemonInternals; sup: SupervisorInternals; dir: string }> {
+  const dir = writeCase(server, slug, true);
   const d = internals(loadConfig()!);
   await d.reloadConfig();
   // lo que hace run() al arrancar, sin el loop ni las señales.
@@ -411,6 +420,33 @@ test('de punta a punta: un cancel de la plataforma mata el run en un latido y el
     const result = server.seen.find((s) => s.path.endsWith('/result'))!.body;
     assert.equal(result.status, 'canceled');
   } finally {
+    await server.close();
+  }
+});
+
+test('una máquina solo de esta plataforma (0.49.0): sin las claves de duckhunt, el daemon arranca, reclama, ejecuta y publica el result', async (t) => {
+  const logs: string[] = [];
+  t.mock.method(console, 'log', (line: unknown) => void logs.push(String(line)));
+  t.mock.method(console, 'warn', () => {});
+  const server = await fakeV0(e2eRun('mira qué falla'));
+  const dir = writeCase(server, 'v0-only', false);
+  const daemon = new RunnerDaemon(loadDaemonConfig()!);
+  const d = daemon as unknown as DaemonInternals;
+  assert.equal(d.supervisors.size, 0, 'sin credencial de duckhunt no hay cable duckhunt-42');
+  const running = daemon.run();
+  try {
+    await waitFor(() => server.seen.some((s) => s.path.endsWith('/result')));
+    assert.ok(d.supervisors.has('beta') && !d.supervisors.has('duckhunt'));
+    assert.ok(logs.some((l) => l.includes(`· fa → beta ${server.url} (`)), 'el arranque dice adónde reclama');
+    const result = server.seen.find((s) => s.path.endsWith('/result'))!.body;
+    assert.deepEqual([result.segment, result.status, result.result], [1, 'done', 'hecho']);
+    assert.equal(spawnsOf(dir).length, 1, 'un claude para el run');
+    const stored = JSON.parse(fs.readFileSync(path.join(dir, 'runner.json'), 'utf8')) as Obj;
+    assert.ok(!('baseUrl' in stored) && !('clientId' in stored) && !('machineId' in stored), 'ni una credencial ni un machine id de duckhunt');
+    assert.equal((stored.platforms as Record<string, Obj>).beta!.protocol, 'agent-runner/0');
+  } finally {
+    daemon.stop();
+    assert.equal(await running, 0);
     await server.close();
   }
 });

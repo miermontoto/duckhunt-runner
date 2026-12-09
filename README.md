@@ -95,6 +95,9 @@ default answer to every question (so it maps every account reached by a single p
 service); without a terminal it does the same.
 Running `setup` again is safe, and it is how you move the service to a new version.
 
+What `setup`, `login`, `status` and `logout` print is in English, or in Spanish when the first of
+`LC_ALL`, `LC_MESSAGES` and `LANG` that is set starts with `es` (0.49.0 or later; before, always Spanish).
+
 Step by step, the same thing is three commands:
 
 ```sh
@@ -107,7 +110,7 @@ Every command:
 
 | Command | What it does |
 | --- | --- |
-| `setup [base-url] [flags]` | The guided setup above (0.28.0 or later). |
+| `setup [base-url] [flags]` | The guided setup above (0.28.0 or later). `setup <url> --as [id]` sets up a machine for another platform only (0.49.0 or later; see [A machine for another platform only](#a-machine-for-another-platform-only-0490-or-later)). |
 | `login [base-url] [label] [--no-browser]` | Connects the daemon to your account. Opens the browser and, once you approve, comes back by itself through a one-off listener on `127.0.0.1` (0.28.0 or later); you can always paste the code duckhunt shows instead, which is what works over SSH or with the browser on another computer. With no browser to open (no display, an SSH session) or `--no-browser`, it only asks for the code. Defaults to `https://duckhunt.info`; pass a URL for another instance (`https://` is assumed if you omit the scheme). Both arguments are optional — an argument that does not look like a URL is taken as the label, which distinguishes machines if you run more than one. A running daemon switches to the new credential before its next claim; one connected to another instance keeps it until you restart it. |
 | `repos discover [dir]` | Scans a directory for git checkouts and maps each one by its `origin` remote, so an agent can read the code behind an alarm. Add `--dry-run` to see what it would map. Only the `workspace/slug` key reaches the server. A repo checked out in more than one directory is mapped to the folder named like its slug, or else to the one with the most recent commit (0.42.0 or later; before, it was listed but not mapped). duckhunt then shows it as a duplicate, and you can switch its folder from the machine's mapped repos, or here with `repos add`. |
 | `repos list\|add\|remove` | Manage that map by hand: `repos add <workspace/slug> <path>`. `list` and `add` show each repo's health warnings (see below). |
@@ -116,10 +119,10 @@ Every command:
 | `aws list\|remove` | Manage the AWS map. |
 | `resource list\|add\|remove\|check [repo\|aws\|browser]` | The same maps by resource type (0.13.0 or later): `repos`, `aws` and `browser` are its `repo`, `aws` and `browser` types, with the same output and exit codes (`resource discover repo\|aws` is `repos\|aws discover`). `resource add aws default <profile> [region]` maps the machine's default AWS identity (see [AWS accounts](#aws-accounts-0110-or-later)). `resource check` prints the repo and browser warnings and exits 1 if one blocks runs. |
 | `browser login\|list\|check\|remove` | Browser sessions saved on this machine (0.13.0 or later; see [Browser sessions](#browser-sessions-0130-or-later)). |
-| `status [--platforms]` | Reports whether a daemon is running, this machine's kit (Claude version, which credential it will use, AWS profiles and mapped repos) and what duckhunt last said about this machine (see [Machines](#machines-and-credentials)). Run this first when something does not work. `--platforms` shows each platform instead (see [Platforms](#platforms-0130-or-later)). |
-| `logout [id]` | Unpairs this machine from duckhunt and deletes its credential from the config file (0.11.0 or later; see [Machines](#machines-and-credentials)). With an id, does the same for another platform. |
+| `status [--platforms]` | Reports whether a daemon is running, this machine's kit (Claude version, which credential it will use, AWS profiles and mapped repos) and what duckhunt last said about this machine (see [Machines](#machines-and-credentials)). Run this first when something does not work. `--platforms` shows each platform instead (see [Platforms](#platforms-0130-or-later)). On a machine with no duckhunt credential, plain `status` shows each paired platform in place of duckhunt (0.49.0 or later). |
+| `logout [id]` | Unpairs this machine from duckhunt and deletes its credential from the config file (0.11.0 or later; see [Machines](#machines-and-credentials)). With an id, does the same for another platform. Without a duckhunt credential, it lists the paired platforms to unpair one by id (0.49.0 or later). |
 | `login <url> --as [id]`, `platforms …`, `audit …` | Add and manage other platforms, and read what each one ran here (0.13.0 or later; see [Platforms](#platforms-0130-or-later)). |
-| `start [--verbose]` | Starts the claim loop. |
+| `start [--verbose]` | Starts the claim loop. With no duckhunt credential it also starts if an `agent-runner/0` platform is paired (0.49.0 or later). |
 | `service install\|remove` | Installs the daemon as a service of your session (systemd user unit on Linux, launchd agent on macOS) and starts it, or stops and removes it (0.28.0 or later; see [Keeping it running](#keeping-it-running)). |
 | `run [flags] "<prompt>"` | Runs an agent on this machine with no server (0.13.0 or later; see [Local runs](#local-runs-runner-run-0130-or-later)). `run` with no prompt still starts the daemon, with a deprecation warning. |
 
@@ -146,6 +149,32 @@ rereads the config every few seconds, even while all its slots are busy. Each co
 daemon itself when it rotates its token, rewrites only its own keys and replaces the file in one
 step, so nothing undoes another's change. If the file does not parse (a hand edit in progress), the
 daemon keeps the config it has and says so.
+
+### A machine for another platform only (0.49.0 or later)
+
+A machine does not need a duckhunt account to work for another platform (see
+[Platforms](#platforms-0130-or-later)). Give `setup` the platform's URL and `--as`:
+
+```sh
+npx duckhunt-runner@latest setup https://jevi.mier.info --as jevi
+```
+
+It runs three steps: requirements, connect (the platform's discovery document, then the same browser
+approval or pasted code as `login <url> --as`) and keep it running. There are no repo or AWS steps: a
+new platform sees nothing of this machine until you expose it (see [Adding one](#adding-one)). The id
+after `--as` is optional (without one it is derived from the platform's host), and `--name`,
+`--trusted`, `--service | --no-service`, `--yes` and `--no-browser` work as above.
+
+The daemon then claims from that platform alone. Without a duckhunt credential it never talks to
+duckhunt, so what only duckhunt sends does not apply: the slot limit set from duckhunt (the pool is
+`defaults.maxConcurrent`), updates started from duckhunt (run `setup` again to move the service to a
+new version) and repo map edits. `status` shows each paired platform and what its server last said,
+and a later `login` adds duckhunt without a restart. Before 0.49.0 the daemon refused to start without
+a duckhunt credential.
+
+Installing the service restarts it, which stops any runs in progress, so `setup` warns you when the
+service is already running. To add a platform to a machine that is already working, use
+`login <url> --as <id>` instead: the running daemon picks it up within a few seconds.
 
 ### Repo health
 
@@ -884,7 +913,8 @@ duckhunt.
 
 duckhunt is the built-in platform: `login` and `logout` without an id are still the duckhunt ones,
 and it keeps its current protocol (`duckhunt-42`) even against a duckhunt that already publishes the
-new one. Other platforms speak `agent-runner/0`, an open protocol they describe at
+new one. It is optional: a machine can work for other platforms only (0.49.0 or later; see
+[A machine for another platform only](#a-machine-for-another-platform-only-0490-or-later)). Other platforms speak `agent-runner/0`, an open protocol they describe at
 `/.well-known/agent-runner`. Each one gets its own credential, its own state directory and its own
 worktrees (`<checkout>/.runner/worktrees/<id>/`), and sees only what you expose to it.
 

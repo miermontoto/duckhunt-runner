@@ -6,7 +6,7 @@ import type { ClaimResponse } from '../src/claim.js';
 import type { ClaudeDriver } from '../src/backends/claude/claude-driver.js';
 import type { DriverRegistry } from '../src/backends/driver-registry.js';
 import type { ClaudeInfo } from '../src/claude.js';
-import type { RunnerConfig } from '../src/config.js';
+import type { StoredConfig } from '../src/config.js';
 import { RunnerDaemon, type DaemonOptions } from '../src/daemon.js';
 import { LEGACY_PLATFORM_ID } from '../src/paths.js';
 import type { Platform, RunProgressExtra, RunSegment } from '../src/platforms/platform.js';
@@ -40,7 +40,7 @@ export interface DaemonInternals {
   exitCode: number;
 }
 
-export const internals = (cfg: RunnerConfig, opts?: DaemonOptions): DaemonInternals => new RunnerDaemon(cfg, opts) as unknown as DaemonInternals;
+export const internals = (cfg: StoredConfig, opts?: DaemonOptions): DaemonInternals => new RunnerDaemon(cfg, opts) as unknown as DaemonInternals;
 
 export const legacyOf = (d: DaemonInternals): SupervisorInternals => d.supervisors.get(LEGACY_PLATFORM_ID)!;
 

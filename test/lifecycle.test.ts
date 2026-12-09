@@ -23,6 +23,10 @@ import { awsCommand } from '../src/aws.js';
 import { readServerState, writeServerState } from '../src/server-state.js';
 import { LEGACY_PLATFORM_ID, serverStatePath } from '../src/paths.js';
 import { internals, legacyDaemon, type LegacyDaemon } from './daemon-harness.js';
+import { pinSpanish } from './locale.js';
+
+// sus textos, en español.
+pinSpanish();
 
 const BASE = 'https://duckhunt.test';
 const HOST = 'fa';

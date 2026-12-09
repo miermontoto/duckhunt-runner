@@ -10,6 +10,10 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, test, type TestContext } from 'node:test';
 import { configPath } from '../src/config.js';
 import { login, parsePastedCode, type AskCode } from '../src/oauth.js';
+import { pinSpanish } from './locale.js';
+
+// sus textos, en español.
+pinSpanish();
 
 const BASE = 'https://duckhunt.test';
 const OOB = `${BASE}/oauth/authorized`;
