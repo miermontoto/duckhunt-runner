@@ -12,10 +12,12 @@
 // - (t#495, M6.4) `logout <id>` hace lo mismo con OTRA plataforma: la desvincula en su server con su credencial y su
 //   protocolo, y borra solo esa credencial (su exposición, su techo y lo demás se quedan; `platforms remove` la
 //   quita entera). `logout` a secas (o `logout duckhunt`) es el de siempre.
+// - (0.49.0) lo que dice sale de messages.ts.
 
 import path from 'node:path';
 import { configPath, loadConfigV2, loadStoredConfig, saveConfig, saveConfigV2, type RunnerCredential } from './config.js';
 import { daemonLockHolder } from './daemon-lock.js';
+import { messages } from './messages.js';
 import { clearServerState } from './server-state.js';
 import { LEGACY_PLATFORM_ID } from './paths.js';
 import { Duckhunt42Platform } from './platforms/duckhunt42.js';
@@ -46,29 +48,29 @@ export function unpairPlatform(id: string, credential: RunnerCredential, protoco
 
 /** lo que dijo el server al desvincular la plataforma `id`, para la cli (`logout <id>`, `platforms remove`). */
 export function reportUnpair(id: string, outcome: UnpairOutcome | null, protocol: string | undefined): void {
-  if (outcome === null) console.warn(`aviso: este runner no habla el protocolo de ${id} (${protocol ?? 'sin protocolo'}): desvincúlala en la plataforma`);
-  else if (outcome.kind === 'unsupported') console.warn(`aviso: ${id} no sabe desvincular desde la máquina: desvincúlala en la plataforma`);
-  else if (outcome.kind === 'gone') console.log(`la credencial de ${id} ya no valía (desvinculada, revocada o caducada)`);
-  else console.log(`${id} desvinculada${outcome.canceled > 0 ? `: ${outcome.canceled} run(s) en marcha cancelado(s)` : ''}`);
+  const m = messages().logout;
+  if (outcome === null) console.warn(m.notSpoken(id, protocol ?? m.noProtocol));
+  else if (outcome.kind === 'unsupported') console.warn(m.cannotUnpair(id));
+  else if (outcome.kind === 'gone') console.log(m.gone(id));
+  else console.log(m.unpaired(id, outcome.canceled));
 }
 
 // `logout <id>` de una plataforma que no es duckhunt (ver cabecera).
 async function platformLogout(id: string): Promise<void> {
+  const m = messages().logout;
   const platform = loadConfigV2()?.platforms[id];
   if (!platform) {
-    console.error(`no hay ninguna plataforma ${id} en ${configPath()} (\`duckhunt-runner platforms list\`)`);
+    console.error(m.noSuchPlatform(id, configPath()));
     process.exitCode = 1;
     return;
   }
   if (!platform.credential) {
-    console.log(`${id} no tiene credencial en ${configPath()}: nada que desvincular`);
+    console.log(m.platformNoCredential(id, configPath()));
     clearServerState(id);
     return;
   }
   const daemon = daemonLockHolder();
-  if (daemon?.config === path.resolve(configPath())) {
-    console.warn(`aviso: el daemon en marcha (pid ${daemon.pid}) deja de reclamar para ${id} en su próxima llamada`);
-  }
+  if (daemon?.config === path.resolve(configPath())) console.warn(m.daemonStopsClaiming(daemon.pid, id));
   const outcome = await (unpairPlatform(id, platform.credential, platform.protocol) ?? Promise.resolve(null));
   saveConfigV2((cfg) => {
     const current = cfg.platforms[id];
@@ -78,31 +80,24 @@ async function platformLogout(id: string): Promise<void> {
   });
   clearServerState(id);
   reportUnpair(id, outcome, platform.protocol);
-  console.log(`credencial de ${id} borrada de ${configPath()} (su exposición y su techo se quedan). \`duckhunt-runner login <url> --as ${id}\` para volver a vincularla.`);
+  console.log(m.platformDeleted(id, configPath()));
 }
 
 export async function logoutCommand(id?: string): Promise<void> {
   if (id !== undefined && id !== LEGACY_PLATFORM_ID) return platformLogout(id);
+  const m = messages().logout;
   const cfg = loadStoredConfig();
   if (!cfg?.baseUrl || !cfg.clientId || !cfg.refreshToken) {
-    console.log(`sin credencial en ${configPath()}: nada que desvincular`);
+    console.log(m.noCredential(configPath()));
     clearServerState(LEGACY_PLATFORM_ID);
     return;
   }
   const daemon = daemonLockHolder();
-  if (daemon?.config === path.resolve(configPath())) {
-    console.warn(`aviso: el daemon en marcha (pid ${daemon.pid}) se detendrá en su próxima llamada al server`);
-  }
+  if (daemon?.config === path.resolve(configPath())) console.warn(m.daemonWillStop(daemon.pid));
   const outcome = await unpairOnServer({ baseUrl: cfg.baseUrl, clientId: cfg.clientId, refreshToken: cfg.refreshToken });
   wipeCredential();
-  if (outcome.kind === 'unsupported') {
-    console.warn(`aviso: ${cfg.baseUrl} no sabe desvincular desde la máquina (anterior a duckhunt-runner 0.11): desvincúlala en Ajustes → Agentes → Máquinas`);
-  } else if (outcome.kind === 'gone') {
-    console.log('la credencial ya no valía (desvinculada desde duckhunt, revocada o caducada)');
-  } else if (outcome.canceled > 0) {
-    console.log(`desvinculada de ${cfg.baseUrl}: ${outcome.canceled} run(s) en marcha cancelado(s)`);
-  } else {
-    console.log(`desvinculada de ${cfg.baseUrl}`);
-  }
-  console.log(`credencial borrada de ${configPath()} (mapas y defaults se quedan). \`duckhunt-runner login\` para volver a vincularla.`);
+  if (outcome.kind === 'unsupported') console.warn(m.legacyUnsupported(cfg.baseUrl));
+  else if (outcome.kind === 'gone') console.log(m.legacyGone);
+  else console.log(m.legacyUnpaired(cfg.baseUrl, outcome.canceled));
+  console.log(m.legacyDeleted(configPath()));
 }

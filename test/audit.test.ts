@@ -24,6 +24,7 @@ import { platformsStatus } from '../src/status.js';
 import { internals, legacyOf, setClaudeInfo, type DaemonInternals, type SupervisorInternals } from './daemon-harness.js';
 import { fakeFactories, type FakePlatform } from './fake-platform.js';
 import { replayBody, writeFakeClaude } from './fakes/fake-claude.js';
+import { SPANISH_ENV, withEnv } from './locale.js';
 
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
 // lo que nunca puede acabar en la auditoría.
@@ -260,7 +261,7 @@ test('cli `audit`: tabla, jsonl y filtros por plataforma y desde cuándo; uso co
   assert.equal(parseSince('mañana', now), null);
 });
 
-test('`status --platforms`: cada plataforma con su estado, lo que dijo su server, su cuota, su techo, lo expuesto y sus 24 h', () => {
+test('`status --platforms`: cada plataforma con su estado, lo que dijo su server, su cuota, su techo, lo expuesto y sus 24 h', async () => {
   const now = Date.now();
   write({ beta: entry('beta', { paused: true, runsPerDay: 5, slots: 1, expose: { repo: ['org/api'] } }) });
   writeServerState({ at: now - 60_000, baseUrl: 'https://duckhunt.test', clientId: 'c1', state: null, runner: null, kept: null }, 'duckhunt');
@@ -268,7 +269,8 @@ test('`status --platforms`: cada plataforma con su estado, lo que dijo su server
   const log = new AuditLog();
   log.append(claimedRecord({ platform: 'beta', protocol: 'duckhunt-42', at: now - 1000 }, claim, { grants: [], toolset: null, attestations: [] }));
   log.append(closedRecord({ platform: 'beta', protocol: 'duckhunt-42', at: now }, claim, { startedAt: now - 1000, lockWaitMs: 0, materialized: [], report: { status: 'failed', costUsd: 0.25 }, toolsByName: {}, code: 'exit_code' }));
-  const lines = platformsStatus(loadStoredConfig()!, [{ issue: { repo: 'org/api', kind: 'missing' }, detail: 'org/api: el checkout no existe' }], now);
+  // sus textos, en español (solo aquí: el resto del fichero lanza runs).
+  const lines = await withEnv(SPANISH_ENV, () => platformsStatus(loadStoredConfig()!, [{ issue: { repo: 'org/api', kind: 'missing' }, detail: 'org/api: el checkout no existe' }], now));
   const at = (prefix: string): number => lines.findIndex((l) => l.startsWith(prefix));
   assert.ok(at('duckhunt · duckhunt-42 · https://duckhunt.test · credencial sí · trusted') >= 0, lines.join('\n'));
   assert.ok(lines.includes('  estado: activa'));

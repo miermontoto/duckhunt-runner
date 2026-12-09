@@ -23,6 +23,7 @@ import { platformsCommand } from '../src/platforms-cli.js';
 import { RUN_EXIT, runCommand, type RunIo } from '../src/run-cli.js';
 import { fakeFactories } from './fake-platform.js';
 import { writeFakeClaude } from './fakes/fake-claude.js';
+import { SPANISH_ENV } from './locale.js';
 
 const execFileP = promisify(execFile);
 const HOLD_POLL_MS = 50;
@@ -349,7 +350,7 @@ test('platforms expose local: crea su entrada con los valores por defecto; el fe
 
 test('`run` sin prompt sigue siendo `start` (con aviso de obsoleto); `run --help`, el uso', async () => {
   fs.rmSync(configPath(), { force: true });
-  const bare = await execFileP(process.execPath, [INDEX_JS, 'run'], { env: process.env }).then(
+  const bare = await execFileP(process.execPath, [INDEX_JS, 'run'], { env: { ...process.env, ...SPANISH_ENV } }).then(
     () => null,
     (err: { code: number; stderr: string }) => err,
   );

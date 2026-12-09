@@ -16,6 +16,7 @@
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
+// (0.49.0) lo que dicen `setup`, `login`, `status` y `logout` sale de messages.ts (inglés, o español con un locale `es`).
 
 import { interactiveAuth, NO_BROWSER_FLAG } from './browser-open.js';
 import { configPath, DEFAULT_BASE_URL, loadConfig } from './config.js';
@@ -40,7 +41,8 @@ import { conformanceCommand } from './conformance/conformance-cli.js';
 import { backendsCommand } from './backends/codex/verify/codex-verify-cli.js';
 import { PROBE_WORKER_SUBCOMMAND, probeWorkerCommand } from './conformance/probe-worker.js';
 import { serviceCommand } from './service.js';
-import { SETUP_USAGE, setupCommand } from './setup.js';
+import { setupCommand, setupUsage } from './setup.js';
+import { messages } from './messages.js';
 import { runnerVersion } from './version.js';
 
 const VERBOSE_FLAG = '--verbose';
@@ -85,7 +87,7 @@ async function main(): Promise<void> {
   }
   if (cmd === 'setup') {
     if (rest.includes('--help') || rest.includes('-h')) {
-      console.log(SETUP_USAGE);
+      console.log(setupUsage());
       return;
     }
     if ((await setupCommand(rest)).foreground) await startDaemon(false);
@@ -183,7 +185,7 @@ async function main(): Promise<void> {
 async function startDaemon(verboseLog: boolean): Promise<void> {
   const cfg = loadConfig();
   if (!cfg) {
-    console.error(`sin config (${configPath()}): ejecuta \`duckhunt-runner setup\` o \`duckhunt-runner login <base-url>\` primero`);
+    console.error(messages().start.noConfig(configPath()));
     process.exitCode = 1;
     return;
   }

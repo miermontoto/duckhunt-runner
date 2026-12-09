@@ -22,6 +22,7 @@
 // navegador con ella y espera la vuelta MIENTRAS deja pegar el code de la url out-of-band (otro ordenador, ssh): gana
 // lo primero que llegue y se canjea con la redirect_uri que lo produjo. ese modo lleva `state` (lo compara el
 // loopback). sin `browser` las peticiones son las de siempre byte a byte (legacy-login.test.ts): solo el code pegado.
+// (0.49.0) lo que el login le dice a la persona sale de messages.ts, sin nombrar duckhunt en el de otra plataforma.
 
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -31,6 +32,7 @@ import { daemonLockHolder } from './daemon-lock.js';
 import { startLoopback, type LoopbackOutcome, type LoopbackReceiver } from './loopback.js';
 import { askLine } from './terminal-prompt.js';
 import { loginIdentity } from './machine.js';
+import { messages } from './messages.js';
 import { PlatformRejectedError } from './platforms/platform.js';
 import { LEGACY_CREDENTIALS, type CredentialStore } from './platforms/credentials.js';
 
@@ -45,9 +47,6 @@ const TOKEN_PATH = '/oauth/token';
 const PKCE_VERIFIER_BYTES = 32;
 const STATE_BYTES = 16;
 const PKCE_METHOD = 'S256';
-const CODE_PROMPT = 'código: ';
-// el prompt mientras el navegador aún puede volver solo.
-const CODE_OR_WAIT_PROMPT = 'código (o espera a que vuelva el navegador): ';
 // sin respuesta del token endpoint en este plazo = fallo (un refresh colgado pararía el daemon).
 const TOKEN_TIMEOUT_MS = 30_000;
 // error oauth (rfc 6749) con el que el token endpoint rechaza una credencial que ya no vale.
@@ -153,6 +152,8 @@ export interface AuthorizeOptions {
   browser?: boolean;
   paste?: boolean;
   open?: (url: string) => Promise<boolean>;
+  // a quién se conecta, en los mensajes («tu plataforma»); ausente = duckhunt.
+  who?: string;
 }
 
 /** lo que se pegó: un code suelto (el de la página out-of-band) o la url entera de una vuelta (la del loopback que no
@@ -166,8 +167,9 @@ export interface PastedCode {
 
 /** interpreta lo pegado (ver PastedCode). lanza si la url trae el error del authorize o no trae code. */
 export function parsePastedCode(input: string, loopbackUri: string | null): PastedCode {
+  const m = messages().login;
   const text = input.trim();
-  if (!text) throw new Error('código vacío');
+  if (!text) throw new Error(m.emptyCode);
   let url: URL;
   try {
     url = new URL(text);
@@ -175,9 +177,9 @@ export function parsePastedCode(input: string, loopbackUri: string | null): Past
     return { code: text, loopback: false, state: null };
   }
   const error = url.searchParams.get('error');
-  if (error) throw new Error(`autorización denegada (${error})`);
+  if (error) throw new Error(m.denied(error));
   const code = url.searchParams.get('code');
-  if (!code) throw new Error('la url pegada no trae ningún código');
+  if (!code) throw new Error(m.noCodeInUrl);
   const loopback = loopbackUri !== null && `${url.origin}${url.pathname}` === loopbackUri;
   return { code, loopback, state: url.searchParams.get('state') };
 }
@@ -190,19 +192,20 @@ interface ObtainedCode {
 
 // espera la vuelta del navegador y, con `ask`, el code pegado a la vez: gana lo primero. la vuelta corta el prompt.
 async function raceForCode(loop: LoopbackReceiver, state: string, oobRedirect: string, ask: AskCode | null): Promise<ObtainedCode> {
+  const m = messages().login;
   const abort = new AbortController();
   const fromBrowser = loop.outcome.then((outcome: LoopbackOutcome): ObtainedCode => {
     abort.abort();
-    if ('error' in outcome) throw new Error(`autorización denegada en el navegador (${outcome.error})`);
-    console.log('\n✓ aprobada en el navegador');
+    if ('error' in outcome) throw new Error(m.deniedInBrowser(outcome.error));
+    console.log(m.approvedInBrowser);
     return { code: outcome.code, redirectUri: loop.redirectUri };
   });
   if (!ask) return fromBrowser;
-  const fromPaste = ask(CODE_OR_WAIT_PROMPT, abort.signal).then(
+  const fromPaste = ask(m.codeOrWaitPrompt, abort.signal).then(
     (input): ObtainedCode => {
       const pasted = parsePastedCode(input, loop.redirectUri);
       // una url del loopback de OTRO intento traería un code emitido para otra verificación de pkce.
-      if (pasted.loopback && pasted.state !== state) throw new Error('esa url es de otro intento de login: vuelve a empezar');
+      if (pasted.loopback && pasted.state !== state) throw new Error(m.otherAttempt);
       return { code: pasted.code, redirectUri: pasted.loopback ? loop.redirectUri : oobRedirect };
     },
     (err: unknown) => {
@@ -216,11 +219,12 @@ async function raceForCode(loop: LoopbackReceiver, state: string, oobRedirect: s
 /** dcr de cliente público + pkce S256 + el code (por loopback o pegado) contra `ep`: el client_id y los tokens. lanza
  *  si algo falla. sin `browser`, las peticiones de siempre (solo el code pegado). */
 export async function authorizeClient(ep: OAuthEndpoints, clientName: string, opts: AuthorizeOptions = {}): Promise<{ clientId: string; tokens: TokenResponse }> {
+  const m = messages().login;
   const ask = opts.ask ?? askTerminal;
   const state = b64url(crypto.randomBytes(STATE_BYTES));
   const loop = opts.browser
     ? await startLoopback(state, ep.returnUrl).catch((err: unknown) => {
-        console.warn(`[runner] sin vuelta automática del navegador (${(err as Error).message}): pega el código`);
+        console.warn(m.noLoopback((err as Error).message));
         return null;
       })
     : null;
@@ -232,10 +236,10 @@ export async function authorizeClient(ep: OAuthEndpoints, clientName: string, op
     }).catch((err: unknown) => {
       // el «fetch failed» de undici no dice adónde ni por qué: su causa sí (ECONNREFUSED, ENOTFOUND…).
       const cause = (err as Error & { cause?: Error }).cause?.message ?? (err as Error).message;
-      throw new Error(`no se pudo contactar con ${new URL(ep.registration).origin} (${cause}): ¿es la url de tu duckhunt?`);
+      throw new Error(m.unreachable(new URL(ep.registration).origin, cause, opts.who ?? m.yourDuckhunt));
     });
     const client = (await reg.json().catch(() => ({}))) as { client_id?: string };
-    if (!reg.ok || !client.client_id) throw new Error(`dcr falló: http ${reg.status}`);
+    if (!reg.ok || !client.client_id) throw new Error(m.dcrFailed(reg.status));
     const clientId = client.client_id;
 
     const verifier = b64url(crypto.randomBytes(PKCE_VERIFIER_BYTES));
@@ -254,20 +258,20 @@ export async function authorizeClient(ep: OAuthEndpoints, clientName: string, op
 
     let obtained: ObtainedCode;
     if (!loop) {
-      console.log('\nabre esta url en tu navegador, autoriza y pega aquí el código:\n');
+      console.log(m.openAndPaste);
       console.log(`  ${authorizeUrl(ep.redirectUri)}\n`);
-      const code = (await ask(CODE_PROMPT)).trim();
-      if (!code) throw new Error('código vacío');
+      const code = (await ask(m.codePrompt)).trim();
+      if (!code) throw new Error(m.emptyCode);
       obtained = { code, redirectUri: ep.redirectUri };
     } else {
       const opened = await (opts.open ?? openBrowser)(authorizeUrl(loop.redirectUri));
-      console.log(opened ? '\nse abrió el navegador: aprueba esta máquina y vuelve aquí.' : '\nno se pudo abrir el navegador.');
+      console.log(opened ? m.browserOpened : m.browserNotOpened);
       // con terminal, la url out-of-band (vale en otro ordenador); sin ella, la del loopback (solo en esta máquina).
       if (opts.paste) {
-        console.log(`${opened ? '¿no se abrió, o el navegador está en otro ordenador? abre' : 'abre'} esta url, autoriza y pega aquí el código:\n`);
+        console.log(m.pasteElsewhere(opened));
         console.log(`  ${authorizeUrl(ep.redirectUri)}\n`);
       } else {
-        console.log(`${opened ? 'si no se abrió, abre' : 'abre'} esta url en un navegador de esta máquina y autoriza:\n`);
+        console.log(m.openHere(opened));
         console.log(`  ${authorizeUrl(loop.redirectUri)}\n`);
       }
       obtained = await raceForCode(loop, state, ep.redirectUri, opts.paste ? ask : null);
@@ -317,11 +321,8 @@ export async function connect(baseUrl: string, label?: string, opts: LoginOption
   });
   const daemon = daemonLockHolder();
   if (daemon?.config === path.resolve(configPath())) {
-    console.warn(
-      previous.baseUrl === undefined || previous.baseUrl === base
-        ? `aviso: el daemon en marcha (pid ${daemon.pid}) pasa a esta credencial antes de su próximo claim`
-        : `aviso: el daemon en marcha (pid ${daemon.pid}) sigue conectado a ${previous.baseUrl}: reinícialo para usar ${base}`,
-    );
+    const m = messages().login;
+    console.warn(previous.baseUrl === undefined || previous.baseUrl === base ? m.daemonSwitches(daemon.pid) : m.daemonKeeps(daemon.pid, previous.baseUrl, base));
   }
   return { base };
 }
@@ -329,7 +330,7 @@ export async function connect(baseUrl: string, label?: string, opts: LoginOption
 /** `login`: conecta y dice qué falta (mapear repos y arrancar). */
 export async function login(baseUrl: string, label?: string, opts: LoginOptions = {}): Promise<void> {
   await connect(baseUrl, label, opts);
-  console.log(`\nconectado. config en ${configPath()} — mapea tus repos (\`repos discover ~/dev\`) y cuentas aws (\`aws add\`).`);
+  console.log(messages().login.connected(configPath()));
 }
 
 export interface AccessState {

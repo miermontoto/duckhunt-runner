@@ -10,6 +10,7 @@
 // - un daemon ya en marcha fuera del servicio no se toca: adopta la credencial nueva solo (oauth.ts) y un servicio
 //   encima no podría tomar su lock. se dice cómo pasarlo a servicio.
 // - los requisitos no bloquean: sin claude code la máquina se vincula igual y el primer run lo dice; aquí se avisa.
+// - (0.49.0) lo que dice sale de messages.ts (inglés, o español con un locale `es`).
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ import { detectClaude } from './claude.js';
 import { loadStoredConfig, saveConfig } from './config.js';
 import { daemonLockHolder } from './daemon-lock.js';
 import { ownedHere } from './machine.js';
+import { messages } from './messages.js';
 import { connect, parseLoginArgs } from './oauth.js';
 import { applyDiscover, planDiscover } from './repos.js';
 import { installService, serviceLogsHint, serviceManager, serviceRunning, SERVICE_NAME } from './service.js';
@@ -41,8 +43,12 @@ export const SETUP_FLAG = {
   yesShort: '-y',
 } as const;
 
-export const SETUP_USAGE = `uso: duckhunt-runner setup [base-url] [${SETUP_FLAG.name} <nombre>] [${SETUP_FLAG.repos} <dir> | ${SETUP_FLAG.noRepos}] [${SETUP_FLAG.noAws}]
+/** el uso de `setup`, en el idioma del entorno. */
+export function setupUsage(): string {
+  const { usage, name } = messages().common;
+  return `${usage}: duckhunt-runner setup [base-url] [${SETUP_FLAG.name} ${name}] [${SETUP_FLAG.repos} <dir> | ${SETUP_FLAG.noRepos}] [${SETUP_FLAG.noAws}]
                             [${SETUP_FLAG.service} | ${SETUP_FLAG.noService}] [${SETUP_FLAG.yes}] [${NO_BROWSER_FLAG}]`;
+}
 
 const STEPS = 5;
 // carpetas de checkouts habituales bajo el home, en orden: la primera que exista es la que se propone.
@@ -54,7 +60,7 @@ const NO_RE = /^(n|no)$/i;
 // página de duckhunt con las máquinas de la persona.
 const MACHINES_PATH = '/settings/agents/connections#machines';
 
-/** lo que se puede responder por flag (ver SETUP_USAGE). */
+/** lo que se puede responder por flag (ver setupUsage). */
 export interface SetupArgs {
   baseUrl: string;
   name?: string;
@@ -67,7 +73,7 @@ export interface SetupArgs {
 }
 
 function usageError(): never {
-  throw new Error(SETUP_USAGE);
+  throw new Error(setupUsage());
 }
 
 /** los argumentos de `setup`. lanza con el uso si algo no casa. `--no-browser` lo lee interactiveAuth. */
@@ -127,7 +133,7 @@ class Prompter {
   async confirm(question: string, fallback: boolean): Promise<boolean> {
     if (!this.interactive) return fallback;
     for (;;) {
-      const answer = (await askLine(`${question} [${fallback ? 'S/n' : 's/N'}]: `)).trim();
+      const answer = (await askLine(`${question} [${messages().setup.confirmHint(fallback)}]: `)).trim();
       if (!answer) return fallback;
       if (YES_RE.test(answer)) return true;
       if (NO_RE.test(answer)) return false;
@@ -150,92 +156,96 @@ async function toolVersion(cmd: string, args: string[]): Promise<string | null> 
 
 // paso 1: lo que los runs necesitan en esta máquina. avisa, no bloquea.
 async function checkKit(): Promise<void> {
-  step(1, 'requisitos');
+  const m = messages().setup;
+  step(1, m.stepKit);
   ok(`node ${process.versions.node}`);
   const claude = await detectClaude();
   if (claude.version) ok(`claude code ${claude.version}`);
-  else warn('claude code no está en el PATH: los runs lo lanzan. instálalo (npm install -g @anthropic-ai/claude-code) y haz login con `claude`');
+  else warn(m.noClaude);
   const git = await toolVersion('git', ['--version']);
   if (git) ok(git);
-  else warn('git no está en el PATH: sin él los runs no pueden leer ni editar tus repos');
+  else warn(m.noGit);
 }
 
 // paso 2: nombre y credencial. una máquina ya conectada a esa instancia se conserva salvo que se pida reconectar.
 async function connectStep(args: SetupArgs, prompt: Prompter, rawArgs: readonly string[]): Promise<string> {
-  step(2, `conectar con ${args.baseUrl}`);
+  const m = messages().setup;
+  step(2, m.stepConnect(args.baseUrl));
   const cfg = loadStoredConfig();
   const current = cfg?.label ?? shortHost();
   const connected = Boolean(cfg?.clientId && cfg.refreshToken && cfg.baseUrl === args.baseUrl && ownedHere(cfg));
   if (connected) {
-    ok(`ya está conectada como «${current}»`);
-    if (!(await prompt.confirm('  ¿volver a conectarla?', false))) {
+    ok(m.alreadyConnected(current));
+    if (!(await prompt.confirm(m.reconnect, false))) {
       if (args.name && args.name !== cfg?.label) {
         saveConfig(() => ({ label: args.name }));
-        ok(`ahora se llama «${args.name}»`);
+        ok(m.renamed(args.name));
       }
       return args.name ?? current;
     }
   }
-  const name = args.name ?? (await prompt.text('  nombre de esta máquina', current));
+  const name = args.name ?? (await prompt.text(m.machineName, current));
   await connect(args.baseUrl, name, interactiveAuth(rawArgs));
-  ok(`conectada como «${name}»`);
+  ok(m.connectedAs(name));
   return name;
 }
 
 // paso 3: mapear los checkouts de una carpeta (solo añade: lo mapeado se queda).
 async function reposStep(args: SetupArgs, prompt: Prompter): Promise<void> {
-  step(3, 'repos');
+  const m = messages().setup;
+  step(3, m.stepRepos);
   const mapped = Object.keys(loadStoredConfig()?.repos ?? {}).length;
-  if (mapped > 0) ok(`${mapped} repo(s) ya mapeados`);
+  if (mapped > 0) ok(m.reposMapped(mapped));
   if (args.reposDir === null) {
-    console.log('  saltado: mapea luego con `duckhunt-runner repos discover <dir>`');
+    console.log(m.reposLater);
     return;
   }
-  const answer = args.reposDir ?? (await prompt.text(`  carpeta con tus checkouts git («${SKIP_ANSWER}» para saltar)`, tildify(defaultCodeDir())));
+  const answer = args.reposDir ?? (await prompt.text(m.reposAsk(SKIP_ANSWER), tildify(defaultCodeDir())));
   if (answer === SKIP_ANSWER) {
-    console.log('  saltado: mapea luego con `duckhunt-runner repos discover <dir>`');
+    console.log(m.reposLater);
     return;
   }
   const dir = path.resolve(untildify(answer));
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    warn(`${tildify(dir)} no es un directorio: mapea luego con \`duckhunt-runner repos discover <dir>\``);
+    warn(m.notADir(tildify(dir)));
     return;
   }
   const plan = await planDiscover(dir, loadStoredConfig() ?? { repos: {} });
   plan.lines.forEach((line) => console.log(line));
   if (plan.fresh.length === 0) {
-    if (plan.checkouts > 0) ok('nada nuevo que mapear');
+    if (plan.checkouts > 0) ok(m.nothingNew);
     return;
   }
-  if (await prompt.confirm(`  ¿mapear ${plan.fresh.length} repo(s)?`, true)) {
+  if (await prompt.confirm(m.mapRepos(plan.fresh.length), true)) {
     applyDiscover(plan.fresh);
-    ok(`${plan.fresh.length} repo(s) mapeados: solo su clave (workspace/slug) llega a duckhunt, nunca la ruta`);
+    ok(m.reposDone(plan.fresh.length));
   }
 }
 
 // paso 4: proponer las cuentas de los perfiles de la aws cli que aún no están mapeadas. una cuenta con varios perfiles
 // pregunta cuál (sin terminal, se salta).
 async function awsStep(args: SetupArgs, prompt: Prompter, interactive: boolean): Promise<void> {
-  step(4, 'cuentas aws');
-  const later = 'mapea luego con `duckhunt-runner aws discover`';
+  const m = messages().setup;
+  step(4, m.stepAws);
+  const later = m.awsLater;
   if (args.aws === false) {
-    console.log(`  saltado: ${later}`);
+    console.log(m.skipped(later));
     return;
   }
   const profiles = await listAwsProfiles();
   if (profiles === null) {
-    console.log('  sin aws cli: los runs no leerán métricas, logs ni recursos de aws. instálala y repite `setup` si los quieres');
+    console.log(m.noAwsCli);
     return;
   }
   if (profiles.length === 0) {
-    console.log(`  la aws cli no tiene perfiles: ${later}`);
+    console.log(m.noProfiles(later));
     return;
   }
-  console.log(`  ${profiles.length} perfil(es): compruebo a qué cuenta llega cada uno (sts get-caller-identity)…`);
+  console.log(m.checkingProfiles(profiles.length));
   const plan = planAwsAccounts(await resolveAwsProfiles(profiles), loadStoredConfig()?.aws ?? {});
   plan.lines.forEach((line) => console.log(line));
   if (plan.fresh.length === 0) {
-    ok('nada nuevo que mapear');
+    ok(m.nothingNew);
     return;
   }
   // una cuenta con varios perfiles: elige la persona (el número, o «-» para no mapearla); sin terminal se dice cómo.
@@ -246,60 +256,62 @@ async function awsStep(args: SetupArgs, prompt: Prompter, interactive: boolean):
       continue;
     }
     if (!interactive) {
-      console.log(`  saltada ${candidate.account}: elige su perfil con \`duckhunt-runner aws discover <perfil>\``);
+      console.log(m.accountSkipped(candidate.account));
       continue;
     }
     const options = candidate.profiles.map((p, i) => `${i + 1} ${p.profile}`).join(', ');
-    const answer = await prompt.text(`  ¿qué perfil para ${candidate.account}? (${options}, «${SKIP_ANSWER}» ninguno)`, '1');
+    const answer = await prompt.text(m.whichProfile(candidate.account, options, SKIP_ANSWER), '1');
     const chosen = candidate.profiles[Number.parseInt(answer, 10) - 1];
     if (chosen) picks.push({ account: candidate.account, profile: chosen });
   }
   if (picks.length === 0) return;
-  if (await prompt.confirm(`  ¿mapear ${picks.length} cuenta(s) aws?`, true)) {
+  if (await prompt.confirm(m.mapAccounts(picks.length), true)) {
     applyAwsAccounts(picks);
-    ok(`${picks.length} cuenta(s) mapeadas: solo el id de cuenta llega a duckhunt, nunca el perfil ni sus credenciales`);
+    ok(m.awsDone(picks.length));
   }
 }
 
 // paso 5: dejarlo en marcha. true = arrancarlo ahora en primer plano.
 async function runStep(args: SetupArgs, prompt: Prompter): Promise<boolean> {
-  step(5, 'mantenerlo en marcha');
+  const m = messages().setup;
+  step(5, m.stepRun);
   const manager = serviceManager();
   const holder = daemonLockHolder();
   if (holder && !serviceRunning(manager)) {
-    ok(`ya hay un daemon en marcha (pid ${holder.pid}): recoge los cambios en su próxima vuelta`);
-    if (manager) console.log('  para pasarlo a servicio: páralo y ejecuta `duckhunt-runner service install`');
+    ok(m.daemonRunning(holder.pid));
+    if (manager) console.log(m.toService);
     return false;
   }
   if (manager) {
     const how = manager === 'systemd' ? 'systemd --user' : 'launchd';
-    if (args.service ?? (await prompt.confirm(`  ¿dejarlo en segundo plano y que arranque con tu sesión (${how})?`, true))) {
+    if (args.service ?? (await prompt.confirm(m.serviceAsk(how), true))) {
       const { file } = installService(manager);
-      ok(`servicio ${SERVICE_NAME} en marcha (${tildify(file)})`);
-      console.log(`  logs: ${serviceLogsHint(manager)}`);
-      if (manager === 'systemd') console.log(`  para que siga sin una sesión abierta: loginctl enable-linger ${os.userInfo().username}`);
-      console.log('  quitarlo: `duckhunt-runner service remove`');
+      ok(m.serviceUp(SERVICE_NAME, tildify(file)));
+      console.log(m.logs(serviceLogsHint(manager)));
+      if (manager === 'systemd') console.log(m.linger(os.userInfo().username));
+      console.log(m.removeHint);
       return false;
     }
-    console.log('  en primer plano: para dejarlo como servicio luego, `duckhunt-runner service install`');
+    console.log(m.foregroundHint);
   } else if (args.service) {
-    warn('esta máquina no tiene systemd --user ni launchd: arranca en primer plano');
+    warn(m.noManager);
   }
   return true;
 }
 
 /** `setup` (ver cabecera). devuelve si index.ts debe arrancar el daemon en primer plano. */
 export async function setupCommand(rest: readonly string[]): Promise<{ foreground: boolean }> {
+  const m = messages().setup;
   const args = parseSetupArgs(rest);
   const interactive = !args.yes && Boolean(process.stdin.isTTY);
   const prompt = new Prompter(interactive);
-  console.log(`duckhunt-runner ${runnerVersion() ?? ''} · vincula esta máquina con duckhunt para que tus agentes trabajen en ella`);
+  console.log(m.intro(runnerVersion() ?? ''));
   await checkKit();
   const name = await connectStep(args, prompt, rest);
   await reposStep(args, prompt);
   await awsStep(args, prompt, interactive);
   const foreground = await runStep(args, prompt);
-  console.log(`\nlisto: «${name}» sale en ${args.baseUrl}${MACHINES_PATH} en cuanto el daemon se conecte.`);
-  if (foreground) console.log('arrancando el daemon en primer plano: déjalo abierto (ctrl-c lo para).\n');
+  console.log(m.done(name, `${args.baseUrl}${MACHINES_PATH}`));
+  if (foreground) console.log(m.foreground);
   return { foreground };
 }
