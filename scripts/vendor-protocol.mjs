@@ -1,15 +1,18 @@
-// vendoriza @duckhunt/runner-protocol (t#495, M3): el cable que comparten duckhunt y este daemon, copiado de un
-// checkout de duckhunt sin depender de npm (el tarball sigue con `dependencies: {}`). antes de copiar verifica el
-// paquete como su propio test: cada fixture con el sha256 de su manifiesto (ni uno más ni uno menos), la versión
-// del manifiesto igual a la del package y el conjunto entero igual al que versions.json fijó para esa versión. un
-// paquete con cambios sin commitear no se vendoriza: lo copiado tiene que poder señalarse por commit.
+// vendoriza el cable del runner (t#495, M3) de dos fuentes desde P1: los módulos de @platform/runner-protocol (un
+// checkout de platform) y los fixtures que genera duckhunt (@duckhunt/runner-protocol, ya solo su shim), sin depender
+// de npm (el tarball sigue con `dependencies: {}`). antes de copiar verifica los fixtures como su propio test: cada
+// uno con el sha256 de su manifiesto (ni uno más ni uno menos), la versión del manifiesto igual a la del package y el
+// conjunto entero igual al que versions.json fijó para esa versión. cada fuente tiene que estar sin cambios y, tras un
+// git fetch, con su commit en su origin/main: lo copiado se señala por dos commits publicados. --allow-unpushed salta
+// el fetch y deja solo un aviso si un commit no está en origin/main (ensayos en local, nunca para publicar).
 // copia:
 // - los módulos del barrel a src/vendor/runner-protocol/ (fixtures.ts no: es tooling de los tests de duckhunt).
 // - los fixtures, el manifiesto y versions.json a test/fixtures/ (los que leen los tests de siempre).
-// - src/vendor/runner-protocol/vendor.json: versión, hash del conjunto, commit de origen y el sha256 de cada
-//   módulo copiado (test/runner-protocol.test.ts lo comprueba: un retoque a mano se nota).
-// uso: npm run vendor:protocol (RUNNER_PROTOCOL_DIR=<checkout>/packages/runner-protocol; por defecto el de
-// ../duckhunt).
+// - src/vendor/runner-protocol/vendor.json: versión y hash del conjunto de fixtures, versión de los módulos, el commit
+//   de cada fuente y el sha256 de cada módulo copiado (test/runner-protocol.test.ts lo comprueba: un retoque a mano se
+//   nota).
+// uso: npm run vendor:protocol [-- --allow-unpushed]. RUNNER_PROTOCOL_DIR=<platform>/packages/runner-protocol (por
+// defecto el de ../platform) y RUNNER_FIXTURES_DIR=<duckhunt>/packages/runner-protocol (por defecto el de ../duckhunt).
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,7 +21,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = path.resolve(process.env.RUNNER_PROTOCOL_DIR ?? path.join(ROOT, '..', 'duckhunt', 'packages', 'runner-protocol'));
+const PACKAGE_DIR = path.join('packages', 'runner-protocol');
+const MODULES_SOURCE = path.resolve(process.env.RUNNER_PROTOCOL_DIR ?? path.join(ROOT, '..', 'platform', PACKAGE_DIR));
+const FIXTURES_SOURCE = path.resolve(process.env.RUNNER_FIXTURES_DIR ?? path.join(ROOT, '..', 'duckhunt', PACKAGE_DIR));
+const ALLOW_UNPUSHED = process.argv.includes('--allow-unpushed');
+const REMOTE = 'origin';
+const MAIN_BRANCH = 'main';
 const VENDOR_DIR = path.join(ROOT, 'src', 'vendor', 'runner-protocol');
 const FIXTURES_DEST = path.join(ROOT, 'test', 'fixtures');
 // módulos del barrel (src/index.ts del paquete y lo que reexporta).
@@ -37,11 +45,52 @@ const fail = (msg) => {
   console.error(`vendor:protocol: ${msg}`);
   process.exit(1);
 };
-const git = (...args) => execFileSync('git', ['-C', SOURCE, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const onMain = (dir, commit) => {
+  try {
+    git(dir, 'merge-base', '--is-ancestor', commit, `${REMOTE}/${MAIN_BRANCH}`);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
-if (!existsSync(path.join(SOURCE, 'package.json'))) fail(`no hay paquete en ${SOURCE} (RUNNER_PROTOCOL_DIR)`);
-const version = readJson(path.join(SOURCE, 'package.json')).version;
-const fixturesDir = path.join(SOURCE, 'fixtures');
+// commit de una fuente: el último que tocó su paquete (re-vendorizar el mismo paquete desde un checkout más nuevo no
+// cambia nada). sin cambios en el paquete y, salvo --allow-unpushed, en su origin/main tras un fetch.
+function sourceCommit(dir, env) {
+  let commit;
+  try {
+    commit = git(dir, 'log', '-1', '--format=%H', '--', '.') || null;
+  } catch {
+    commit = null;
+  }
+  if (commit === null) {
+    if (!ALLOW_UNPUSHED) fail(`${dir} (${env}) no es un checkout de git: lo vendorizado tiene que poder señalarse por commit`);
+    return null;
+  }
+  if (git(dir, 'status', '--porcelain', '--', '.') !== '') fail(`${dir} (${env}) tiene cambios sin commitear`);
+  if (!ALLOW_UNPUSHED) {
+    try {
+      git(dir, 'fetch', '--quiet', REMOTE, MAIN_BRANCH);
+    } catch {
+      fail(`${dir} (${env}): git fetch ${REMOTE} ${MAIN_BRANCH} falló`);
+    }
+  }
+  if (!onMain(dir, commit)) {
+    const msg = `${dir} (${env}): ${commit.slice(0, 8)} no está en ${REMOTE}/${MAIN_BRANCH}`;
+    if (!ALLOW_UNPUSHED) fail(`${msg} (pushéalo, o --allow-unpushed para un ensayo local)`);
+    console.warn(`vendor:protocol: aviso: ${msg}`);
+  }
+  return commit;
+}
+
+[
+  [MODULES_SOURCE, 'RUNNER_PROTOCOL_DIR'],
+  [FIXTURES_SOURCE, 'RUNNER_FIXTURES_DIR'],
+].forEach(([dir, env]) => existsSync(path.join(dir, 'package.json')) || fail(`no hay paquete en ${dir} (${env})`));
+const modulesVersion = readJson(path.join(MODULES_SOURCE, 'package.json')).version;
+const version = readJson(path.join(FIXTURES_SOURCE, 'package.json')).version;
+const fixturesDir = path.join(FIXTURES_SOURCE, 'fixtures');
 const manifest = readJson(path.join(fixturesDir, 'manifest.json'));
 const versions = readJson(path.join(fixturesDir, 'versions.json'));
 const onDisk = Object.fromEntries(
@@ -57,20 +106,11 @@ if (manifest.version !== version) fail(`el manifiesto es de la ${manifest.versio
 const hash = contentHash(manifest.files);
 if (versions[version] !== hash) fail(`los fixtures no son los que salieron con ${version} (versions.json): ${hash}`);
 
-// commit de origen: el último que tocó el paquete (re-vendorizar el mismo paquete desde un duckhunt más nuevo no
-// cambia nada); null fuera de git. con cambios sin commitear en el paquete, no se vendoriza.
-const commit = (() => {
-  try {
-    return git('log', '-1', '--format=%H', '--', '.') || null;
-  } catch {
-    return null;
-  }
-})();
-if (commit !== null && git('status', '--porcelain', '--', '.') !== '') fail(`${SOURCE} tiene cambios sin commitear`);
+const commits = { modules: sourceCommit(MODULES_SOURCE, 'RUNNER_PROTOCOL_DIR'), fixtures: sourceCommit(FIXTURES_SOURCE, 'RUNNER_FIXTURES_DIR') };
 
 rmSync(VENDOR_DIR, { recursive: true, force: true });
 mkdirSync(VENDOR_DIR, { recursive: true });
-MODULES.forEach((m) => cpSync(path.join(SOURCE, 'src', m), path.join(VENDOR_DIR, m)));
+MODULES.forEach((m) => cpSync(path.join(MODULES_SOURCE, 'src', m), path.join(VENDOR_DIR, m)));
 FIXTURE_SUBDIRS.forEach((dir) => {
   rmSync(path.join(FIXTURES_DEST, dir), { recursive: true, force: true });
   cpSync(path.join(fixturesDir, dir), path.join(FIXTURES_DEST, dir), { recursive: true });
@@ -79,8 +119,10 @@ FIXTURE_META.forEach((f) => cpSync(path.join(fixturesDir, f), path.join(FIXTURES
 const record = {
   version,
   contentHash: hash,
-  commit,
+  modulesVersion,
+  commits,
   files: Object.fromEntries(MODULES.map((m) => [m, sha256(readFileSync(path.join(VENDOR_DIR, m)))])),
 };
 writeFileSync(path.join(VENDOR_DIR, RECORD_FILE), `${JSON.stringify(record, null, JSON_INDENT)}\n`);
-console.log(`vendor:protocol: ${version} (${hash.slice(0, 12)}${commit ? `, ${commit.slice(0, 8)}` : ''}) → src/vendor/runner-protocol + test/fixtures`);
+const short = (commit) => (commit ? commit.slice(0, 8) : 'sin git');
+console.log(`vendor:protocol: módulos ${modulesVersion} (${short(commits.modules)}) + fixtures ${version} (${hash.slice(0, 12)}, ${short(commits.fixtures)}) → src/vendor/runner-protocol + test/fixtures`);
