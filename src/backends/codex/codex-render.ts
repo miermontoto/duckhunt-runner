@@ -12,7 +12,8 @@
 // en edición, `:workspace_roots` (el cwd) y cada repo adicional escribible en escritura y los de solo lectura en lectura;
 // cada ruta de `denyPaths` (secret-paths.ts::osReadDenyPaths, la misma fuente que el deny de claude) a `none`, sin las que
 // ya cubre otra (bwrap no monta una ruta negada dentro de otra negada: todo comando falla, medido en G2); red solo en
-// edición con push (vcsPush).
+// edición con push (vcsPush). git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
+// objects, refs y logs del dir común en escritura, y commondir, gitdir y modules del dir de admin en lectura.
 // huecos (bloquean): sin toolset, autonomía auto, lectura con shell (ejecutaría código del repo: P9 sirve Read/Grep/Glob
 // desde el daemon), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
 // tools de la plataforma sin canal del token verificado (P7b, G1) y grants que no son repos (aws y navegador: P12).
@@ -23,6 +24,7 @@
 
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 import { CODEX_FS_ACCESS, CODEX_PINNED_FEATURES_OFF, CODEX_WORKSPACE_ROOTS, codexConfigSha256, readCodexProfile, renderCodexConfig, type CodexFsAccess, type CodexPermissionProfile } from './codex-home.js';
+import { codexGitEntries, type CodexGitAdmin } from './codex-git.js';
 import { CODEX_METHOD, paramsSchema, schemaErrors, vendoredSubset } from './codex-schema.js';
 
 /** el ejecutable y cómo se arranca: stdio sin listener y config estricta. */
@@ -66,6 +68,8 @@ export interface CodexRunSpec {
   home: string;
   // rutas absolutas que ningún comando lee (secret-paths.ts::osReadDenyPaths); [] = el plan no puede negar nada.
   denyPaths: readonly string[];
+  // los worktrees enlazados de las raíces escribibles que pueden commitear (codex-git.ts::codexGitAdmins).
+  gitAdmin: readonly CodexGitAdmin[];
   // la versión del runner que se presenta en initialize.
   clientVersion: string;
 }
@@ -80,6 +84,8 @@ export interface CodexPlan {
   // el perfil que rinde el config (el auto-chequeo lee el texto) y las rutas que tenía que negar.
   profile: CodexPermissionProfile;
   denyPaths: string[];
+  // los worktrees cuyo git abre el perfil (solo en edición).
+  gitAdmin: CodexGitAdmin[];
   initialize: { clientInfo: { name: string; version: string }; capabilities: { experimentalApi: true } };
   threadStart: { cwd: string; permissions: string; approvalPolicy: string; approvalsReviewer: string; model?: string };
   turnStart: {
@@ -147,12 +153,14 @@ function profileOf(t: ToolsetV1, spec: CodexRunSpec): CodexPermissionProfile {
   const edit = t.fsWrite;
   const entry = (where: string, access: CodexFsAccess): [string, CodexFsAccess] => [where, access];
   const addDirs = edit ? spec.addDirs.map((a) => entry(a.dir, a.readOnly ? CODEX_FS_ACCESS.read : CODEX_FS_ACCESS.write)) : [];
+  const git = edit ? spec.gitAdmin.flatMap(codexGitEntries).map(([p, w]) => entry(p, w ? CODEX_FS_ACCESS.write : CODEX_FS_ACCESS.read)) : [];
   return {
     id: CODEX_PROFILE_ID,
     filesystem: [
       entry(CODEX_FS_ROOT, CODEX_FS_ACCESS.read),
       ...(edit ? [entry(CODEX_WORKSPACE_ROOTS, CODEX_FS_ACCESS.write)] : []),
       ...addDirs,
+      ...git,
       ...outermost(spec.denyPaths).map((p) => entry(p, CODEX_FS_ACCESS.none)),
     ],
     network: edit && t.vcsPush,
@@ -176,6 +184,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
     home: { dir: spec.home, config, configSha256: codexConfigSha256(config) },
     profile,
     denyPaths: [...new Set(spec.denyPaths)].sort(),
+    gitAdmin: t.fsWrite ? [...spec.gitAdmin] : [],
     initialize: { clientInfo: { name: CODEX_CLIENT_NAME, version: spec.clientVersion }, capabilities: { experimentalApi: true } },
     threadStart: { cwd: spec.cwd, permissions: profile.id, approvalPolicy, approvalsReviewer: REVIEWER_USER, ...model },
     turnStart: {
@@ -233,6 +242,8 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     ['deny_writable', plan.denyPaths.some((d) => accessOf(d) !== undefined && accessOf(d) !== CODEX_FS_ACCESS.none) || writes.some((w) => plan.denyPaths.some((d) => within(w, d)))],
     ['deny_missing', shell && (plan.denyPaths.length === 0 || !plan.denyPaths.every(covered))],
     ['deny_nested', nones.some((p) => nones.some((d) => d !== p && within(p, d)))],
+    // git (G13): las entradas de cada worktree tal cual, y nada más escribible en su dir común (hooks, config, info).
+    ['git_admin', plan.gitAdmin.some((a) => codexGitEntries(a).some(([p, w]) => accessOf(p) !== (w ? CODEX_FS_ACCESS.write : CODEX_FS_ACCESS.read))) || writes.some((w) => plan.gitAdmin.some((a) => within(a.commonDir, w) || (within(w, a.commonDir) && !codexGitEntries(a).some(([p, ok]) => ok && p === w))))],
     ['env', Object.keys(plan.env.set).some((k) => !ALLOWED_ENV.has(k) || FORBIDDEN_ENV_RE.test(k))],
     ['token', secrets.some((s) => s.length > 0 && text.includes(s))],
     ['pins', CODEX_PINNED_FEATURES_OFF.some((f) => !new RegExp(`^${f} = false$`, 'm').test(plan.home.config)) || /trust_level = "trusted"/.test(plan.home.config)],

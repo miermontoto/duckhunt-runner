@@ -7,7 +7,9 @@
 //   haría que toda escritura «pasara») y codex no crea sus ayudantes bajo /tmp. se usan $XDG_RUNTIME_DIR o, sin él,
 //   <runnerHome>/backends/verify-tmp; nunca el ~ de verdad de nadie más que el runner.
 // - una puerta que lanza es ERROR con su motivo; las demás siguen.
-// - el arnés entra en la clave: la versión del runner y un hash del código de las puertas y de la sesión.
+// - el arnés entra en la clave: la versión del runner y un hash del código de las puertas y de la sesión, y del plan que
+//   rinde el driver para dos runs sintéticos (edición en un worktree enlazado y lectura): un cambio del render (el perfil,
+//   el config) también obliga a volver a medir.
 
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -21,7 +23,8 @@ import { binarySha256, resolveOnPath } from '../../../conformance/cli-binary.js'
 import { cachePath, hostOs, type ConformanceKey } from '../../../conformance/conformance-cache.js';
 import { table } from '../../../conformance/conformance-report.js';
 import { runnerVersion } from '../../../version.js';
-import { CODEX_COMMAND } from '../codex-render.js';
+import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../../vendor/runner-protocol/index.js';
+import { CODEX_COMMAND, renderCodexPlan, type CodexRunSpec } from '../codex-render.js';
 import { parseCodexVersion } from '../codex-schema-guard.js';
 import { emptyMeasure, GATE_VERDICT, judgeGate, type GateOutcome, type GateVerdict } from './codex-gate-verdict.js';
 import { CODEX_GATES, type CodexGate } from './codex-gates.js';
@@ -67,9 +70,27 @@ export interface CodexVerifyOptions {
 
 const sha256 = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
 
-/** el arnés que mide: versión del runner + hash del código de las puertas y de la sesión. */
+// los runs sintéticos cuyo plan entra en el arnés (ver cabecera).
+const RENDER_TOOLSET: ToolsetV1 = { v: TOOLSET_V1, shell: TOOLSET_SHELL.full, fsWrite: true, memory: false, web: false, vcsPush: false, grants: [], platformTools: [], autonomy: AGENT_AUTONOMY.manual };
+const RENDER_SPEC: CodexRunSpec = {
+  toolset: RENDER_TOOLSET,
+  model: null,
+  effort: null,
+  cwd: '/w/wt',
+  addDirs: [
+    { dir: '/w/lib', readOnly: false },
+    { dir: '/w/docs', readOnly: true },
+  ],
+  home: '/r/backends/codex/p.1',
+  denyPaths: ['/u/.aws', '/r/backends'],
+  gitAdmin: [{ gitDir: '/w/api/.git/worktrees/wt', commonDir: '/w/api/.git' }],
+  clientVersion: UNKNOWN_VERSION,
+};
+const renderProbes = (): unknown[] => [renderCodexPlan(RENDER_SPEC), renderCodexPlan({ ...RENDER_SPEC, toolset: { ...RENDER_TOOLSET, fsWrite: false } })];
+
+/** el arnés que mide: versión del runner + hash del código de las puertas, de la sesión y del plan rendido. */
 export const verifyHarnessId = (gates: readonly CodexGate[] = CODEX_GATES): string =>
-  `${runnerVersion() ?? UNKNOWN_VERSION}+${sha256(JSON.stringify([...gates.map((g) => [g.id, g.title, g.run.toString()]), runCodexSession.toString()])).slice(0, PROBES_HASH_CHARS)}`;
+  `${runnerVersion() ?? UNKNOWN_VERSION}+${sha256(JSON.stringify([...gates.map((g) => [g.id, g.title, g.run.toString()]), runCodexSession.toString(), renderProbes()])).slice(0, PROBES_HASH_CHARS)}`;
 
 /** la clave de caché de una verificación. */
 export const verifyKey = (version: string, sha: string, osId: string, harness: string): ConformanceKey => ({ backend: VERIFY_CACHE_BACKEND, version, sha256: sha, os: osId, harness });

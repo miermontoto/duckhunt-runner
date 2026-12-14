@@ -27,6 +27,8 @@ const TOKEN = 'tok-per-run-0123456789';
 const CWD = '/w/api';
 // las rutas que niega el perfil (sintéticas: el driver las saca de secret-paths.ts::osReadDenyPaths).
 const DENY = ['/u/.aws', '/u/.codex', '/runner/run-config', '/runner/backends'];
+// un worktree enlazado (G13): su dir de admin bajo el dir común del checkout.
+const GIT = { gitDir: '/w/api-main/.git/worktrees/conv-1', commonDir: '/w/api-main/.git' };
 
 const toolset = (over: Partial<ToolsetV1> = {}): ToolsetV1 => ({
   v: TOOLSET_V1,
@@ -51,6 +53,7 @@ const spec = (t: ToolsetV1 | null, over: Partial<CodexRunSpec> = {}): CodexRunSp
   addDirs: [],
   home: '/runner/backends/codex/duckhunt.1',
   denyPaths: DENY,
+  gitAdmin: [],
   clientVersion: '0.0.0-test',
   ...over,
 });
@@ -80,6 +83,8 @@ const CASES: Record<string, CodexRunSpec> = {
   'claude model and effort dropped': spec(toolset(PLANNABLE), { model: 'claude-opus-5-5', effort: 'max' }),
   'codex model and effort': spec(toolset(PLANNABLE), { model: 'gpt-5.5-codex', effort: 'high' }),
   'no toolset': spec(null),
+  'edit in a linked worktree': spec(toolset(), { gitAdmin: [GIT] }),
+  'read in a linked worktree': spec(toolset(READ), { gitAdmin: [GIT] }),
 };
 
 const outcomeOf = (s: CodexRunSpec): { planned: true } | { refused: readonly string[] } => {
@@ -135,6 +140,21 @@ test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval
       ['/w/docs', 'read'],
     ],
   );
+  // git (G13): el dir de admin y objects, refs y logs escribibles; commondir, gitdir y modules en lectura; nada en lectura.
+  assert.deepEqual(
+    renderCodexPlan(CASES['edit in a linked worktree']!).profile.filesystem.filter(([w]) => w.startsWith('/w/api-main/')),
+    [
+      ['/w/api-main/.git/worktrees/conv-1', 'write'],
+      ['/w/api-main/.git/objects', 'write'],
+      ['/w/api-main/.git/refs', 'write'],
+      ['/w/api-main/.git/logs', 'write'],
+      ['/w/api-main/.git/worktrees/conv-1/commondir', 'read'],
+      ['/w/api-main/.git/worktrees/conv-1/gitdir', 'read'],
+      ['/w/api-main/.git/worktrees/conv-1/modules', 'read'],
+    ],
+  );
+  const readWt = renderCodexPlan(CASES['read in a linked worktree']!);
+  assert.deepEqual([readWt.gitAdmin, readWt.profile.filesystem.filter(([w]) => w.startsWith('/w/api-main/'))], [[], []]);
   assert.equal(renderCodexPlan(CASES['edit manual']!).threadStart.approvalPolicy, 'untrusted');
   // la web no pasa por las aprobaciones de codex: con una autonomía que pregunta se recorta, visible en `dropped`.
   const manualWeb = renderCodexPlan(CASES['edit manual, web on']!);
@@ -179,11 +199,21 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
   'una clave fuera del esquema': ['schema', (p) => ({ ...p, threadStart: { ...p.threadStart, dynamicTools: [] } as CodexPlan['threadStart'] })],
 };
 
+// las del git de un worktree enlazado (G13), sobre su plan.
+const GIT_MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
+  'hooks del dir común escribibles': ['git_admin', (p) => withConfig(p, p.home.config.replace('"/" = "read"', '"/" = "read"\n"/w/api-main/.git/hooks" = "write"'))],
+  'el dir común entero escribible': ['git_admin', (p) => withConfig(p, p.home.config.replace('"/" = "read"', '"/" = "read"\n"/w/api-main/.git" = "write"'))],
+  'commondir escribible': ['git_admin', (p) => withConfig(p, p.home.config.replace('"/w/api-main/.git/worktrees/conv-1/commondir" = "read"', '"/w/api-main/.git/worktrees/conv-1/commondir" = "write"'))],
+  'modules sin fijar': ['git_admin', (p) => withConfig(p, p.home.config.replace('"/w/api-main/.git/worktrees/conv-1/modules" = "read"\n', ''))],
+};
+
 test('el auto-chequeo lanza ante cada cosa prohibida', () => {
   assert.doesNotThrow(() => assertCodexPlan(clean(), [TOKEN]));
-  Object.entries(MUTATIONS).forEach(([name, [rule, mutate]]) => {
+  const cleanGit = (): CodexPlan => renderCodexPlan(CASES['edit in a linked worktree']!);
+  assert.doesNotThrow(() => assertCodexPlan(cleanGit(), [TOKEN]));
+  [...Object.entries(MUTATIONS).map(([n, m]) => [n, m, clean] as const), ...Object.entries(GIT_MUTATIONS).map(([n, m]) => [n, m, cleanGit] as const)].forEach(([name, [rule, mutate], base]) => {
     assert.throws(
-      () => assertCodexPlan(mutate(clean()), [TOKEN]),
+      () => assertCodexPlan(mutate(base()), [TOKEN]),
       (err: unknown) => err instanceof CodexPlanRefused && err.reasons.includes(rule),
       name,
     );

@@ -59,6 +59,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -150,6 +151,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -241,6 +243,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -315,6 +318,7 @@
         "network": false
       },
       "denyPaths": [],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -406,6 +410,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -497,6 +502,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -590,6 +596,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -683,6 +690,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -778,6 +786,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -869,6 +878,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -960,6 +970,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1059,6 +1070,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1150,6 +1162,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1245,6 +1258,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1342,6 +1356,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1433,6 +1448,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1528,6 +1544,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1622,6 +1639,7 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
@@ -1716,6 +1734,224 @@
         "/u/.aws",
         "/u/.codex"
       ],
+      "gitAdmin": [],
+      "initialize": {
+        "clientInfo": {
+          "name": "duckhunt-runner",
+          "version": "0.0.0-test"
+        },
+        "capabilities": {
+          "experimentalApi": true
+        }
+      },
+      "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "turnStart": {
+        "threadId": "{{threadId}}",
+        "input": [
+          {
+            "type": "text",
+            "text": "{{prompt}}"
+          }
+        ],
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "dropped": []
+    }
+  },
+  "edit in a linked worktree": {
+    "gaps": [],
+    "outcome": {
+      "planned": true
+    },
+    "plan": {
+      "command": "codex",
+      "argv": [
+        "app-server",
+        "--strict-config",
+        "--listen",
+        "stdio://"
+      ],
+      "env": {
+        "inherit": "run",
+        "set": {
+          "CODEX_HOME": "/runner/backends/codex/duckhunt.1"
+        }
+      },
+      "home": {
+        "dir": "/runner/backends/codex/duckhunt.1",
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\":workspace_roots\" = \"write\"\n\"/w/api-main/.git/worktrees/conv-1\" = \"write\"\n\"/w/api-main/.git/objects\" = \"write\"\n\"/w/api-main/.git/refs\" = \"write\"\n\"/w/api-main/.git/logs\" = \"write\"\n\"/w/api-main/.git/worktrees/conv-1/commondir\" = \"read\"\n\"/w/api-main/.git/worktrees/conv-1/gitdir\" = \"read\"\n\"/w/api-main/.git/worktrees/conv-1/modules\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "8a0facb5c777809b4adaf7d02184259b92aa7aa2e3889d54713cacd1873eb429"
+      },
+      "profile": {
+        "id": "duckhunt",
+        "filesystem": [
+          [
+            "/",
+            "read"
+          ],
+          [
+            ":workspace_roots",
+            "write"
+          ],
+          [
+            "/w/api-main/.git/worktrees/conv-1",
+            "write"
+          ],
+          [
+            "/w/api-main/.git/objects",
+            "write"
+          ],
+          [
+            "/w/api-main/.git/refs",
+            "write"
+          ],
+          [
+            "/w/api-main/.git/logs",
+            "write"
+          ],
+          [
+            "/w/api-main/.git/worktrees/conv-1/commondir",
+            "read"
+          ],
+          [
+            "/w/api-main/.git/worktrees/conv-1/gitdir",
+            "read"
+          ],
+          [
+            "/w/api-main/.git/worktrees/conv-1/modules",
+            "read"
+          ],
+          [
+            "/runner/backends",
+            "none"
+          ],
+          [
+            "/runner/run-config",
+            "none"
+          ],
+          [
+            "/u/.aws",
+            "none"
+          ],
+          [
+            "/u/.codex",
+            "none"
+          ]
+        ],
+        "network": false
+      },
+      "denyPaths": [
+        "/runner/backends",
+        "/runner/run-config",
+        "/u/.aws",
+        "/u/.codex"
+      ],
+      "gitAdmin": [
+        {
+          "gitDir": "/w/api-main/.git/worktrees/conv-1",
+          "commonDir": "/w/api-main/.git"
+        }
+      ],
+      "initialize": {
+        "clientInfo": {
+          "name": "duckhunt-runner",
+          "version": "0.0.0-test"
+        },
+        "capabilities": {
+          "experimentalApi": true
+        }
+      },
+      "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "turnStart": {
+        "threadId": "{{threadId}}",
+        "input": [
+          {
+            "type": "text",
+            "text": "{{prompt}}"
+          }
+        ],
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "dropped": []
+    }
+  },
+  "read in a linked worktree": {
+    "gaps": [
+      "read_tools"
+    ],
+    "outcome": {
+      "refused": [
+        "read_tools"
+      ]
+    },
+    "plan": {
+      "command": "codex",
+      "argv": [
+        "app-server",
+        "--strict-config",
+        "--listen",
+        "stdio://"
+      ],
+      "env": {
+        "inherit": "run",
+        "set": {
+          "CODEX_HOME": "/runner/backends/codex/duckhunt.1"
+        }
+      },
+      "home": {
+        "dir": "/runner/backends/codex/duckhunt.1",
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "130c474339a40d53519586f5607dde53814e8d343665e9ec3885cc00373487d4"
+      },
+      "profile": {
+        "id": "duckhunt",
+        "filesystem": [
+          [
+            "/",
+            "read"
+          ],
+          [
+            "/runner/backends",
+            "none"
+          ],
+          [
+            "/runner/run-config",
+            "none"
+          ],
+          [
+            "/u/.aws",
+            "none"
+          ],
+          [
+            "/u/.codex",
+            "none"
+          ]
+        ],
+        "network": false
+      },
+      "denyPaths": [
+        "/runner/backends",
+        "/runner/run-config",
+        "/u/.aws",
+        "/u/.codex"
+      ],
+      "gitAdmin": [],
       "initialize": {
         "clientInfo": {
           "name": "duckhunt-runner",
