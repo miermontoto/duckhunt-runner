@@ -1,14 +1,16 @@
 // generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema --experimental --out` de codex-cli 0.177.4.
-// sha256 del recorte: 6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
+// sha256 del recorte: c458079278912e8a507af1aaf47c51cea4caf5f926c2fbe465ec4db325039007 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
 export const CODEX_SCHEMA_SUBSET: unknown = {
-  "format": 2,
+  "format": 3,
   "files": {
     "ClientRequest.json": {
       "methods": {
         "initialize": "InitializeParams",
+        "thread/resume": "ThreadResumeParams",
         "thread/start": "ThreadStartParams",
         "turn/interrupt": "TurnInterruptParams",
-        "turn/start": "TurnStartParams"
+        "turn/start": "TurnStartParams",
+        "turn/steer": "TurnSteerParams"
       }
     },
     "ClientNotification.json": {
@@ -92,6 +94,12 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
           "properties": {
             "name": {
               "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "version": {
               "type": "string"
@@ -206,6 +214,103 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
             "null"
           ]
         },
+        "dynamicTools": {
+          "default": null,
+          "items": {
+            "oneOf": [
+              {
+                "properties": {
+                  "deferLoading": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "inputSchema": true,
+                  "name": {
+                    "type": "string"
+                  },
+                  "outputSchema": {},
+                  "type": {
+                    "enum": [
+                      "function"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "description",
+                  "inputSchema",
+                  "name",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "description": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "tools": {
+                    "items": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "deferLoading": {
+                              "type": "boolean"
+                            },
+                            "description": {
+                              "type": "string"
+                            },
+                            "inputSchema": true,
+                            "name": {
+                              "type": "string"
+                            },
+                            "outputSchema": {},
+                            "type": {
+                              "enum": [
+                                "function"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "description",
+                            "inputSchema",
+                            "name",
+                            "type"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "type": "array"
+                  },
+                  "type": {
+                    "enum": [
+                      "namespace"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "description",
+                  "name",
+                  "tools",
+                  "type"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "ephemeral": {
           "type": [
             "boolean",
@@ -228,6 +333,318 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
       "required": []
     },
     "v2/ThreadStartResponse.json": {
+      "properties": {
+        "activePermissionProfile": {
+          "anyOf": [
+            {
+              "properties": {
+                "extends": {
+                  "default": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "approvalPolicy": {
+          "oneOf": [
+            {
+              "enum": [
+                "untrusted",
+                "on-request",
+                "never"
+              ],
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "granular": {
+                  "properties": {
+                    "mcp_elicitations": {
+                      "type": "boolean"
+                    },
+                    "request_permissions": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "type": "boolean"
+                    },
+                    "sandbox_approval": {
+                      "type": "boolean"
+                    },
+                    "skill_approval": {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "mcp_elicitations",
+                    "rules",
+                    "sandbox_approval"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "granular"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "approvalsReviewer": {
+          "allOf": [
+            {
+              "enum": [
+                "user",
+                "auto_review",
+                "guardian_subagent"
+              ],
+              "type": "string"
+            }
+          ]
+        },
+        "cwd": {
+          "$ref": "#/definitions/AbsolutePathBuf"
+        },
+        "instructionSources": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/LegacyAppPathString"
+          },
+          "type": "array"
+        },
+        "model": {
+          "type": "string"
+        },
+        "sandbox": {
+          "allOf": [
+            {
+              "oneOf": [
+                {
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "dangerFullAccess"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "networkAccess": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "readOnly"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "networkAccess": {
+                      "allOf": [
+                        {
+                          "enum": [
+                            "restricted",
+                            "enabled"
+                          ],
+                          "type": "string"
+                        }
+                      ],
+                      "default": "restricted"
+                    },
+                    "type": {
+                      "enum": [
+                        "externalSandbox"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "excludeSlashTmp": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "excludeTmpdirEnvVar": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "networkAccess": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "type": {
+                      "enum": [
+                        "workspaceWrite"
+                      ],
+                      "type": "string"
+                    },
+                    "writableRoots": {
+                      "default": [],
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          ]
+        },
+        "thread": {
+          "$ref": "#/definitions/Thread"
+        }
+      },
+      "required": [
+        "approvalPolicy",
+        "approvalsReviewer",
+        "cwd",
+        "model",
+        "modelProvider",
+        "sandbox",
+        "thread"
+      ]
+    },
+    "v2/ThreadResumeParams.json": {
+      "properties": {
+        "approvalPolicy": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "enum": [
+                    "untrusted",
+                    "on-request",
+                    "never"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "granular": {
+                      "properties": {
+                        "mcp_elicitations": {
+                          "type": "boolean"
+                        },
+                        "request_permissions": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "rules": {
+                          "type": "boolean"
+                        },
+                        "sandbox_approval": {
+                          "type": "boolean"
+                        },
+                        "skill_approval": {
+                          "default": false,
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "mcp_elicitations",
+                        "rules",
+                        "sandbox_approval"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "granular"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approvalsReviewer": {
+          "anyOf": [
+            {
+              "enum": [
+                "user",
+                "auto_review",
+                "guardian_subagent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ]
+    },
+    "v2/ThreadResumeResponse.json": {
       "properties": {
         "activePermissionProfile": {
           "anyOf": [
@@ -815,6 +1232,287 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
       },
       "required": [
         "turn"
+      ]
+    },
+    "v2/TurnSteerParams.json": {
+      "properties": {
+        "expectedTurnId": {
+          "type": "string"
+        },
+        "input": {
+          "items": {
+            "oneOf": [
+              {
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "text_elements": {
+                    "default": [],
+                    "items": {
+                      "properties": {
+                        "byteRange": {
+                          "allOf": [
+                            {
+                              "properties": {
+                                "end": {
+                                  "format": "uint",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "start": {
+                                  "format": "uint",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "end",
+                                "start"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "placeholder": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "byteRange"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "type": {
+                    "enum": [
+                      "text"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "fileId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "fileId"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "properties": {
+                  "detail": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "auto",
+                          "low",
+                          "high",
+                          "original"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "type": {
+                    "enum": [
+                      "image"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detail": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "auto",
+                          "low",
+                          "high",
+                          "original"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "localImage"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "fileId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "fileId"
+                    ],
+                    "type": "object"
+                  }
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "audio"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "localAudio"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "skill"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "path",
+                  "type"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "mention"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "path",
+                  "type"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expectedTurnId",
+        "input",
+        "threadId"
+      ]
+    },
+    "v2/TurnSteerResponse.json": {
+      "properties": {
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "turnId"
       ]
     },
     "v2/TurnInterruptParams.json": {
@@ -1646,6 +2344,172 @@ export const CODEX_SCHEMA_SUBSET: unknown = {
       },
       "required": [
         "answers"
+      ]
+    },
+    "DynamicToolCallParams.json": {
+      "properties": {
+        "arguments": true,
+        "callId": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supportedResultFormat": {
+          "anyOf": [
+            {
+              "enum": [
+                "structuredContent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "arguments",
+        "callId",
+        "threadId",
+        "tool",
+        "turnId"
+      ]
+    },
+    "DynamicToolCallResponse.json": {
+      "anyOf": [
+        {
+          "properties": {
+            "contentItems": {
+              "items": {
+                "oneOf": [
+                  {
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "inputText"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "imageUrl": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "inputImage"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "imageUrl",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "audioUrl": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "inputAudio"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "audioUrl",
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "success": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "contentItems",
+            "success"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "structuredContent": true,
+            "success": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "structuredContent",
+            "success"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "errorMessage": {
+              "type": "string"
+            },
+            "success": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "errorMessage",
+            "success"
+          ],
+          "type": "object"
+        }
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "contentItems"
+          ]
+        },
+        {
+          "required": [
+            "structuredContent"
+          ]
+        },
+        {
+          "required": [
+            "errorMessage"
+          ]
+        }
       ]
     }
   }

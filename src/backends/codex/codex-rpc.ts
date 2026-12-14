@@ -6,7 +6,9 @@
 //   de cambio de ficheros → el puente decide y se contesta SOLO `accept` o `decline` (nunca acceptForSession, cancel ni
 //   ninguna *Amendment, aunque codex la ofrezca en availableDecisions); permisos extra, elicitación mcp y preguntas al
 //   usuario → decline. un método que no está en la tabla (también los que el esquema conoce: refresco de tokens,
-//   atestación, tools dinámicas) recibe un error y aborta la sesión.
+//   atestación) recibe un error y aborta la sesión. las tools dinámicas (item/tool/call, t#440 P8) van a `tools` si quien
+//   abre la sesión lo atiende (las de la plataforma, codex-tools.ts): solo una tool que se registró, sin namespace, de
+//   este hilo; sin `tools`, como cualquier otra petición desconocida.
 // - las aprobaciones fallan cerradas, sin preguntar: una clave fuera de CODEX_APPROVAL_KEYS, una que amplía (red,
 //   permisos extra, grantRoot…) con valor, un entorno que no es el local, un comando sin texto o sin cwd, otro `kind` que
 //   command, o un cambio de ficheros cuyo item no se vio empezar → decline. la enmienda de execpolicy propuesta y las
@@ -20,7 +22,7 @@
 // non-goals: el proceso (lo lanza y lo mata el driver), reintentos, y lo que significa cada notificación (el driver).
 
 import type { Readable, Writable } from 'node:stream';
-import { CODEX_APPROVAL_KEYS, CODEX_LOCAL_ENVIRONMENT, CODEX_METHOD, CODEX_NOTIFICATION, responseSchema, schemaErrors, vendoredSubset, type CodexApprovalKeys, type Json } from './codex-schema.js';
+import { CODEX_APPROVAL_KEYS, CODEX_DYNAMIC_TOOL_CALL, CODEX_LOCAL_ENVIRONMENT, CODEX_METHOD, CODEX_NOTIFICATION, responseSchema, schemaErrors, vendoredSubset, type CodexApprovalKeys, type Json } from './codex-schema.js';
 
 /** tope de una línea del app-server (un item con salida grande cabe; uno sin fin no). */
 export const CODEX_RPC_LINE_MAX_BYTES = 4 * 1024 * 1024;
@@ -158,9 +160,33 @@ function fileChangeItemOf(params: unknown): { itemId: string; item: CodexFileCha
 /** el puente que declina todo (sombra y pruebas). */
 export const declineAll: CodexApprovalBridge = async () => false;
 
+/** una llamada a una tool dinámica (ya estrechada). */
+export interface CodexToolCall {
+  threadId: string;
+  turnId: string;
+  callId: string;
+  tool: string;
+  arguments: unknown;
+}
+
+/** atiende una tool dinámica: la respuesta de DynamicToolCallResponse (nunca lanza: un fallo es success false). */
+export type CodexToolHandler = (call: CodexToolCall) => Promise<Json>;
+
+// la llamada de un item/tool/call; null si no se entiende o trae namespace.
+function toolCallOf(p: unknown): CodexToolCall | null {
+  if (!isObj(p) || !unset(p.namespace)) return null;
+  const [threadId, turnId, callId, tool] = [str(p.threadId), str(p.turnId), str(p.callId), str(p.tool)];
+  return threadId !== null && turnId !== null && callId !== null && tool !== null ? { threadId, turnId, callId, tool, arguments: p.arguments } : null;
+}
+
+/** la respuesta a una tool dinámica que falla sin llegar a correr. */
+export const codexToolError = (message: string): Json => ({ success: false, errorMessage: clip(message) });
+
 export interface CodexRpcOptions {
   onNotification(method: string, params: unknown): void;
   bridge?: CodexApprovalBridge;
+  // las tools dinámicas (ver cabecera); ausente = item/tool/call aborta.
+  tools?: CodexToolHandler;
   // una sola vez, con el motivo.
   onAbort?(reason: string): void;
   maxLineBytes?: number;
@@ -306,9 +332,18 @@ export class CodexRpc {
     pending.resolve(msg.result);
   }
 
-  // contesta una petición server→client con la tabla fija; fuera de ella, error y abortar.
+  // contesta una petición server→client con la tabla fija (o `tools`); fuera de ella, error y abortar.
   private async answer(id: string | number, method: string, params: unknown): Promise<void> {
-    const handler = Object.hasOwn(CODEX_SERVER_REQUEST_ANSWER, method) ? CODEX_SERVER_REQUEST_ANSWER[method] : undefined;
+    const tools = this.opts.tools;
+    const handler =
+      method === CODEX_DYNAMIC_TOOL_CALL && tools !== undefined
+        ? async (p: unknown): Promise<Json> => {
+            const call = toolCallOf(p);
+            return call === null ? codexToolError('llamada a una tool dinámica que el runner no entiende') : tools(call).catch((err: Error) => codexToolError(err.message));
+          }
+        : Object.hasOwn(CODEX_SERVER_REQUEST_ANSWER, method)
+          ? CODEX_SERVER_REQUEST_ANSWER[method]
+          : undefined;
     if (handler === undefined) {
       this.write({ id, error: { code: METHOD_NOT_FOUND, message: `el runner no atiende ${clip(method)}` } });
       return this.abort(`${CODEX_RPC_ABORT.unknownRequest}:${clip(method)}`);
