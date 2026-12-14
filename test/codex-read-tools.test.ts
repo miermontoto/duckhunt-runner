@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { CodexReadTools } from '../src/backends/codex/codex-read-tools.js';
+import { resolveOnPath } from '../src/conformance/cli-binary.js';
 
 let root = '';
 let repo = '';
@@ -43,7 +44,8 @@ test('Read: dentro de la raíz sí; fuera, por un symlink que sale o en una nega
   }
 });
 
-test('Grep y Glob: no salen por symlinks, no devuelven rutas negadas y no leen la config de ripgrep', async () => {
+// sin ripgrep en la máquina (un runner de ci) Grep y Glob dicen que falló la búsqueda: no hay nada que medir.
+test('Grep y Glob: no salen por symlinks, no devuelven rutas negadas y no leen la config de ripgrep', { skip: resolveOnPath('rg', process.env) === null ? 'sin ripgrep en el PATH' : false }, async () => {
   const prev = process.env.RIPGREP_CONFIG_PATH;
   process.env.RIPGREP_CONFIG_PATH = path.join(root, 'rgrc');
   try {
