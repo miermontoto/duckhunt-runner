@@ -8,6 +8,8 @@
 // - exit 1 si alguna puerta es FAIL o ERROR; un SKIP no falla el comando.
 
 import fs from 'node:fs';
+import { opencodeVersion } from '../../acp/opencode-driver.js';
+import { opencodeVerifyCommand } from '../../acp/verify/opencode-verify.js';
 import { binarySha256, resolveOnPath } from '../../../conformance/cli-binary.js';
 import { cachePath, hostOs } from '../../../conformance/conformance-cache.js';
 import { CODEX_COMMAND } from '../codex-render.js';
@@ -21,6 +23,7 @@ export const BACKENDS_EXIT = { ok: 0, problems: 1, usage: 64 } as const;
 
 const VERIFY = 'verify';
 const CODEX = 'codex';
+const OPENCODE = 'opencode';
 const FLAG = { refresh: '--refresh', json: '--json', keep: '--keep', gate: '--gate' } as const;
 
 export const BACKENDS_USAGE = `uso: duckhunt-runner backends verify codex [--refresh] [--json] [--keep] [--gate <id>]…
@@ -30,6 +33,8 @@ export const BACKENDS_USAGE = `uso: duckhunt-runner backends verify codex [--ref
   --json      el registro entero en json
   --keep      conserva los canarios de cada puerta (para mirarlos a mano)
   --gate      solo esa puerta (repetible; no se guarda): ${CODEX_GATES.map((g) => g.id).join(' ')}
+       duckhunt-runner backends verify opencode [--json] [--keep] [--gate <id>]…
+  lo mismo con opencode dentro del guard de linux (O1-O8).
 exit: 0 sin problemas · 1 alguna puerta FAIL o ERROR · 64 uso
 `;
 
@@ -42,7 +47,7 @@ interface Parsed {
 
 // los argumentos tras `verify codex`, o el motivo de uso.
 function parse(args: readonly string[]): Parsed | string {
-  if (args[0] !== VERIFY || args[1] !== CODEX) return `solo existe \`backends ${VERIFY} ${CODEX}\``;
+  if (args[0] !== VERIFY || args[1] !== CODEX) return `solo existen \`backends ${VERIFY} ${CODEX}\` y \`backends ${VERIFY} ${OPENCODE}\``;
   const rest = args.slice(2);
   if (rest.at(-1) === FLAG.gate) return `${FLAG.gate} sin valor`;
   const gates = rest.flatMap((a, i) => (rest[i - 1] === FLAG.gate ? [a.toUpperCase()] : []));
@@ -54,8 +59,9 @@ function parse(args: readonly string[]): Parsed | string {
   return { refresh: rest.includes(FLAG.refresh), json: rest.includes(FLAG.json), keep: rest.includes(FLAG.keep), gates };
 }
 
-/** corre el comando (ver cabecera) y devuelve su exit code. */
+/** corre el comando (ver cabecera) y devuelve su exit code. `verify opencode` es el de opencode (t#440 P14). */
 export async function backendsCommand(args: readonly string[]): Promise<number> {
+  if (args[0] === VERIFY && args[1] === OPENCODE) return opencodeVerifyCommand(args.slice(2), opencodeVersion);
   const p = parse(args);
   if (typeof p === 'string') {
     console.error(`${p}\n\n${BACKENDS_USAGE}`);

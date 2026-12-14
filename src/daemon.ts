@@ -175,6 +175,7 @@ import { CLAIM_OUTCOME } from './server-state.js';
 import type { AgentDriver, HostFacts, InboxTarget, ShadowInput, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded, TurnHooks } from './backends/agent-driver.js';
 import { ClaudeDriver } from './backends/claude/claude-driver.js';
 import { CodexDriver } from './backends/codex/codex-driver.js';
+import { OpencodeDriver } from './backends/acp/opencode-driver.js';
 import { DriverRegistry } from './backends/driver-registry.js';
 import { backendHomes, removeBackendHomes } from './backends/home-gc.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
@@ -471,7 +472,7 @@ export class RunnerDaemon {
     cfg: StoredConfig,
     private readonly opts: DaemonOptions = {},
   ) {
-    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver(() => this.cfg.defaults.backends)]);
+    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver(() => this.cfg.defaults.backends), new OpencodeDriver(() => this.cfg.defaults.backends)]);
     this.factories = opts.factories ?? PLATFORM_FACTORIES;
     this.updater = opts.updater ?? (opts.localOnly ? { ...processUpdater(), mode: null } : processUpdater());
     // lo mismo que leerá cada recarga, así la primera no ve cambios donde no los hay.

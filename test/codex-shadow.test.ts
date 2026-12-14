@@ -226,7 +226,7 @@ test('codexModeOf: solo { codex: { mode: "shadow" | "on" } } lo enciende', () =>
   assert.deepEqual(codexModeOf({ codex: {} }), { mode: 'off', warning: null });
   assert.deepEqual(codexModeOf({ codex: { mode: 'shadow' } }), { mode: 'shadow', warning: null });
   assert.deepEqual(codexModeOf({ codex: { mode: 'on' } }), { mode: 'on', warning: null });
-  for (const bad of [{ codex: { mode: 'yolo' } }, { codex: { mode: 'shadow', auth: 'x' } }, { codex: 'shadow' }, { opencode: {} }, 'shadow', []]) {
+  for (const bad of [{ codex: { mode: 'yolo' } }, { codex: { mode: 'shadow', auth: 'x' } }, { codex: 'shadow' }, { amp: {} }, 'shadow', []]) {
     const got = codexModeOf(bad);
     assert.equal(got.mode, 'off', JSON.stringify(bad));
     assert.match(got.warning ?? '', /defaults\.backends/);
