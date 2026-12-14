@@ -282,12 +282,16 @@ test('settings que carga un run: usuario siempre, proyecto y local solo sin --se
 
 test('lectura acotada (R1b): las reglas de Read y los additionalDirectories del usuario, al deny; lo que no se puede acotar, Read negada', (t) => {
   t.mock.method(console, 'error', () => {});
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runner-scoped-')));
+  const savedHome = process.env.HOME;
+  process.env.HOME = dir;
   // nada que ampliar: ningún deny de más.
   assert.deepEqual(scopedReadOf({}), []);
   assert.deepEqual(scopedReadOf({ permissions: { allow: ['Bash(ls:*)', 'mcp__x__y'] } }), []);
   // rutas absolutas o del home, tal cual; cada directorio adicional, entero (sin la barra final).
-  const widened = { permissions: { allow: ['Read(//srv/data/**)', 'Read(~/notas/*.md)'], additionalDirectories: ['/srv/otro/', '~/proyectos', '~', '/'] } };
-  assert.deepEqual(scopedReadOf(widened), ['Read(//srv/data/**)', 'Read(~/notas/*.md)', 'Read(//srv/otro/**)', 'Read(~/proyectos/**)', 'Read(~/**)', 'Read(//**)']);
+  const otro = path.join(dir, 'otro');
+  const widened = { permissions: { allow: ['Read(//srv/data/**)', 'Read(~/notas/*.md)'], additionalDirectories: [`${otro}/`, '~/proyectos', '~', '/'] } };
+  assert.deepEqual(scopedReadOf(widened), ['Read(//srv/data/**)', 'Read(~/notas/*.md)', `Read(/${otro}/**)`, 'Read(~/proyectos/**)', 'Read(~/**)', 'Read(//**)']);
   // fail closed: Read entera, una ruta relativa (al cwd o al fichero de settings), un directorio relativo, de otro
   // usuario, con comodines o que cierra la regla, una lista que no es lista y unos permissions que no son objeto.
   [
@@ -304,7 +308,6 @@ test('lectura acotada (R1b): las reglas de Read y los additionalDirectories del 
     { permissions: 'Read' },
     null,
   ].forEach((settings) => assert.equal(scopedReadOf(settings), null, JSON.stringify(settings)));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-scoped-'));
   try {
     const [user, other, broken] = ['user.json', 'other.json', 'broken.json'].map((f) => path.join(dir, f));
     fs.writeFileSync(user!, JSON.stringify(widened));
@@ -313,7 +316,58 @@ test('lectura acotada (R1b): las reglas de Read y los additionalDirectories del 
     assert.deepEqual(scopedReadDeny([user!, other!, path.join(dir, 'no-existe.json')]), [...scopedReadOf(widened)!, 'Read(//opt/x/**)'], 'sin repetir; sin fichero, nada');
     assert.equal(scopedReadDeny([user!, broken!]), null, 'unos settings ilegibles: Read negada');
   } finally {
+    process.env.HOME = savedHome;
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lectura acotada (R1b): el cli resuelve cada additionalDirectories y el deny casa con su texto: lo no canónico no se acota; un symlink, por su ruta y por la real', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runner-dirs-')));
+  const [home, real, odd, shut] = ['home', 'real', 'con(paréntesis)', 'cerrado'].map((d) => path.join(root, d));
+  [home, real, path.join(real, 'sub'), odd, path.join(shut, 'dentro')].forEach((d) => fs.mkdirSync(d, { recursive: true }));
+  fs.symlinkSync(real, path.join(root, 'link'));
+  fs.symlinkSync(real, path.join(home, 'enlace'));
+  fs.symlinkSync(odd, path.join(root, 'limpio'));
+  fs.chmodSync(shut, 0);
+  const savedHome = process.env.HOME;
+  process.env.HOME = home;
+  const rule = (dir: string): string => `Read(/${dir}/**)`;
+  const cases: [string, string[] | null][] = [
+    // no canónicos: el cli los resuelve y el deny literal no casaría con nada.
+    [`${root}/a/../real`, null],
+    [`${root}/./real`, null],
+    [`/${real}`, null],
+    [`${root}//real`, null],
+    [`${real}/.`, null],
+    ['~/../x', null],
+    ['~/./x', null],
+    ['~//x', null],
+    // canónicos: una regla; sin existir, la escrita.
+    [real, [rule(real)]],
+    [`${real}/`, [rule(real)]],
+    [`${root}/nada`, [rule(`${root}/nada`)]],
+    ['/', ['Read(//**)']],
+    // un symlink, o lo que cuelga de uno: la escrita y la real.
+    [`${root}/link`, [rule(`${root}/link`), rule(real)]],
+    [`${root}/link/sub`, [rule(`${root}/link/sub`), rule(`${real}/sub`)]],
+    [`${root}/link/nada`, [rule(`${root}/link/nada`)]],
+    // del home: como antes, salvo que resuelva a otra ruta.
+    ['~', ['Read(~/**)']],
+    ['~/x', ['Read(~/x/**)']],
+    ['~/enlace', ['Read(~/enlace/**)', rule(real)]],
+    // una ruta real que no cabe en la regla: Read negada.
+    [`${root}/limpio`, null],
+  ];
+  try {
+    cases.forEach(([dir, expected]) => assert.deepEqual(scopedReadOf({ permissions: { additionalDirectories: [dir] } }), expected, dir));
+    // un error al resolver que no es que no exista (EACCES): Read negada. root lee igual: no se mide.
+    if (process.getuid?.() !== 0) assert.equal(scopedReadOf({ permissions: { additionalDirectories: [`${shut}/dentro`] } }), null);
+    // uno que no se acota tumba la lectura acotada entera.
+    assert.equal(scopedReadOf({ permissions: { additionalDirectories: [real, `${root}/a/../real`] } }), null);
+  } finally {
+    process.env.HOME = savedHome;
+    fs.chmodSync(shut, 0o700);
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

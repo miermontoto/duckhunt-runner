@@ -11,7 +11,9 @@
 // - lectura acotada a la carpeta de adjuntos (R1b, claim.ts::scopedRead): Read sin ruta sale del deny y solo alcanza el
 //   cwd del run, salvo lo que amplían los settings de usuario: cada regla de Read de su allow y cada entrada de
 //   `permissions.additionalDirectories` (otro alcance implícito de Read) se espejan al deny, la de un directorio como
-//   `Read(//<dir>/**)`. solo se espeja lo que no depende de dónde lo lea el cli (rutas absolutas o del home).
+//   `Read(//<dir>/**)`. solo se espeja lo que no depende de dónde lo lea el cli (rutas absolutas o del home). el cli
+//   resuelve el directorio al dar acceso y el deny casa con su texto: un directorio que no está en forma canónica (`.`,
+//   `..`, `//`) no se espeja, y uno que es un symlink o cuelga de uno se niega por su ruta escrita y por la real.
 // fail-closed: settings ilegibles, que no son json o con una regla que no cabe en argv → esa tool
 // entera al deny (la lectura se queda sin shell, y sin memoria si la que falla es de escritura). en la lectura acotada,
 // una regla o un directorio que no se puede espejar (Read entera, rutas relativas) → Read sigue negada entera.
@@ -32,7 +34,9 @@ const CONTEXT_FREE_READ_RE = /^Read\((?:\/\/|~\/)[^()]*\)$/;
 // un directorio que cabe en una regla: absoluto o del home, sin lo que cierra la regla ni comodines.
 const RULE_DIR_RE = /^(?:\/|~(?:\/|$))[^(),*?[\]{}\\]*$/;
 const TRAILING_SLASHES_RE = /\/+$/;
+const DOUBLE_SLASH = '//';
 const HOME_PREFIX = '~';
+const ROOT = '/';
 
 // settings de usuario de claude y los del proyecto, relativos al cwd del run.
 const SETTINGS_FILE = 'settings.json';
@@ -75,12 +79,28 @@ function mirrorFile(file: string, tools: readonly string[]): string[] {
   return read === null ? [...tools] : mirrorAllow(read.settings, tools);
 }
 
-// el deny de un directorio de additionalDirectories (ver cabecera), o null si no se puede expresar.
-function dirDeny(dir: unknown): string | null {
+// la regla que niega un directorio: `~…` tal cual, uno absoluto con su `//` (la raíz, `Read(//**)`).
+const dirRule = (dir: string): string => `${READ_TOOL}(${dir.startsWith(HOME_PREFIX) || dir === ROOT ? dir : `/${dir}`}/**)`;
+
+// el deny de un directorio de additionalDirectories (ver cabecera): el de su ruta escrita y, si resuelve a otra, el de
+// la real; null si no se puede expresar (no canónico, una ruta real que no cabe en la regla, un error al resolverla
+// que no sea que no existe).
+function dirDeny(dir: unknown): string[] | null {
   if (typeof dir !== 'string' || !RULE_DIR_RE.test(dir)) return null;
-  const base = dir.replace(TRAILING_SLASHES_RE, '');
-  const rule = `${READ_TOOL}(${dir.startsWith(HOME_PREFIX) ? base : `/${base}`}/**)`;
-  return isToolId(rule) ? rule : null;
+  const written = dir.replace(TRAILING_SLASHES_RE, '') || ROOT;
+  // lo que sigue a `~` se comprueba como lo de una absoluta: el home es del sistema, no de los settings.
+  const rest = written.startsWith(HOME_PREFIX) ? written.slice(HOME_PREFIX.length) : written;
+  if (rest !== '' && (path.posix.normalize(rest) !== rest || rest.includes(DOUBLE_SLASH))) return null;
+  const expanded = rest === written ? written : path.join(os.homedir(), rest);
+  let real = expanded;
+  try {
+    real = fs.realpathSync(expanded);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+  }
+  if (!RULE_DIR_RE.test(real)) return null;
+  const rules = Array.from(new Set([dirRule(written), ...(real === expanded ? [] : [dirRule(real)])]));
+  return rules.every(isToolId) ? rules : null;
 }
 
 /** el deny que deja la lectura acotada en lo que amplían unos settings (ver cabecera); null si algo no se puede espejar. */
@@ -92,7 +112,7 @@ export function scopedReadOf(settings: unknown): string[] | null {
   const dirs = permissions.additionalDirectories ?? [];
   if (!Array.isArray(dirs) || reads.some((r) => !CONTEXT_FREE_READ_RE.test(r) || !isToolId(r))) return null;
   const dirRules = dirs.map(dirDeny);
-  return dirRules.every((r) => r !== null) ? [...reads, ...(dirRules as string[])] : null;
+  return dirRules.every((r) => r !== null) ? [...reads, ...(dirRules as string[][]).flat()] : null;
 }
 
 /** el deny de la lectura acotada en los settings de `files` (los que carga el run); null = Read sigue negada entera. */
