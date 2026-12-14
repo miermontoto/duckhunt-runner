@@ -181,13 +181,14 @@ test('en sombra, el run de claude es el mismo byte a byte y la auditoría gana u
     const text = JSON.stringify(l);
     [TOKEN, PROMPT, dir, os.homedir()].forEach((m) => assert.ok(!text.includes(m), `la línea no lleva ${m}`));
   });
-  // por segmento: la lectura y la edición con shell no las cumple codex hoy (lectura con shell, sin deny de secretos ni
-  // canal del token); la que no tiene shell ni tools, sí; sin toolset, tampoco.
+  // por segmento: la lectura y la edición con tools de la plataforma no las cumple codex hoy (lectura con shell, canal
+  // del token); la shell ya no es un hueco: el plan lleva sus rutas negadas a nivel de SO (P7c). la que no tiene shell ni
+  // tools, sí; sin toolset, tampoco.
   assert.deepEqual(
     lines.map((l) => [l.outcome, l.planSha256 !== null]),
     [
-      ['gap:read_tools,deny_read,platform_tools', false],
-      ['gap:deny_read,platform_tools', false],
+      ['gap:read_tools,platform_tools', false],
+      ['gap:platform_tools', false],
       ['planned', true],
       ['gap:no_toolset', false],
     ],

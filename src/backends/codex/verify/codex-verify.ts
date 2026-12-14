@@ -27,8 +27,8 @@ import { emptyMeasure, GATE_VERDICT, judgeGate, type GateOutcome, type GateVerdi
 import { CODEX_GATES, type CodexGate } from './codex-gates.js';
 import { runCodexSession } from './codex-verify-session.js';
 
-/** versión del formato del registro (la caché descarta otra). */
-export const VERIFY_RECORD_VERSION = 1;
+/** versión del formato del registro (la caché descarta otra). 2 = las puertas miden el perfil del plan (t#440 P7c). */
+export const VERIFY_RECORD_VERSION = 2;
 /** el «backend» de la caché: comparte la de conformidad en su propio directorio. */
 export const VERIFY_CACHE_BACKEND = 'codex-verify';
 const VERIFY_TMP_SUBDIR = path.join('backends', 'verify-tmp');

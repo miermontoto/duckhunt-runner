@@ -98,7 +98,7 @@ async function main(): Promise<void> {
         if (m.method === 'thread/start') {
           cwd = String(p.cwd);
           profile = typeof p.permissions === 'string';
-          send({ id: m.id, result: { thread: { id: THREAD_ID }, approvalPolicy: p.approvalPolicy, approvalsReviewer: p.approvalsReviewer, sandbox: { type: 'workspaceWrite' } } });
+          send({ id: m.id, result: { thread: { id: THREAD_ID }, approvalPolicy: p.approvalPolicy, approvalsReviewer: p.approvalsReviewer, sandbox: { type: 'workspaceWrite' }, activePermissionProfile: profile ? { id: p.permissions } : null } });
         }
         if (m.method === 'turn/start') {
           send({ id: m.id, result: { turn: { id: TURN_ID } } });

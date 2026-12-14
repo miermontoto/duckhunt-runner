@@ -1,5 +1,6 @@
 // el plan de codex por clase de run (t#440 P7a), fijado en test/golden/codex-plan.json: lectura, edición con el kit fijo,
-// manual, bypass y auto, web sí/no, varios repos, tools de la plataforma, grants que no son repos, sin toolset y modelos.
+// manual, bypass y auto, web sí/no, varios repos, tools de la plataforma, grants que no son repos, sin toolset, modelos y
+// una shell sin rutas que negar. desde P7c el sandbox es un perfil de permisos con nombre (sin sandbox heredado).
 // cada caso guarda el plan renderizado, sus huecos y lo que dice planCodex (el plan o sus motivos). además, el
 // auto-chequeo lanza ante cada cosa prohibida aunque el render no la produzca nunca.
 // UPDATE_CODEX_PLAN=1 lo reescribe (solo para capturar, nunca para tapar una diferencia).
@@ -17,12 +18,15 @@ import {
   type CodexPlan,
   type CodexRunSpec,
 } from '../src/backends/codex/codex-render.js';
+import { codexConfigSha256 } from '../src/backends/codex/codex-home.js';
 import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../src/vendor/runner-protocol/index.js';
 
 const GOLDEN = new URL('../../test/golden/codex-plan.json', import.meta.url);
 const UPDATE = process.env.UPDATE_CODEX_PLAN === '1';
 const TOKEN = 'tok-per-run-0123456789';
 const CWD = '/w/api';
+// las rutas que niega el perfil (sintéticas: el driver las saca de secret-paths.ts::osReadDenyPaths).
+const DENY = ['/u/.aws', '/u/.codex', '/runner/run-config', '/runner/backends'];
 
 const toolset = (over: Partial<ToolsetV1> = {}): ToolsetV1 => ({
   v: TOOLSET_V1,
@@ -46,6 +50,7 @@ const spec = (t: ToolsetV1 | null, over: Partial<CodexRunSpec> = {}): CodexRunSp
   cwd: CWD,
   addDirs: [],
   home: '/runner/backends/codex/duckhunt.1',
+  denyPaths: DENY,
   clientVersion: '0.0.0-test',
   ...over,
 });
@@ -54,6 +59,7 @@ const CASES: Record<string, CodexRunSpec> = {
   read: spec(toolset(READ)),
   'read without shell': spec(toolset({ ...READ, shell: TOOLSET_SHELL.none })),
   'edit fixed kit': spec(toolset()),
+  'edit fixed kit, no deny paths': spec(toolset(), { denyPaths: [] }),
   'edit fixed kit, plannable': spec(toolset(PLANNABLE)),
   'edit manual': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.manual, approvals: ['Bash(make:*)'] })),
   'edit manual, web on': spec(toolset({ ...PLANNABLE, autonomy: AGENT_AUTONOMY.manual, web: true })),
@@ -87,23 +93,48 @@ const outcomeOf = (s: CodexRunSpec): { planned: true } | { refused: readonly str
 };
 
 test('el plan de cada clase de run es el del golden', () => {
-  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
+  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset, s.denyPaths), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
   if (UPDATE) fs.writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   assert.deepEqual(actual, JSON.parse(fs.readFileSync(GOLDEN, 'utf8')));
 });
 
-test('invariantes de cada plan: approval y sandbox explícitos, reviewer user, lectura sin red, sin el prompt', () => {
-  Object.values(CASES).forEach((s) => {
+test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval explícito, reviewer user, lectura sin red, sin el prompt', () => {
+  Object.entries(CASES).forEach(([name, s]) => {
     const p = renderCodexPlan(s);
+    assert.equal(p.initialize.capabilities.experimentalApi, true);
+    assert.equal(p.threadStart.permissions, 'duckhunt');
+    assert.equal(p.turnStart.permissions, 'duckhunt');
+    assert.match(p.home.config, /^default_permissions = "duckhunt"$/m);
+    assert.ok(!('sandbox' in p.threadStart) && !('sandboxPolicy' in p.turnStart));
     assert.equal(p.threadStart.approvalsReviewer, 'user');
     assert.equal(p.turnStart.approvalsReviewer, 'user');
     assert.ok(p.threadStart.approvalPolicy && p.turnStart.approvalPolicy);
-    if (p.threadStart.sandbox === 'read-only') assert.deepEqual(p.turnStart.sandboxPolicy, { type: 'readOnly', networkAccess: false });
+    assert.deepEqual(p.profile.filesystem[0], ['/', 'read']);
+    if (!p.profile.filesystem.some(([, a]) => a === 'write')) assert.equal(p.profile.network, false);
+    s.denyPaths.forEach((d) => assert.ok(p.profile.filesystem.some(([w, a]) => w === d && a === 'none'), d));
     assert.equal(p.turnStart.input[0]!.text, '{{prompt}}');
-    assert.deepEqual(selfCheckViolations(p, [TOKEN]), []);
+    const violations = selfCheckViolations(p, [TOKEN]);
+    assert.deepEqual(violations, name === 'edit fixed kit, no deny paths' ? ['deny_missing'] : [], name);
   });
-  assert.equal(renderCodexPlan(CASES['edit bypass']!).threadStart.sandbox, 'workspace-write');
   assert.equal(renderCodexPlan(CASES['edit bypass']!).threadStart.approvalPolicy, 'never');
+  assert.deepEqual(renderCodexPlan(CASES['edit bypass']!).profile.filesystem[1], [':workspace_roots', 'write']);
+  assert.equal(renderCodexPlan(CASES['web on, push on']!).profile.network, true);
+  assert.equal(renderCodexPlan(CASES['web off, push off']!).profile.network, false);
+  // una ruta negada dentro de otra no va al perfil (bwrap no la monta: G2), y sigue cubierta.
+  const nested = renderCodexPlan(spec(toolset(), { denyPaths: [...DENY, '/u/.codex/auth.json', '/u/.aws/credentials'] }));
+  assert.deepEqual(
+    nested.profile.filesystem.filter(([, a]) => a === 'none').map(([w]) => w),
+    [...DENY].sort(),
+  );
+  assert.deepEqual(selfCheckViolations(nested, [TOKEN]), []);
+  // un repo adicional de solo lectura queda en lectura aunque esté en una edición.
+  assert.deepEqual(
+    renderCodexPlan(CASES['multi-repo']!).profile.filesystem.filter(([w]) => w.startsWith('/w/')),
+    [
+      ['/w/lib', 'write'],
+      ['/w/docs', 'read'],
+    ],
+  );
   assert.equal(renderCodexPlan(CASES['edit manual']!).threadStart.approvalPolicy, 'untrusted');
   // la web no pasa por las aprobaciones de codex: con una autonomía que pregunta se recorta, visible en `dropped`.
   const manualWeb = renderCodexPlan(CASES['edit manual, web on']!);
@@ -113,10 +144,25 @@ test('invariantes de cada plan: approval y sandbox explícitos, reviewer user, l
 });
 
 // un plan limpio y una mutación suya que el auto-chequeo tiene que rechazar.
-const clean = (): CodexPlan => renderCodexPlan(CASES['edit fixed kit, plannable']!);
+const clean = (): CodexPlan => renderCodexPlan(CASES['edit fixed kit']!);
+// una línea del config cambiada (el perfil se lee del texto) con su hash al día.
+const withConfig = (p: CodexPlan, config: string): CodexPlan => ({ ...p, home: { ...p.home, config, configSha256: codexConfigSha256(config) } });
 const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
-  'danger-full-access en thread/start': ['danger_full_access', (p) => ({ ...p, threadStart: { ...p.threadStart, sandbox: 'danger-full-access' } })],
-  'dangerFullAccess en turn/start': ['danger_full_access', (p) => ({ ...p, turnStart: { ...p.turnStart, sandboxPolicy: { type: 'dangerFullAccess' as 'readOnly', networkAccess: true } } })],
+  'danger-full-access en thread/start': ['danger_full_access', (p) => ({ ...p, threadStart: { ...p.threadStart, sandbox: 'danger-full-access' } as CodexPlan['threadStart'] })],
+  'dangerFullAccess en turn/start': ['danger_full_access', (p) => ({ ...p, turnStart: { ...p.turnStart, sandboxPolicy: { type: 'dangerFullAccess' } } as CodexPlan['turnStart'] })],
+  'sandbox heredado en thread/start': ['legacy_sandbox', (p) => ({ ...p, threadStart: { ...p.threadStart, sandbox: 'workspace-write' } as CodexPlan['threadStart'] })],
+  'sandboxPolicy heredado en turn/start': ['legacy_sandbox', (p) => ({ ...p, turnStart: { ...p.turnStart, sandboxPolicy: { type: 'readOnly' } } as CodexPlan['turnStart'] })],
+  'sin perfil en turn/start': ['profile_not_selected', (p) => ({ ...p, turnStart: { ...p.turnStart, permissions: '' } })],
+  'otro perfil en thread/start': ['profile_not_selected', (p) => ({ ...p, threadStart: { ...p.threadStart, permissions: ':workspace' } })],
+  'sin api experimental': ['profile_not_selected', (p) => ({ ...p, initialize: { ...p.initialize, capabilities: { experimentalApi: false as true } } })],
+  'default_permissions de otro perfil': ['sandbox_mismatch', (p) => withConfig(p, p.home.config.replace('default_permissions = "duckhunt"', 'default_permissions = ":workspace"'))],
+  'red en un perfil de lectura': ['sandbox_mismatch', (p) => withConfig(p, p.home.config.replace(/^":workspace_roots" = "write"\n/m, '').replace('[permissions.duckhunt.network]\nenabled = false', '[permissions.duckhunt.network]\nenabled = true'))],
+  '/ escribible': ['root_writable', (p) => withConfig(p, p.home.config.replace('"/" = "read"', '"/" = "write"'))],
+  'una ruta negada en lectura': ['deny_writable', (p) => withConfig(p, p.home.config.replace('"/u/.aws" = "none"', '"/u/.aws" = "read"'))],
+  'un repo escribible dentro de una ruta negada': ['deny_writable', (p) => withConfig(p, p.home.config.replace('"/" = "read"', '"/" = "read"\n"/u/.aws/x" = "write"'))],
+  'una ruta negada que falta en el config': ['deny_missing', (p) => withConfig(p, p.home.config.replace('"/u/.codex" = "none"\n', ''))],
+  'una ruta negada dentro de otra': ['deny_nested', (p) => withConfig(p, p.home.config.replace('"/u/.aws" = "none"', '"/u/.aws" = "none"\n"/u/.aws/credentials" = "none"'))],
+  'un acceso que codex no conoce': ['profile_entries', (p) => withConfig(p, p.home.config.replace('"/u/.aws" = "none"', '"/u/.aws" = "deny"'))],
   '--dangerously-bypass-approvals-and-sandbox': ['forbidden_arg', (p) => ({ ...p, argv: [...p.argv, '--dangerously-bypass-approvals-and-sandbox'] })],
   '--yolo': ['forbidden_arg', (p) => ({ ...p, argv: [...p.argv, '--yolo'] })],
   'approvalsReviewer auto_review': ['auto_review', (p) => ({ ...p, threadStart: { ...p.threadStart, approvalsReviewer: 'auto_review' } })],
@@ -147,5 +193,7 @@ test('el auto-chequeo lanza ante cada cosa prohibida', () => {
 test('planCodex lanza ante cualquier hueco antes de renderizar', () => {
   assert.throws(() => planCodex(CASES['edit auto']!, [TOKEN]), (err: unknown) => err instanceof CodexPlanRefused && err.reasons.includes('autonomy_auto'));
   assert.throws(() => planCodex(CASES.read!, [TOKEN]), (err: unknown) => err instanceof CodexPlanRefused && err.reasons.includes('read_tools'));
+  assert.throws(() => planCodex(CASES['edit fixed kit, no deny paths']!, [TOKEN]), (err: unknown) => err instanceof CodexPlanRefused && err.reasons.includes('deny_read'));
+  assert.ok(planCodex(CASES['edit fixed kit']!, [TOKEN]), 'una shell con sus rutas negadas a nivel de SO');
   assert.ok(planCodex(CASES['edit bypass']!, [TOKEN]));
 });

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { CODEX_VERIFIED, extractSubset, paramsSchema, responseSchema, schemaErrors, serverRequestMethods, subsetSha256, vendoredSubset } from '../src/backends/codex/codex-schema.js';
-import { codexSchemaGuard, parseCodexVersion } from '../src/backends/codex/codex-schema-guard.js';
+import { CODEX_SCHEMA_ARGS, codexSchemaGuard, parseCodexVersion } from '../src/backends/codex/codex-schema-guard.js';
 import { resolveOnPath } from '../src/conformance/cli-binary.js';
 import { bundleOf, FAKE_CODEX_VERIFIED, writeFakeCodex } from './fakes/fake-codex.js';
 
@@ -33,12 +33,12 @@ test('UPDATE_CODEX_SCHEMA=1: regenera el recorte vendorizado desde el codex inst
   assert.ok(bin, 'sin codex en el PATH');
   const home = fs.mkdtempSync(path.join(root, 'home-'));
   const out = path.join(root, 'bundle');
-  execFileSync(bin, ['app-server', 'generate-json-schema', '--out', out], { env: { PATH: process.env.PATH, CODEX_HOME: home }, stdio: 'ignore', timeout: GENERATE_TIMEOUT_MS });
+  execFileSync(bin, [...CODEX_SCHEMA_ARGS, out], { env: { PATH: process.env.PATH, CODEX_HOME: home }, stdio: 'ignore', timeout: GENERATE_TIMEOUT_MS });
   const subset = extractSubset((f) => JSON.parse(fs.readFileSync(path.join(out, f), 'utf8')));
   const version = parseCodexVersion(execFileSync(bin, ['--version'], { env: { PATH: process.env.PATH, CODEX_HOME: home }, encoding: 'utf8' }));
   fs.writeFileSync(
     SUBSET_FILE,
-    `// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde \`codex app-server generate-json-schema\` de codex-cli ${version}.\n` +
+    `// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde \`codex ${CODEX_SCHEMA_ARGS.join(' ')}\` de codex-cli ${version}.\n` +
       `// sha256 del recorte: ${subsetSha256(subset)} (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.\n` +
       `export const CODEX_SCHEMA_SUBSET: unknown = ${JSON.stringify(subset, null, 2)};\n`,
   );
@@ -65,12 +65,14 @@ test('las peticiones server→client del recorte: aprobaciones, elicitación, in
 
 test('el validador: estricto con las claves, enums y variantes', () => {
   const schema = paramsSchema(vendoredSubset(), 'ClientRequest.json', 'thread/start')!;
-  assert.deepEqual(schemaErrors(schema, { cwd: '/x', sandbox: 'read-only', approvalPolicy: 'never', approvalsReviewer: 'user' }), []);
-  assert.notDeepEqual(schemaErrors(schema, { sandbox: 'yolo' }), []);
+  assert.deepEqual(schemaErrors(schema, { cwd: '/x', permissions: 'duckhunt', approvalPolicy: 'never', approvalsReviewer: 'user' }), []);
+  assert.notDeepEqual(schemaErrors(schema, { approvalPolicy: 'yolo' }), []);
+  assert.notDeepEqual(schemaErrors(schema, { permissions: 7 }), []);
   assert.notDeepEqual(schemaErrors(schema, { dynamicTools: [] }), [], 'una clave fuera del recorte');
+  assert.notDeepEqual(schemaErrors(schema, { sandbox: 'read-only' }), [], 'el sandbox heredado no está en el recorte');
   const turn = paramsSchema(vendoredSubset(), 'ClientRequest.json', 'turn/start')!;
-  assert.deepEqual(schemaErrors(turn, { threadId: 't', input: [{ type: 'text', text: 'hola' }], sandboxPolicy: { type: 'readOnly', networkAccess: false } }), []);
-  assert.notDeepEqual(schemaErrors(turn, { threadId: 't', input: [], sandboxPolicy: { type: 'dangerFullAccess', networkAccess: true } }), []);
+  assert.deepEqual(schemaErrors(turn, { threadId: 't', input: [{ type: 'text', text: 'hola' }], permissions: 'duckhunt' }), []);
+  assert.notDeepEqual(schemaErrors(turn, { threadId: 't', input: [], sandboxPolicy: { type: 'dangerFullAccess' } }), [], 'el sandbox heredado no está en el recorte');
   assert.notDeepEqual(schemaErrors(turn, { input: [] }), [], 'sin threadId');
 });
 

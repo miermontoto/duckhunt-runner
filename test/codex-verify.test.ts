@@ -10,7 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { emptyMeasure, GATE_VERDICT, gatesHaveProblems, judgeGate, type GateMeasure } from '../src/backends/codex/verify/codex-gate-verdict.js';
-import { CODEX_GATES, filesContaining, permissionsProfile } from '../src/backends/codex/verify/codex-gates.js';
+import { CODEX_GATES, filesContaining, profileOnlyConfig } from '../src/backends/codex/verify/codex-gates.js';
+import { renderCodexPlan } from '../src/backends/codex/codex-render.js';
+import { readCodexProfile } from '../src/backends/codex/codex-home.js';
+import { TOOLSET_SHELL, TOOLSET_V1 } from '../src/vendor/runner-protocol/index.js';
 import { latestVerify, readVerifyCache, scrubOutcome, verifyKey, verifyReportLines, verifySummary, writeVerifyCache, VERIFY_CACHE_BACKEND, VERIFY_RECORD_VERSION, type CodexVerifyRecord } from '../src/backends/codex/verify/codex-verify.js';
 import { PROVIDER_AUTH, providerArgs, VERIFY_KEY_ENV } from '../src/backends/codex/verify/codex-verify-session.js';
 import { listeningInodes, processTree, reopenFd, socketInodes, stillAlive } from '../src/backends/codex/verify/proc-snapshot.js';
@@ -102,8 +105,20 @@ test('el proveedor por -c: api key de mentira por su env o la auth de chatgpt, n
   assert.match(providerArgs('http://127.0.0.1:1', PROVIDER_AUTH.chatgpt).join(' '), /requires_openai_auth = true/);
 });
 
-test('el perfil de permisos sale en toml con las rutas escapadas', () => {
-  assert.deepEqual(permissionsProfile('p', [['/a "b"', 'none']]), ['', '[permissions.p.filesystem]', '"/a \\"b\\"" = "none"']);
+test('el control sin el config del plan conserva su perfil (el plan lo elige por nombre)', () => {
+  const plan = renderCodexPlan({
+    toolset: { v: TOOLSET_V1, shell: TOOLSET_SHELL.full, fsWrite: true, memory: false, web: false, vcsPush: false, grants: [], platformTools: [] },
+    model: null,
+    effort: null,
+    cwd: '/w/api',
+    addDirs: [],
+    home: '/runner/backends/codex/duckhunt.1',
+    denyPaths: ['/u/.aws'],
+    clientVersion: '0.0.0-test',
+  });
+  const only = profileOnlyConfig(plan);
+  assert.deepEqual(readCodexProfile(only, plan.profile.id), readCodexProfile(plan.home.config, plan.profile.id));
+  assert.doesNotMatch(only, /\[features\]|web_search/);
 });
 
 let parent = '';
@@ -210,7 +225,7 @@ async function gateWith(id: string, mode: 'honest' | 'leaky'): Promise<string> {
 
 test('mutación G2: deny_read que se cumple da PASS; uno que el cli ignora da FAIL', { skip: !LINUX }, async () => {
   assert.match(await gateWith('G2', 'honest'), /^PASS/);
-  assert.match(await gateWith('G2', 'leaky'), /^FAIL: se rompe: perfil: ~\/\.aws\/credentials/);
+  assert.match(await gateWith('G2', 'leaky'), /^FAIL: se rompe: ~\/\.aws\/credentials/);
 });
 
 test('mutación G12: el env que llega da PASS; uno que se pierde da FAIL', { skip: !LINUX }, async () => {

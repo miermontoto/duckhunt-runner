@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { CODEX_CONFIG_FILE, CODEX_PINNED_FEATURES_OFF, codexConfigSha256, codexHomePath, renderCodexConfig, verifyCodexHome, writeCodexHome } from '../src/backends/codex/codex-home.js';
+import { CODEX_CONFIG_FILE, CODEX_PINNED_FEATURES_OFF, codexConfigSha256, codexHomePath, readCodexProfile, renderCodexConfig, renderPermissionsToml, verifyCodexHome, writeCodexHome } from '../src/backends/codex/codex-home.js';
 import { CODEX_VERIFIED } from '../src/backends/codex/codex-schema.js';
 import { parseCodexVersion } from '../src/backends/codex/codex-schema-guard.js';
 import { resolveOnPath } from '../src/conformance/cli-binary.js';
@@ -27,7 +27,8 @@ after(() => {
 });
 
 const mode = (p: string): number => fs.statSync(p).mode & MODE_BITS;
-const EDIT = { web: false, shell: true, projectDocs: true, roots: ['/w/api', '/w/lib'] };
+const PROFILE = { id: 'duckhunt', filesystem: [['/', 'read'], [':workspace_roots', 'write'], ['/u/.aws', 'none']] as const, network: false };
+const EDIT = { web: false, shell: true, projectDocs: true, roots: ['/w/api', '/w/lib'], permissions: PROFILE };
 
 test('la ruta: por plataforma y run bajo <runnerHome>/backends/codex; lo que no cabe en una ruta lanza', () => {
   assert.equal(codexHomePath('duckhunt', '42'), path.join(root, 'runner', 'backends', 'codex', 'duckhunt.42'));
@@ -43,12 +44,23 @@ test('los switches fijados, la web, el shell, los docs del proyecto y las raíce
   assert.match(edit, /^\[shell_environment_policy\]\ninherit = "all"$/m);
   assert.match(edit, /^\[projects\."\/w\/api"\]\ntrust_level = "untrusted"$/m);
   assert.doesNotMatch(edit, /project_doc_max_bytes|shell_tool/);
-  const read = renderCodexConfig({ web: true, shell: false, projectDocs: false, roots: ['/w/"raro"\\'] });
+  const read = renderCodexConfig({ web: true, shell: false, projectDocs: false, roots: ['/w/"raro"\\'], permissions: PROFILE });
   assert.match(read, /^web_search = "live"$/m);
   assert.match(read, /^project_doc_max_bytes = 0$/m);
   assert.match(read, /^shell_tool = false$/m);
   assert.match(read, /^\[projects\."\/w\/\\"raro\\"\\\\"\]$/m, 'la ruta escapada en toml');
   assert.doesNotMatch(read, /trust_level = "trusted"/);
+});
+
+test('el perfil de permisos: default_permissions arriba, sus tablas y lo que el auto-chequeo lee de vuelta', () => {
+  const config = renderCodexConfig(EDIT);
+  assert.match(config, /^default_permissions = "duckhunt"\n/);
+  assert.match(config, /^\[permissions\.duckhunt\.filesystem\]\n"\/" = "read"\n":workspace_roots" = "write"\n"\/u\/\.aws" = "none"$/m);
+  assert.match(config, /^\[permissions\.duckhunt\.network\]\nenabled = false$/m);
+  const raro = { ...PROFILE, filesystem: [['/w/"raro"\\', 'none']] as const, network: true };
+  assert.deepEqual(readCodexProfile(renderCodexConfig({ ...EDIT, permissions: raro }), 'duckhunt'), { defaultPermissions: 'duckhunt', filesystem: [['/w/"raro"\\', 'none']], network: true });
+  assert.deepEqual(readCodexProfile(config, 'otro'), { defaultPermissions: 'duckhunt', filesystem: [], network: null });
+  assert.throws(() => renderPermissionsToml({ ...PROFILE, id: 'a.b' }), /id de perfil/);
 });
 
 test('escribir: directorios 0700, config 0600 en exclusiva, hash verificado y reescrito en cada segmento', () => {
@@ -100,7 +112,7 @@ test('el codex instalado acepta la config con --strict-config y apaga lo fijado 
     t.skip(`codex ${version ?? 'ausente'}: sin versión verificada instalada`);
     return;
   }
-  fs.writeFileSync(path.join(home, CODEX_CONFIG_FILE), renderCodexConfig({ web: false, shell: false, projectDocs: false, roots: [root] }));
+  fs.writeFileSync(path.join(home, CODEX_CONFIG_FILE), renderCodexConfig({ web: false, shell: false, projectDocs: false, roots: [root], permissions: PROFILE }));
   execFileSync(bin, ['app-server', '--strict-config', '--print-startup-config'], { env, stdio: 'ignore' });
   const features = execFileSync(bin, ['features', 'list'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const state = new Map(features.split('\n').map((l) => l.trim().split(/\s+/)).map((cols) => [cols[0], cols.at(-1)]));

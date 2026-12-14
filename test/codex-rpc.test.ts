@@ -2,16 +2,23 @@
 // params del plan (que el falso valida contra el esquema), cada petición server→client con su respuesta fija (también
 // validada), las aprobaciones que fallan cerradas sin preguntar (claves de más, campos que amplían, sin cwd, un cambio de
 // ficheros que no se vio empezar) y lo que aborta la sesión: una petición fuera de la tabla, una línea sin fin, json roto
-// o una respuesta a nada.
+// o una respuesta a nada. desde P7c, la aprobación rutinaria de codex 0.172.0 (con enmienda de execpolicy propuesta y
+// sus decisiones disponibles) llega al puente y se contesta solo accept o decline.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CODEX_PROMPT_SLOT, CODEX_THREAD_SLOT, renderCodexPlan } from '../src/backends/codex/codex-render.js';
-import { CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge } from '../src/backends/codex/codex-rpc.js';
+import { CODEX_APPROVAL_DECISION, CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge } from '../src/backends/codex/codex-rpc.js';
 import { TOOLSET_SHELL, TOOLSET_V1 } from '../src/vendor/runner-protocol/index.js';
 import { FakeCodexAppServer, type ScriptedRequest } from './fakes/fake-codex-app-server.js';
 
 const IDS = { threadId: 'thr_1', turnId: 'turn_1' };
+// lo que codex 0.172.0 añade a toda aprobación rutinaria (medido en P7b): la enmienda propuesta, las decisiones y el entorno.
+const ROUTINE_EXTRAS = {
+  proposedExecpolicyAmendment: ['git', 'status'],
+  availableDecisions: ['accept', { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } }, 'cancel'],
+  environmentId: 'local',
+};
 const CMD = { ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api', startedAtMs: 1 };
 const FILE = { ...IDS, itemId: 'f1', startedAtMs: 1 };
 // el item/started de un fileChange (el que da las rutas al puente).
@@ -33,6 +40,7 @@ const PLAN = renderCodexPlan({
   cwd: '/w/api',
   addDirs: [],
   home: '/runner/backends/codex/duckhunt.1',
+  denyPaths: [],
   clientVersion: '0.0.0-test',
 });
 
@@ -59,7 +67,7 @@ test('saludo y turno: los params del plan casan con el esquema y lo puesto vuelv
   const s = session();
   await s.rpc.initialize(PLAN.initialize);
   const started = readThreadStart(await s.rpc.request('thread/start', PLAN.threadStart));
-  assert.deepEqual(started, { threadId: 'thr_1', approvalPolicy: 'never', approvalsReviewer: 'user', sandboxType: 'workspaceWrite' });
+  assert.deepEqual(started, { threadId: 'thr_1', approvalPolicy: 'never', approvalsReviewer: 'user', sandboxType: 'workspaceWrite', permissionProfile: 'duckhunt' });
   assert.equal(PLAN.turnStart.threadId, CODEX_THREAD_SLOT);
   assert.equal(PLAN.turnStart.input[0]!.text, CODEX_PROMPT_SLOT);
   const turn = readTurnStart(await s.rpc.request('turn/start', { ...PLAN.turnStart, threadId: started.threadId, input: [{ type: 'text', text: 'hola' }] }));
@@ -123,15 +131,17 @@ async function approval(script: ScriptedRequest[]): Promise<{ result: unknown; a
   return { result: s.server.answers.get(method)?.result, asked };
 }
 
-test('aprobación de comando: falla cerrada sin preguntar ante claves de más, campos que amplían, sin cwd u otro kind', async () => {
+test('aprobación de comando: falla cerrada sin preguntar ante claves de más, campos que amplían, otro entorno, sin cwd u otro kind', async () => {
   const cmd = 'item/commandExecution/requestApproval';
   const declined: Record<string, unknown> = {
     'clave desconocida': { ...CMD, sandboxPermissions: 'requireEscalated' },
     additionalPermissions: { ...CMD, additionalPermissions: { network: { enabled: true } } },
     networkApprovalContext: { ...CMD, networkApprovalContext: { host: 'example.com', protocol: 'https' } },
-    proposedExecpolicyAmendment: { ...CMD, proposedExecpolicyAmendment: ['git', 'status'] },
     proposedNetworkPolicyAmendments: { ...CMD, proposedNetworkPolicyAmendments: [{ action: 'allow', host: 'example.com' }] },
-    environmentId: { ...CMD, environmentId: 'remote-1' },
+    'environmentId remoto': { ...CMD, environmentId: 'remote-1' },
+    'environmentId vacío': { ...CMD, environmentId: '' },
+    'environmentId que no es texto': { ...CMD, environmentId: 1 },
+    'enmienda con un entorno remoto': { ...CMD, ...ROUTINE_EXTRAS, environmentId: 'remote-1' },
     'sin cwd': { ...CMD, cwd: undefined },
     'cwd null': { ...CMD, cwd: null },
     'kind writeStdin': { ...CMD, kind: 'writeStdin' },
@@ -143,10 +153,46 @@ test('aprobación de comando: falla cerrada sin preguntar ante claves de más, c
     assert.equal(asked.length, 0, `${name}: no llega al puente`);
   }
   // lo conocido y las que amplían a null pasan al puente.
-  const vetted = { ...CMD, approvalId: null, commandActions: [{ type: 'unknown', command: 'git status' }], kind: 'command', reason: null, environmentId: null, networkApprovalContext: null, proposedExecpolicyAmendment: null, proposedNetworkPolicyAmendments: null };
+  const vetted = { ...CMD, approvalId: null, commandActions: [{ type: 'unknown', command: 'git status' }], kind: 'command', reason: null, environmentId: null, networkApprovalContext: null, proposedExecpolicyAmendment: null, proposedNetworkPolicyAmendments: null, additionalPermissions: null };
   const ok = await approval([{ method: cmd, params: vetted }]);
   assert.deepEqual(ok.result, { decision: 'accept' });
   assert.deepEqual(ok.asked, [{ kind: 'command', ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api' }]);
+});
+
+test('aprobación rutinaria de codex 0.172.0 (enmienda de execpolicy, decisiones disponibles, entorno local): llega al puente y se contesta solo accept o decline', async () => {
+  const cmd = 'item/commandExecution/requestApproval';
+  const routine = { ...CMD, ...ROUTINE_EXTRAS };
+  for (const [answer, expected] of [
+    [true, 'accept'],
+    [false, 'decline'],
+  ] as const) {
+    const asked: CodexApproval[] = [];
+    const s = session([{ method: cmd, params: routine }], async (a) => (asked.push(a), answer));
+    await runTurn(s, 1);
+    assert.deepEqual(s.server.answers.get(cmd)?.result, { decision: expected }, `puente ${answer}`);
+    assert.deepEqual(asked, [{ kind: 'command', ...IDS, itemId: 'i1', command: 'git status', cwd: '/w/api' }], 'el puente ve el comando, nunca la enmienda');
+    assert.equal(s.rpc.aborted, null);
+  }
+  // sin entorno o con null, igual.
+  for (const environmentId of [undefined, null]) {
+    const { result } = await approval([{ method: cmd, params: { ...routine, environmentId } }]);
+    assert.deepEqual(result, { decision: 'accept' }, String(environmentId));
+  }
+});
+
+test('ninguna respuesta a una aprobación lleva enmiendas: solo accept o decline, diga lo que diga el puente', async () => {
+  const cmd = 'item/commandExecution/requestApproval';
+  // un puente que devuelve cualquier cosa (o lanza): el valor nunca pasa tal cual a la respuesta.
+  const weird: unknown[] = [true, false, { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git'] } }, 'acceptForSession', 1, null];
+  for (const value of weird) {
+    const s = session([{ method: cmd, params: { ...CMD, ...ROUTINE_EXTRAS } }], async () => value as boolean);
+    await runTurn(s, 1);
+    const result = s.server.answers.get(cmd)?.result as Record<string, unknown>;
+    assert.deepEqual(Object.keys(result), ['decision'], JSON.stringify(value));
+    assert.ok(['accept', 'decline'].includes(result.decision as string), JSON.stringify(value));
+    assert.equal(result.decision, value === true ? 'accept' : 'decline', JSON.stringify(value));
+  }
+  assert.deepEqual(Object.values(CODEX_APPROVAL_DECISION).sort(), ['accept', 'decline']);
 });
 
 test('aprobación de cambio de ficheros: el puente ve rutas y tipos; sin item visto, con claves de más o grantRoot, decline', async () => {

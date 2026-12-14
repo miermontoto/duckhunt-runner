@@ -31,6 +31,12 @@
 // carpetas de los demás runs de su plataforma presentes al lanzarlo y la raíz entera de las demás plataformas (exista o
 // no). riesgo aceptado: una conversación de la MISMA plataforma que baje sus adjuntos mientras corre el segmento de otra
 // no entra en el deny de esa hasta su siguiente segmento (un deny de la raíz ganaría a la carpeta propia: deny manda).
+// un backend que niega por ruta a nivel de SO (codex, t#440 P7c: rutas a `none` en su perfil de permisos) no habla en
+// reglas Read: osReadDenyPaths le da las MISMAS fuentes como rutas absolutas (con su realpath), la lista genérica del
+// server (HOME_SECRETS + AGENT_CLI_CREDENTIAL_PATHS) resuelta contra el home, cada patrón recortado a su prefijo literal
+// (más ancho: `.claude/projects/**/*.jsonl` niega `.claude/projects` entero, ahí no hay memoria nativa que leer), más
+// <runnerHome>/backends entero (los homes de agente de toda conversación). fuera: el /tmp de los daemons < 0.10.2
+// (un patrón que solo abarcaría todo /tmp; el arranque ya los barre).
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,9 +45,11 @@ import { configPath, loadConfigV2, runnerHome } from './config.js';
 import { readDenyRule } from './run-mcp-config.js';
 import { vaultDirOf } from './resources/browser/config.js';
 import { RESOURCE_TYPE } from './resources/types.js';
+import { AGENT_CLI_CREDENTIAL_PATHS } from './vendor/runner-protocol/index.js';
 import {
   attachmentsRoot,
   auditPath,
+  BACKENDS_DIR_NAME,
   LEGACY_PLATFORM_ID,
   PLATFORM_ATTACHMENTS_SUBDIR,
   PLATFORM_ID_RE,
@@ -160,9 +168,9 @@ export function browserVaultDeny(): string[] {
   return Array.from(new Set(browserVaultCandidates().map((c) => readDenyRule(c.path, c.dir)).filter((r): r is string => r !== null)));
 }
 
-/** deny de Read de las rutas reales de las credenciales de esta máquina (ver cabecera), con `env` el del daemon. */
-export function secretPathsDeny(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): SecretPathsDeny {
-  const fromEnv = [
+// lo que el env del daemon dice de dónde viven las credenciales.
+const envCandidates = (env: NodeJS.ProcessEnv): Candidate[] =>
+  [
     env.CLAUDE_CONFIG_DIR ? entry(env.CLAUDE_CONFIG_DIR, CLAUDE_CREDENTIALS) : null,
     env.AWS_SHARED_CREDENTIALS_FILE ? { path: env.AWS_SHARED_CREDENTIALS_FILE, dir: false } : null,
     env.AWS_CONFIG_FILE ? { path: env.AWS_CONFIG_FILE, dir: false } : null,
@@ -174,7 +182,10 @@ export function secretPathsDeny(env: NodeJS.ProcessEnv = process.env, home: stri
     env.GEMINI_CLI_HOME ? { path: env.GEMINI_CLI_HOME, dir: true } : null,
     env.COPILOT_HOME ? { path: env.COPILOT_HOME, dir: true } : null,
   ].filter((c): c is Candidate => c !== null);
-  const own = [{ path: configPath(), dir: false }, ...runnerHomeEntries(runnerHome()), ...fromEnv]
+
+/** deny de Read de las rutas reales de las credenciales de esta máquina (ver cabecera), con `env` el del daemon. */
+export function secretPathsDeny(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): SecretPathsDeny {
+  const own = [{ path: configPath(), dir: false }, ...runnerHomeEntries(runnerHome()), ...envCandidates(env)]
     .map((c) => ({ ...c, path: path.resolve(c.path) }))
     .flatMap(withRealpath);
   // de la lista genérica solo el realpath distinto: la ruta lógica ya la niega el server.
@@ -235,4 +246,56 @@ export function attachmentsDeny(own: string, runId: string | null, configured: r
   // la raíz de las demás aunque aún no exista (como su scratch): una que la cree durante el segmento ya está negada.
   const others = otherPlatforms(own, configured).map((id) => ({ path: attachmentsRoot(id), dir: true }));
   return denyRules([...siblings, ...others]);
+}
+
+// el prefijo literal de un patrón relativo (hasta el primer segmento con comodines) y si es un directorio.
+const GLOB_CHARS_RE = /[*?[\]{}]/;
+function literalPrefix(rel: string): { rel: string; dir: boolean } {
+  const segments = rel.replace(/\/$/, '').split('/');
+  const cut = segments.findIndex((seg) => GLOB_CHARS_RE.test(seg));
+  if (cut < 0) return { rel: segments.join('/'), dir: rel.endsWith('/') };
+  return { rel: segments.slice(0, cut).join('/'), dir: true };
+}
+
+// la raíz del estado de una plataforma bajo `rh` (como paths.ts::platformHome, sin el runnerHome global).
+const platformHomeIn = (rh: string, id: string): string => (id === LEGACY_PLATFORM_ID ? rh : path.join(rh, PLATFORMS_DIR_NAME, id));
+
+/** lo que necesita osReadDenyPaths: el run y, para medirlo en un canario, otro home, estado y env que los del daemon. */
+export interface OsReadDenyOptions {
+  platform: string;
+  runId: string;
+  home?: string;
+  runnerHome?: string;
+  configFile?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** las rutas absolutas que ningún run lee, para un backend que las niega a nivel de SO (ver cabecera): las fuentes de
+ *  secretPathsDeny y de la lista genérica del server, el estado de los demás runs y plataformas (run-config, logs,
+ *  auditoría, scratch y adjuntos ajenos) y los homes de agente. ordenadas y sin repetir. */
+export function osReadDenyPaths(o: OsReadDenyOptions): string[] {
+  const rh = path.resolve(o.runnerHome ?? runnerHome());
+  const home = o.home ?? os.homedir();
+  const others = Array.from(
+    new Set([
+      LEGACY_PLATFORM_ID,
+      ...listed(path.join(rh, PLATFORMS_DIR_NAME))
+        .filter((d) => d.isDirectory() && PLATFORM_ID_RE.test(d.name))
+        .map((d) => d.name),
+    ]),
+  ).filter((id) => id !== o.platform);
+  const ownAttachments = path.join(platformHomeIn(rh, o.platform), PLATFORM_ATTACHMENTS_SUBDIR);
+  const candidates: Candidate[] = [
+    { path: o.configFile ?? configPath(), dir: false },
+    ...runnerHomeEntries(rh),
+    { path: path.join(rh, BACKENDS_DIR_NAME), dir: true },
+    ...envCandidates(o.env ?? process.env),
+    ...[...HOME_SECRETS, ...AGENT_CLI_CREDENTIAL_PATHS].map(literalPrefix).map((p) => entry(home, `${p.rel}${p.dir ? '/' : ''}`)),
+    ...others.flatMap((id) => [PLATFORM_SCRATCH_SUBDIR, PLATFORM_ATTACHMENTS_SUBDIR].map((sub) => ({ path: path.join(platformHomeIn(rh, id), sub), dir: true }))),
+    ...listed(ownAttachments)
+      .filter((d) => d.name !== o.runId)
+      .map((d) => ({ path: path.join(ownAttachments, d.name), dir: d.isDirectory() })),
+    ...browserVaultCandidates(),
+  ];
+  return Array.from(new Set(candidates.map((c) => path.resolve(c.path)).flatMap((p) => withRealpath({ path: p, dir: false }).map((c) => c.path)))).sort();
 }

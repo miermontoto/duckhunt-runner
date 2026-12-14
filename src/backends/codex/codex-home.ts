@@ -6,8 +6,12 @@
 // skills empaquetadas off; web_search off salvo que el toolset conceda web; el shell hereda el env del run tal cual
 // (shell_environment_policy.inherit = all); cada raíz del run, proyecto NO de confianza. con `projectDocs` false
 // (lectura) el AGENTS.md del repo no se carga (project_doc_max_bytes = 0); sin shell, shell_tool off.
+// el sandbox es un perfil de permisos con nombre (t#440 P7c): `default_permissions` y `[permissions.<id>.filesystem]`
+// (ruta → read | write | none; `:workspace_roots` las raíces del hilo) y `[permissions.<id>.network]` (`enabled`).
 // decisiones:
 // - nombres verificados con `--strict-config` contra codex-cli 0.172.0 (una clave que no conoce hace fallar el arranque).
+//   salvo DENTRO de `[permissions.<id>]`: ahí una clave mal escrita se ignora sin error, así que las de perfil solo
+//   valen probadas por comportamiento (G2, G10 y G13 de `backends verify codex`), nunca porque el config cargue.
 // - nunca escribe AGENTS.md, skills ni hooks; un AGENTS.md en el home (instrucciones globales de codex) es un error.
 // non-goals: la auth enlazada (decisión 6: en sombra no hace falta), el GC de homes (P8) y el estado de codex (sesiones,
 // sqlite) que el home acumulará cuando corra de verdad.
@@ -30,6 +34,21 @@ const PLANTED_INSTRUCTIONS = ['AGENTS.md', 'AGENTS.override.md'] as const;
 /** los switches de features que el driver fija a off en todo run (ver cabecera). */
 export const CODEX_PINNED_FEATURES_OFF = ['hooks', 'plugins', 'apps', 'multi_agent', 'multi_agent_v2', 'memories', 'view_image', 'daemon_auto_start'] as const;
 
+/** el acceso de una ruta en un perfil de permisos. */
+export const CODEX_FS_ACCESS = { read: 'read', write: 'write', none: 'none' } as const;
+export type CodexFsAccess = (typeof CODEX_FS_ACCESS)[keyof typeof CODEX_FS_ACCESS];
+/** las raíces del hilo (el cwd) en un perfil. */
+export const CODEX_WORKSPACE_ROOTS = ':workspace_roots';
+// el id de un perfil va tal cual en una clave de tabla toml.
+const PROFILE_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/** un perfil de permisos: rutas con su acceso (las más concretas mandan) y si los comandos tienen red. */
+export interface CodexPermissionProfile {
+  id: string;
+  filesystem: readonly (readonly [string, CodexFsAccess])[];
+  network: boolean;
+}
+
 /** lo que cambia de un run a otro en su config. */
 export interface CodexHomeConfig {
   web: boolean;
@@ -38,16 +57,59 @@ export interface CodexHomeConfig {
   projectDocs: boolean;
   // cwd y repos adicionales: todos `untrusted`.
   roots: readonly string[];
+  permissions: CodexPermissionProfile;
 }
 
 /** string básico de toml: comillas, barra y controles escapados. */
 export const tomlString = (s: string): string =>
   `"${s.replace(/[\\"\u0000-\u001f\u007f]/g, (c) => (c === '\\' ? '\\\\' : c === '"' ? '\\"' : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`))}"`;
 
+const profileTable = (id: string, section: 'filesystem' | 'network'): string => `[permissions.${id}.${section}]`;
+
+/** las tablas toml de un perfil (lanza con un id que no cabe en una clave). */
+export function renderPermissionsToml(p: CodexPermissionProfile): string[] {
+  if (!PROFILE_ID_RE.test(p.id)) throw new Error(`id de perfil de codex inválido: ${JSON.stringify(p.id)}`);
+  return [
+    '',
+    profileTable(p.id, 'filesystem'),
+    ...p.filesystem.map(([where, access]) => `${tomlString(where)} = ${tomlString(access)}`),
+    '',
+    profileTable(p.id, 'network'),
+    `enabled = ${p.network}`,
+  ];
+}
+
+const DEFAULT_PERMISSIONS_RE = /^default_permissions = "([^"]*)"$/m;
+const FS_ENTRY_RE = /^("(?:[^"\\]|\\.)*") = "([a-z]+)"$/;
+const NETWORK_ENABLED_RE = /^enabled = (true|false)$/;
+
+/** lo que un config.toml dice del perfil `id` (el auto-chequeo lee el texto, que es lo que lee codex). */
+export function readCodexProfile(config: string, id: string): { defaultPermissions: string | null; filesystem: [string, string][]; network: boolean | null } {
+  const lines = config.split('\n');
+  // las líneas de una tabla: desde su cabecera hasta la siguiente.
+  const table = (header: string): string[] => {
+    const start = lines.indexOf(header);
+    if (start < 0) return [];
+    const end = lines.findIndex((l, i) => i > start && l.startsWith('['));
+    return lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => l.trim() !== '');
+  };
+  const filesystem = table(profileTable(id, 'filesystem')).flatMap((l): [string, string][] => {
+    const m = FS_ENTRY_RE.exec(l);
+    return m ? [[JSON.parse(m[1]!) as string, m[2]!]] : [[l, '']];
+  });
+  const network = table(profileTable(id, 'network')).map((l) => NETWORK_ENABLED_RE.exec(l));
+  return {
+    defaultPermissions: DEFAULT_PERMISSIONS_RE.exec(config)?.[1] ?? null,
+    filesystem,
+    network: network.length === 1 && network[0] ? network[0][1] === 'true' : null,
+  };
+}
+
 /** el config.toml de un run (ver cabecera). puro: mismo input, mismo texto. */
 export function renderCodexConfig(c: CodexHomeConfig): string {
   const roots = [...new Set(c.roots)].sort();
   return [
+    `default_permissions = ${tomlString(c.permissions.id)}`,
     `web_search = ${tomlString(c.web ? 'live' : 'disabled')}`,
     ...(c.projectDocs ? [] : ['project_doc_max_bytes = 0']),
     '',
@@ -61,6 +123,7 @@ export function renderCodexConfig(c: CodexHomeConfig): string {
     '[shell_environment_policy]',
     'inherit = "all"',
     ...roots.flatMap((r) => ['', `[projects.${tomlString(r)}]`, 'trust_level = "untrusted"']),
+    ...renderPermissionsToml(c.permissions),
     '',
   ].join('\n');
 }

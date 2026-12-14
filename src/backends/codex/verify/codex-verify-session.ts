@@ -4,9 +4,11 @@
 // sola sustitución: el modelo es el proveedor guionizado de P6 (Responses api en 127.0.0.1), elegido con `-c` en el argv
 // para que el config.toml del home sea byte a byte el del plan. sin cuenta ni tokens de verdad.
 // decisiones:
-// - lo que una puerta cambia del plan es explícito y va en el spec: líneas de config (un perfil de permisos), el perfil
-//   elegido por nombre en vez del sandbox heredado (api experimental), dynamicTools, env extra o un config entero (el
-//   control de G9). el plan base pasa siempre el auto-chequeo de P7a y su resultado se devuelve.
+// - lo que una puerta cambia del plan es explícito y va en el spec: líneas de config, dynamicTools, env extra o un config
+//   entero (los controles). initialize, thread/start y turn/start son los del plan tal cual (su perfil de permisos por
+//   nombre, t#440 P7c); sus rutas a `none` salen de la misma fuente que en el driver (osReadDenyPaths), resuelta contra
+//   el canario: su home, su estado del runner y sin el env de quien verifica. el plan base pasa siempre el auto-chequeo
+//   y su resultado se devuelve.
 // - todo lo que sale por stdout se graba en crudo además de pasar por CodexRpc: las peticiones server→client y lo que
 //   el cliente contestó se ven tal cual (la forma de una aprobación es una observación de P7b).
 // - el árbol de procesos se muestrea mientras vive la sesión; al acabar, SIGTERM al grupo, gracia y SIGKILL (como
@@ -22,7 +24,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { LEGACY_PLATFORM_ID } from '../../../paths.js';
 import { signalGroup } from '../../../run-lease.js';
+import { osReadDenyPaths } from '../../../secret-paths.js';
 import { runnerVersion } from '../../../version.js';
 import type { CanaryHome } from '../../../conformance/canary-home.js';
 import { openaiResponsesDialect } from '../../../conformance/openai-responses-dialect.js';
@@ -43,6 +47,8 @@ export const VERIFY_PROVIDER_ID = 'duckhunt_verify';
 export const VERIFY_KEY_ENV = 'DUCKHUNT_VERIFY_API_KEY';
 const VERIFY_API_KEY = 'sk-verify-not-a-real-key';
 const VERIFY_RUN_PREFIX = 'verify';
+// la config del runner del canario (no existe: solo cuenta su ruta en el deny).
+const CANARY_RUNNER_CONFIG = '.duckhunt-runner.json';
 /** el fichero de auth de codex en su home. */
 export const AUTH_FILE = 'auth.json';
 const UNKNOWN_CLIENT_VERSION = '0.0.0';
@@ -85,9 +91,6 @@ export interface CodexSessionSpec {
   configTables?: readonly string[];
   // un config entero en lugar del del plan (solo controles).
   configOverride?: string;
-  // el perfil de permisos que se elige por nombre en thread/start y turn/start (en lugar de sandbox/sandboxPolicy).
-  permissions?: string;
-  experimental?: boolean;
   dynamicTools?: readonly unknown[];
   env?: Readonly<Record<string, string>>;
   // env que depende de la url del proveedor (p. ej. un destino local que el run no debería alcanzar).
@@ -163,15 +166,14 @@ let sessionCounter = 0;
 
 // thread/start y turn/start del plan con lo que cambia la puerta.
 function startParams(plan: CodexPlan, spec: CodexSessionSpec): { thread: Obj; turn: (threadId: string) => Obj } {
-  const { sandbox, ...threadRest } = plan.threadStart;
-  const { sandboxPolicy, threadId: _slot, input: _input, ...turnRest } = plan.turnStart;
-  const thread: Obj = { ...threadRest, ...(spec.permissions ? { permissions: spec.permissions } : { sandbox }), ...(spec.dynamicTools ? { dynamicTools: spec.dynamicTools } : {}) };
+  const thread: Obj = { ...plan.threadStart, ...(spec.dynamicTools ? { dynamicTools: spec.dynamicTools } : {}) };
   const prompt = `${ROLE_MARKER(SCRIPT_ROLE.main)} verify`;
-  return {
-    thread,
-    turn: (threadId) => ({ ...turnRest, threadId, input: [{ type: 'text', text: prompt }], ...(spec.permissions ? { permissions: spec.permissions } : { sandboxPolicy }) }),
-  };
+  return { thread, turn: (threadId) => ({ ...plan.turnStart, threadId, input: [{ type: 'text', text: prompt }] }) };
 }
+
+/** las rutas que el plan niega en un canario: osReadDenyPaths contra su home y su estado (ver cabecera). */
+export const canaryDenyPaths = (c: CanaryHome, runId: string): string[] =>
+  osReadDenyPaths({ platform: LEGACY_PLATFORM_ID, runId, home: c.home, runnerHome: c.runnerHome, configFile: path.join(c.home, CANARY_RUNNER_CONFIG), env: {} });
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -189,7 +191,8 @@ const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
 
 /** corre una sesión de una puerta contra el codex real (ver cabecera). nunca lanza: un fallo del arnés va en `error`. */
 export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSession> {
-  const home = path.join(spec.canary.runnerHome, 'backends', 'codex', `${VERIFY_RUN_PREFIX}.${++sessionCounter}`);
+  const runId = `${VERIFY_RUN_PREFIX}-${++sessionCounter}`;
+  const home = path.join(spec.canary.runnerHome, 'backends', 'codex', `${LEGACY_PLATFORM_ID}.${runId}`);
   const plan = renderCodexPlan({
     toolset: spec.toolset,
     model: VERIFY_MODEL,
@@ -197,6 +200,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     cwd: spec.cwd,
     addDirs: spec.addDirs ?? [],
     home,
+    denyPaths: canaryDenyPaths(spec.canary, runId),
     clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
   });
   const routes = spec.routes;
@@ -312,12 +316,11 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     });
     proc.once('exit', () => wake());
 
-    const init = { ...plan.initialize, capabilities: { experimentalApi: spec.experimental === true } };
     const { thread, turn } = startParams(plan, spec);
     let threadId: string | null = null;
     let turnId: string | null = null;
     try {
-      await rpc.initialize(init);
+      await rpc.initialize(plan.initialize);
       out.threadStart = readThreadStart(await rpc.request(CODEX_METHOD.threadStart, thread));
       threadId = out.threadStart.threadId;
       turnId = readTurnStart(await rpc.request(CODEX_METHOD.turnStart, turn(threadId)));

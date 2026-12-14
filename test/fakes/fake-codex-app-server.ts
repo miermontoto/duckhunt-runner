@@ -82,8 +82,10 @@ export class FakeCodexAppServer {
   private reply(id: number, method: string, params: Msg): void {
     if (method === 'initialize') return this.send({ id, result: { userAgent: 'fake-codex/0.172.0', codexHome: '/fake/home', platformFamily: 'unix', platformOs: 'linux' } });
     if (method === 'thread/start') {
-      const sandbox = params.sandbox === 'workspace-write' ? { type: 'workspaceWrite', networkAccess: false, writableRoots: [] } : { type: 'readOnly', networkAccess: false };
-      this.send({ id, result: { thread: { id: 'thr_1' }, approvalPolicy: params.approvalPolicy, approvalsReviewer: params.approvalsReviewer, sandbox, cwd: params.cwd, model: 'gpt-fake', modelProvider: 'openai' } });
+      // el sandbox heredado que codex sigue devolviendo y el perfil elegido por nombre.
+      const sandbox = { type: 'workspaceWrite', networkAccess: false, writableRoots: [] };
+      const activePermissionProfile = typeof params.permissions === 'string' ? { id: params.permissions } : null;
+      this.send({ id, result: { thread: { id: 'thr_1' }, approvalPolicy: params.approvalPolicy, approvalsReviewer: params.approvalsReviewer, sandbox, activePermissionProfile, cwd: params.cwd, model: 'gpt-fake', modelProvider: 'openai' } });
       return this.send({ method: 'thread/started', params: { thread: { id: 'thr_1' } } });
     }
     if (method === 'turn/start') {

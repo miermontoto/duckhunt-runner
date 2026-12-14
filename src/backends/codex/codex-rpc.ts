@@ -3,21 +3,24 @@
 // entiende aborta la sesión en vez de adivinarse.
 // decisiones:
 // - las peticiones server→client se contestan con una tabla FIJA (CODEX_SERVER_REQUEST_ANSWER): aprobación de comando y
-//   de cambio de ficheros → el puente decide accept o decline (nunca acceptForSession ni las *Amendment); permisos extra,
-//   elicitación mcp y preguntas al usuario → decline. un método que no está en la tabla (también los que el esquema
-//   conoce: refresco de tokens, atestación, tools dinámicas) recibe un error y aborta la sesión.
+//   de cambio de ficheros → el puente decide y se contesta SOLO `accept` o `decline` (nunca acceptForSession, cancel ni
+//   ninguna *Amendment, aunque codex la ofrezca en availableDecisions); permisos extra, elicitación mcp y preguntas al
+//   usuario → decline. un método que no está en la tabla (también los que el esquema conoce: refresco de tokens,
+//   atestación, tools dinámicas) recibe un error y aborta la sesión.
 // - las aprobaciones fallan cerradas, sin preguntar: una clave fuera de CODEX_APPROVAL_KEYS, una que amplía (red,
-//   execpolicy, grantRoot, entorno…) con valor, un comando sin texto o sin cwd, otro `kind` que command, o un cambio de
-//   ficheros cuyo item no se vio empezar → decline. el puente ve siempre qué aprueba: el comando y su cwd, o las rutas
-//   y el tipo de cada cambio, sacados del item/started del fileChange (un mapa acotado por sesión, que se vacía con el
-//   item/completed y el turn/completed).
+//   permisos extra, grantRoot…) con valor, un entorno que no es el local, un comando sin texto o sin cwd, otro `kind` que
+//   command, o un cambio de ficheros cuyo item no se vio empezar → decline. la enmienda de execpolicy propuesta y las
+//   decisiones disponibles se toleran (t#440 P7c: llegan en toda aprobación rutinaria) y se ignoran: un accept sin
+//   enmienda no deja nada persistido: el siguiente comando igual vuelve a preguntar (G6). el puente ve siempre qué
+//   aprueba: el comando y su cwd, o las rutas y el tipo de cada cambio, sacados del item/started del fileChange (un
+//   mapa acotado por sesión, que se vacía con el item/completed y el turn/completed).
 // - toda respuesta se valida contra el recorte vendorizado antes de escribirse; una que no casa aborta.
 // - un puente que falla o tarda lo que tarde: su fallo es decline.
 // - se escribe sin `jsonrpc` (los tipos del app-server no lo llevan) y se acepta con o sin él.
 // non-goals: el proceso (lo lanza y lo mata el driver), reintentos, y lo que significa cada notificación (el driver).
 
 import type { Readable, Writable } from 'node:stream';
-import { CODEX_APPROVAL_KEYS, CODEX_METHOD, CODEX_NOTIFICATION, responseSchema, schemaErrors, vendoredSubset, type Json } from './codex-schema.js';
+import { CODEX_APPROVAL_KEYS, CODEX_LOCAL_ENVIRONMENT, CODEX_METHOD, CODEX_NOTIFICATION, responseSchema, schemaErrors, vendoredSubset, type CodexApprovalKeys, type Json } from './codex-schema.js';
 
 /** tope de una línea del app-server (un item con salida grande cabe; uno sin fin no). */
 export const CODEX_RPC_LINE_MAX_BYTES = 4 * 1024 * 1024;
@@ -87,12 +90,17 @@ function approvalIds(p: unknown): Pick<CodexApproval, 'threadId' | 'turnId' | 'i
   return threadId !== null && turnId !== null && itemId !== null ? { threadId, turnId, itemId } : null;
 }
 
-const decision = async (ok: Promise<boolean>): Promise<Json> => ({ decision: (await ok.catch(() => false)) === true ? 'accept' : 'decline' });
+/** las únicas respuestas a una aprobación: ni para la sesión ni con enmiendas. */
+export const CODEX_APPROVAL_DECISION = { accept: 'accept', decline: 'decline' } as const;
+const decision = async (ok: Promise<boolean>): Promise<Json> => ({ decision: (await ok.catch(() => false)) === true ? CODEX_APPROVAL_DECISION.accept : CODEX_APPROVAL_DECISION.decline });
 const DECLINE = (): Promise<Json> => decision(Promise.resolve(false));
 
-// solo claves conocidas y ninguna que amplíe con valor.
-const vetted = (p: Obj, keys: { vetted: readonly string[]; elevating: readonly string[] }): boolean =>
-  Object.keys(p).every((k) => keys.vetted.includes(k) || keys.elevating.includes(k)) && keys.elevating.every((k) => p[k] === undefined || p[k] === null);
+const unset = (v: unknown): boolean => v === undefined || v === null;
+// solo claves conocidas, ninguna que amplíe con valor y el entorno, si lo dice, el local.
+const vetted = (p: Obj, keys: CodexApprovalKeys): boolean =>
+  Object.keys(p).every((k) => keys.vetted.includes(k) || keys.informative.includes(k) || keys.local.includes(k) || keys.elevating.includes(k)) &&
+  keys.elevating.every((k) => unset(p[k])) &&
+  keys.local.every((k) => unset(p[k]) || p[k] === CODEX_LOCAL_ENVIRONMENT);
 
 /** lo que la tabla fija sabe de la sesión: los items fileChange vivos. */
 export interface CodexAnswerContext {
@@ -314,13 +322,15 @@ export class CodexRpc {
 }
 
 /** lo que el driver lee de la respuesta a thread/start (para comprobar lo que quedó puesto); lanza si no casa. */
-export function readThreadStart(result: unknown): { threadId: string; approvalPolicy: unknown; approvalsReviewer: string; sandboxType: string } {
+export function readThreadStart(result: unknown): { threadId: string; approvalPolicy: unknown; approvalsReviewer: string; sandboxType: string; permissionProfile: string | null } {
   const thread = isObj(result) && isObj(result.thread) ? result.thread : null;
   const threadId = thread !== null ? str(thread.id) : null;
   const reviewer = isObj(result) ? str(result.approvalsReviewer) : null;
   const sandboxType = isObj(result) && isObj(result.sandbox) ? str(result.sandbox.type) : null;
+  // el perfil activo (api experimental): null si codex no lo dice.
+  const profile = isObj(result) && isObj(result.activePermissionProfile) ? str(result.activePermissionProfile.id) : null;
   if (threadId === null || reviewer === null || sandboxType === null || !isObj(result)) throw new Error('respuesta de thread/start de codex inesperada');
-  return { threadId: clip(threadId), approvalPolicy: result.approvalPolicy, approvalsReviewer: reviewer, sandboxType };
+  return { threadId: clip(threadId), approvalPolicy: result.approvalPolicy, approvalsReviewer: reviewer, sandboxType, permissionProfile: profile === null ? null : clip(profile) };
 }
 
 /** el id del turno de la respuesta a turn/start; lanza si no casa. */
