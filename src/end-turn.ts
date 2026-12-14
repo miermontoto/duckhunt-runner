@@ -51,12 +51,15 @@ export function endTurnOutput(input: string): string | null {
   return marked(ev.tool_response) ? STOP_OUTPUT : null;
 }
 
-/** los settings del segmento con el hook sobre `tools` (nombres completos del cli). */
-export function endTurnSettings(tools: readonly string[]): object {
+/** los hooks del segmento sobre `tools` (nombres completos del cli); se suman a los de otros settings del segmento. */
+export function endTurnHooks(tools: readonly string[]): Record<string, object[]> {
   const matcher = `^(${tools.map((t) => t.replace(REGEX_SPECIAL, '\\$&')).join('|')})$`;
   const command = [process.execPath, HOOK_ENTRY].map(shellQuote).join(' ');
-  return { hooks: { [POST_TOOL_USE]: [{ matcher, hooks: [{ type: 'command', command }] }] } };
+  return { [POST_TOOL_USE]: [{ matcher, hooks: [{ type: 'command', command }] }] };
 }
+
+/** los settings del segmento con el hook sobre `tools` (nombres completos del cli). */
+export const endTurnSettings = (tools: readonly string[]): object => ({ hooks: endTurnHooks(tools) });
 
 /** el hook (end-turn-hook.ts): lee su entrada por stdin y escribe el cierre si toca. nunca falla. */
 export function endTurnHookCommand(): void {

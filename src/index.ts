@@ -16,9 +16,11 @@
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
+// (0.49.0) `start` arranca también sin duckhunt con una plataforma v0 vinculada, y `setup <url> --as <id>` vincula una.
+// lo que dicen `setup`, `login`, `status` y `logout` sale de messages.ts (inglés, o español con un locale `es`).
 
 import { interactiveAuth, NO_BROWSER_FLAG } from './browser-open.js';
-import { configPath, DEFAULT_BASE_URL, loadConfig } from './config.js';
+import { configPath, DEFAULT_BASE_URL, loadDaemonConfig } from './config.js';
 import { acquireDaemonLock } from './daemon-lock.js';
 import { awaitHandoff } from './self-update.js';
 import { login, parseLoginArgs } from './oauth.js';
@@ -40,7 +42,8 @@ import { conformanceCommand } from './conformance/conformance-cli.js';
 import { backendsCommand } from './backends/codex/verify/codex-verify-cli.js';
 import { PROBE_WORKER_SUBCOMMAND, probeWorkerCommand } from './conformance/probe-worker.js';
 import { serviceCommand } from './service.js';
-import { SETUP_USAGE, setupCommand } from './setup.js';
+import { setupCommand, setupUsage } from './setup.js';
+import { messages } from './messages.js';
 import { runnerVersion } from './version.js';
 
 const VERBOSE_FLAG = '--verbose';
@@ -49,6 +52,7 @@ const USAGE = `duckhunt-runner — daemon local de agent runs
 
 uso:
   duckhunt-runner setup [base-url]           alta guiada: conecta, mapea repos y lo deja en marcha (\`setup --help\`)
+  duckhunt-runner setup <url> --as [id]      lo mismo con otra plataforma (sin repos ni aws)
   duckhunt-runner login [base-url] [label] [--no-browser]
                                             conecta el runner (abre el navegador y vuelve solo, o pega el código)
                                             sin base-url apunta a ${DEFAULT_BASE_URL}
@@ -85,7 +89,7 @@ async function main(): Promise<void> {
   }
   if (cmd === 'setup') {
     if (rest.includes('--help') || rest.includes('-h')) {
-      console.log(SETUP_USAGE);
+      console.log(setupUsage());
       return;
     }
     if ((await setupCommand(rest)).foreground) await startDaemon(false);
@@ -181,9 +185,9 @@ async function main(): Promise<void> {
 
 // el loop de claim (`start`, y `setup` en primer plano): el lock de un solo daemon y la salida con su código.
 async function startDaemon(verboseLog: boolean): Promise<void> {
-  const cfg = loadConfig();
+  const cfg = loadDaemonConfig();
   if (!cfg) {
-    console.error(`sin config (${configPath()}): ejecuta \`duckhunt-runner setup\` o \`duckhunt-runner login <base-url>\` primero`);
+    console.error(messages().start.noConfig(configPath()));
     process.exitCode = 1;
     return;
   }

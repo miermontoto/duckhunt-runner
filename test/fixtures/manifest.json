@@ -1,5 +1,5 @@
 {
-  "version": "0.37.0",
+  "version": "0.38.0",
   "files": {
     "claim-kits/autonomy-auto.json": "3ce42665031213be3262cc3e90a5cbc4d2980eaed7c65fd173bce81cbf2157f4",
     "claim-kits/autonomy-bypass.json": "596400eece6923bcce90b50cc403cb91e8ceee250d2a6834d89516dea05dc35f",
@@ -58,6 +58,7 @@
     "claim-kits/prompt-read-no-native-memory.json": "ce2d7da97b1fdf288dee4734a953764362f51f41317aeb1246433ed53f095977",
     "claim-kits/prompt-read-no-read-shell.json": "ecefa1fe5e94692df9a1a51048199d54439823e4a890e6492a629d23f7623e5a",
     "claim-kits/prompt-read-no-repo.json": "421301b910d7a6c95a43d80dcb2c40e4418b9164d8292ca499e55604163a94f1",
+    "claim-kits/prompt-read-read-git.json": "9ed8ee6898d3b7e6f8122f7f9c798583e3362f45f381584dd9ba42ec6bb5babe",
     "claim-kits/prompt-read-read-only.json": "f46f945babec288eba338c11a22d9900ab0d626fb4cc064f630986ef99b9cb18",
     "claim-kits/prompt-read-repo-edit.json": "48ec6a8c15fe30e2289813fc827b55f48da1b8259c5a4ebd08f6631dbdf9e1dc",
     "claim-kits/prompt-read-repo-read.json": "63888abc5410c215aad87457bd379ad0b43a8dba2851c8fa6d60f6224aca3a30",
@@ -181,6 +182,7 @@
     "toolset-v1/prompt-read-no-native-memory.json": "7252fe35a41add72c2664541cd050a4c8d7b014a71f06bf0ba85c772627707fd",
     "toolset-v1/prompt-read-no-read-shell.json": "510fa0d9fc803a29cf1ec83bba3428f58a1f68b3d58bcf6af527d986db01ed6b",
     "toolset-v1/prompt-read-no-repo.json": "ceaa770f7d45fab3139a29367d521d5d8d1dd42c1b6b067219709a7b9088a394",
+    "toolset-v1/prompt-read-read-git.json": "ff414b5b6ab15ca030ddeaea7f13575cae03515e04c2cc13af06cfaf86937208",
     "toolset-v1/prompt-read-read-only.json": "549232c3b06a323072815166b0768c21ef266630d4015074981a9fe73b8ecb50",
     "toolset-v1/prompt-read-repo-edit.json": "549232c3b06a323072815166b0768c21ef266630d4015074981a9fe73b8ecb50",
     "toolset-v1/prompt-read-repo-read.json": "549232c3b06a323072815166b0768c21ef266630d4015074981a9fe73b8ecb50",
@@ -361,6 +363,7 @@
     "v0/prompt-read-no-native-memory.json": "af1b540795ebce865f9e898fa767fc8b5b329b76daedad48ae5daee549da7836",
     "v0/prompt-read-no-read-shell.json": "064867671025943c0e6819ca83012c7a6f8bd1a7bdc4260ad79dc21947b77b24",
     "v0/prompt-read-no-repo.json": "cb68f05022ca18a52022485f3819be137824e6ffe85349cb3cf0990c4fa0e77e",
+    "v0/prompt-read-read-git.json": "51e378b4ec8fa84cef926eafff1d0c0e144e23a01c259658f7036c4c76f2539d",
     "v0/prompt-read-read-only.json": "8aac70269658c85a5b214ef7956d81b3898cedb0240620353baa954339d4e3e8",
     "v0/prompt-read-repo-edit.json": "60398f85a9ac11e98802e41e47651fb62c2c19837f6bb65a0bea36a81cc5bf76",
     "v0/prompt-read-repo-read.json": "4993c7958acda678c5ff93d07aa9289517855f472cccc3064a3e7c8005bb9f01",

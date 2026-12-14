@@ -18,7 +18,8 @@
 // contexto de un run (t#682, usage.ts): cuánto ocupa la ventana del hilo principal, en el status, el turno y el progreso.
 // adjuntos de una conversación en la máquina (t#680, attachments.ts). cerrar el turno al responder (t#690, end-turn.ts).
 // límites de la suscripción de cada backend (usage-limits.ts): las ventanas del plan de la cuenta de la máquina. el tipo
-// de fallo de un segmento (t#784, failures.ts): lo que decide reparar el entorno de la máquina.
+// de fallo de un segmento (t#784, failures.ts): lo que decide reparar el entorno de la máquina. ramas en una conversación de
+// lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree.
 // non-goals por ahora: validación (zod), que cada lado hace con lo suyo.
 
 export * from './agent-credentials.js';
@@ -36,6 +37,7 @@ export * from './errors.js';
 export * from './events.js';
 export * from './failures.js';
 export * from './limits.js';
+export * from './read-git.js';
 export * from './live.js';
 export * from './resources.js';
 export * from './rewind.js';

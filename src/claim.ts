@@ -61,6 +61,10 @@
 // - cerrar el turno (t#690, end-turn.ts del protocolo, capability `end_turn`): de `endTurn.tools` solo cuentan ids de tool
 //   de tools mcp del propio servidor de la plataforma (`mcp__<serverName>__<nombre>`), hasta END_TURN_TOOLS_MAX; sin ninguno, sin
 //   bloque (el turno acaba cuando el modelo para). nunca invalida el claim.
+// - ramas en lectura (t#738, read-git.ts del protocolo, capability `read_git`): `readGit: true` solo vale en un prompt run
+//   de lectura con repo en su worktree (nunca checkout, reparación ni sin repo); en otro se ignora con un aviso y nunca
+//   invalida el claim. no abre nada en las listas: la única puerta es el hook de read-git.ts, y solo en el worktree de
+//   la conversación (claude-driver.ts lo pone si el cwd lo es).
 // - backend (t#440 P4a, backends.ts del protocolo, capability `backends`): `run.backend` es el backend del run, solo si no
 //   es claude_code; ausente o null = el driver principal. elige el driver, así que uno sin la forma de un id
 //   (RUNNER_BACKEND_ID_RE) invalida el claim; uno con forma que el daemon no tiene cierra el segmento (daemon.ts).
@@ -357,6 +361,8 @@ export interface ClaimResponse {
   attachments?: LegacyClaimAttachments;
   // t#690 (end-turn.ts): las tools tras las que el daemon cierra el turno, ya filtradas. ausente = ninguna.
   endTurn?: LegacyClaimEndTurn;
+  // t#738 (read-git.ts): git fetch y cambiar de rama en el worktree de un segmento de lectura. ausente = la shell de siempre.
+  readGit?: true;
   mcp: McpServer;
   // avisos de la validación local (rama ignorada…): el daemon los loguea y los sube al feed.
   warnings: string[];
@@ -494,6 +500,14 @@ function endTurnOf(v: unknown, serverName: string): LegacyClaimEndTurn | null {
   const prefix = `mcp__${serverName}__`;
   const tools = [...new Set(v.tools.slice(0, END_TURN_TOOLS_MAX).filter((t): t is string => typeof t === 'string' && t.startsWith(prefix) && MCP_TOOL_NAME_RE.test(t.slice(prefix.length))))];
   return tools.length > 0 ? { tools } : null;
+}
+
+// el bloque readGit (ver cabecera): solo en un prompt run de lectura con repo en su worktree; en otro, se ignora con aviso.
+function readGitOf(v: unknown, run: { kind: string; profile: PromptProfile | null; isolation: RunIsolation; repo: string | null }, warnings: string[]): boolean {
+  if (v === undefined || v === null) return false;
+  const fits = v === true && run.kind === RUN_KIND.prompt && run.profile === PROMPT_PROFILE.read && run.isolation === RUN_ISOLATION.worktree && run.repo !== null;
+  if (!fits) warnings.push('readGit ignorado: solo vale en una conversación de lectura con repo en su worktree');
+  return fits;
 }
 
 // sha256 de un adjunto: hex de 64 (en minúsculas tras normalizar).
@@ -715,6 +729,7 @@ export function parseClaimBody(raw: unknown, id: string, machine: ClaimMachine =
   const restore = restoreOf(raw.restore, { kind, profile, isolation, repo, extraRepos });
   const attachments = attachmentsOf(raw.attachments, warnings);
   const endTurn = endTurnOf(raw.endTurn, serverName);
+  const readGit = readGitOf(raw.readGit, { kind, profile, isolation, repo }, warnings);
   const backend = backendOf(r.backend);
 
   return {
@@ -758,6 +773,7 @@ export function parseClaimBody(raw: unknown, id: string, machine: ClaimMachine =
     ...(live !== null ? { live } : {}),
     ...(attachments !== null ? { attachments } : {}),
     ...(endTurn !== null ? { endTurn } : {}),
+    ...(readGit ? { readGit: true as const } : {}),
     mcp: { serverName, url, token, expiresAt: numOrNull(mcp.expiresAt) ?? 0 },
     warnings,
     toolset: null,

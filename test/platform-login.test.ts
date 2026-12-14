@@ -16,6 +16,10 @@ import { platformsCommand } from '../src/platforms-cli.js';
 import { credentialStore } from '../src/platforms/credentials.js';
 import { DEFAULT_CEILING } from '../src/platforms/types.js';
 import { V0_ENDPOINT } from '../src/vendor/runner-protocol/index.js';
+import { pinSpanish } from './locale.js';
+
+// sus textos, en español.
+pinSpanish();
 
 const LEGACY = 'https://duckhunt.test';
 const BETA = 'https://beta.test';

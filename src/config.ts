@@ -22,6 +22,8 @@
 // sobre el MISMO fichero: las claves de siempre siguen siendo donde viven la credencial de duckhunt y sus repos y
 // cuentas aws, y lo solo-v2 va aparte (config-legacy.ts). un fichero sin `version` es v1; uno de una versión que
 // este runner no conoce no se lee (ni se escribe): interpretarlo a medias podría exponer lo que no debe.
+// (0.49.0) la credencial de duckhunt es opcional para arrancar el daemon si hay otra plataforma v0 vinculada
+// (parseDaemonConfig): una máquina vinculada solo a otra plataforma no necesita duckhunt. sin ninguna de las dos, falla.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,6 +31,9 @@ import path from 'node:path';
 import type { BackendsConfig } from './backends/codex/codex-mode.js';
 import type { ClaudeTokenChannel } from './claude-token-channel.js';
 import { filePatch, fromFile } from './config-legacy.js';
+import { messages } from './messages.js';
+import { LEGACY_PLATFORM_ID, LOCAL_PLATFORM_ID } from './paths.js';
+import { PROTOCOL } from './platforms/platform.js';
 import type { PlatformConfig } from './platforms/types.js';
 import type { ProvidersConfig } from './resources/browser/config.js';
 import { RUNNER_DAEMON_SLOTS_MAX } from './vendor/runner-protocol/index.js';
@@ -213,36 +218,66 @@ const stored = (raw: Record<string, unknown>): StoredConfig => {
   return { ...cfg, repos: cfg.repos ?? {}, aws: cfg.aws ?? {}, defaults: cfg.defaults ?? {} };
 };
 
-/** config a partir del texto del fichero; lanza si el json es inválido o le falta la credencial. */
-export function parseConfig(text: string): RunnerConfig {
-  const cfg = stored(parseObject(text));
-  if (!cfg.baseUrl || !cfg.clientId || !cfg.refreshToken) {
-    throw new Error(`config incompleta en ${configPath()}: ejecuta \`duckhunt-runner login <base-url>\``);
-  }
-  return {
-    baseUrl: cfg.baseUrl,
-    clientId: cfg.clientId,
-    refreshToken: cfg.refreshToken,
-    ...(typeof cfg.replacesClientId === 'string' && cfg.replacesClientId ? { replacesClientId: cfg.replacesClientId } : {}),
-    label: cfg.label,
-    ...(typeof cfg.machineId === 'string' ? { machineId: cfg.machineId } : {}),
-    ...(typeof cfg.machineHost === 'string' ? { machineHost: cfg.machineHost } : {}),
-    repos: cfg.repos,
-    aws: cfg.aws,
-    defaults: cfg.defaults,
-  };
+// ¿está entera la credencial de duckhunt (las claves de siempre)?
+const hasCredential = (cfg: StoredConfig): cfg is RunnerConfig => Boolean(cfg.baseUrl && cfg.clientId && cfg.refreshToken);
+
+/** lo que el daemon lee del fichero: la credencial de duckhunt si está entera y lo que recarga en caliente; nada más. */
+export const daemonView = (cfg: StoredConfig): StoredConfig => ({
+  ...(hasCredential(cfg) ? { baseUrl: cfg.baseUrl, clientId: cfg.clientId, refreshToken: cfg.refreshToken } : {}),
+  ...(hasCredential(cfg) && typeof cfg.replacesClientId === 'string' && cfg.replacesClientId ? { replacesClientId: cfg.replacesClientId } : {}),
+  label: cfg.label,
+  ...(typeof cfg.machineId === 'string' ? { machineId: cfg.machineId } : {}),
+  ...(typeof cfg.machineHost === 'string' ? { machineHost: cfg.machineHost } : {}),
+  repos: cfg.repos,
+  aws: cfg.aws,
+  defaults: cfg.defaults,
+});
+
+/** lo que el daemon lee del fichero sin exigir credencial (`runner run`, o duckhunt ya fuera). lanza si el json es inválido. */
+export function parseDaemonView(text: string): StoredConfig {
+  return daemonView(stored(parseObject(text)));
 }
 
-/** separa la credencial (la rota el daemon) de lo que recarga en caliente (mapas, etiqueta, defaults, máquina). */
-export function splitConfig(cfg: RunnerConfig): { credential: RunnerCredential; local: LocalConfig } {
+/** config a partir del texto del fichero; lanza si el json es inválido o le falta la credencial. */
+export function parseConfig(text: string): RunnerConfig {
+  const cfg = parseDaemonView(text);
+  if (!hasCredential(cfg)) {
+    throw new Error(`config incompleta en ${configPath()}: ejecuta \`duckhunt-runner login <base-url>\``);
+  }
+  return cfg;
+}
+
+/** las plataformas vinculadas que no son duckhunt ni la local: las de la config con su credencial. */
+export function pairedPlatforms(cfg: RunnerConfigV2): [string, PlatformConfig][] {
+  return Object.entries(cfg.platforms).filter(([id, p]) => id !== LEGACY_PLATFORM_ID && id !== LOCAL_PLATFORM_ID && p.credential !== undefined);
+}
+
+/** la config con la que arranca el daemon (`start`, 0.49.0): sin la credencial de duckhunt vale si hay una plataforma v0
+ *  vinculada. lanza si el json es inválido o no hay ninguna de las dos (nada con lo que reclamar). */
+export function parseDaemonConfig(text: string): StoredConfig {
+  const raw = parseObject(text);
+  const cfg = daemonView(stored(raw));
+  if (!hasCredential(cfg) && !pairedPlatforms(fromFile(raw)).some(([, p]) => p.protocol === PROTOCOL.v0)) throw new Error(messages().start.incomplete(configPath()));
+  return cfg;
+}
+
+/** separa la credencial de duckhunt (la rota el daemon; null si no está entera) de lo que recarga en caliente (mapas,
+ *  etiqueta, defaults, máquina). */
+export function splitConfig(cfg: StoredConfig): { credential: RunnerCredential | null; local: LocalConfig } {
   const { baseUrl, clientId, refreshToken, replacesClientId, ...local } = cfg;
-  return { credential: { baseUrl, clientId, refreshToken, ...(replacesClientId ? { replacesClientId } : {}) }, local };
+  return { credential: baseUrl && clientId && refreshToken ? { baseUrl, clientId, refreshToken, ...(replacesClientId ? { replacesClientId } : {}) } : null, local };
 }
 
 /** carga la config; null si no existe (login pendiente). lanza si el json es inválido. */
 export function loadConfig(): RunnerConfig | null {
   const text = readConfigText();
   return text === null ? null : parseConfig(text);
+}
+
+/** carga la config con la que arranca el daemon (parseDaemonConfig); null si no existe. */
+export function loadDaemonConfig(): StoredConfig | null {
+  const text = readConfigText();
+  return text === null ? null : parseDaemonConfig(text);
 }
 
 /** el texto del fichero tal cual, también sin credencial. lanza si el json es inválido. */

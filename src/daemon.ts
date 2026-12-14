@@ -144,6 +144,9 @@
 // - avisos de los recursos al agente (t#784, agent-notes.ts): la otra excepción. lo que solo sabe esta máquina y el
 //   agente necesita para seguir (un worktree que git ya no reconocía, apartado y rehecho: dónde quedó la copia) va al
 //   final del prompt y del de respaldo. sin avisos, el prompt tal cual.
+// - una máquina solo de otras plataformas (0.49.0): sin la credencial de duckhunt el daemon arranca si hay una plataforma
+//   v0 vinculada (config.ts::parseDaemonConfig) y la legacy no se supervisa: ni su cable, ni el pool ni las
+//   actualizaciones que manda duckhunt, ni sus comandos de repos. un `login` posterior la da de alta en caliente.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -153,16 +156,16 @@ import { promisify } from 'node:util';
 import {
   concurrency,
   configPath,
+  daemonView,
   mergeEntries,
-  parseConfig,
   parseConfigV2,
-  parseStoredConfig,
+  parseDaemonConfig,
+  parseDaemonView,
   readConfigText,
   saveConfig,
   splitConfig,
   type LocalConfig,
   type RepoConfig,
-  type RunnerConfig,
   type RunnerConfigV2,
   type RunnerCredential,
   type StoredConfig,
@@ -313,12 +316,6 @@ export interface DaemonOptions {
   updater?: SelfUpdater;
 }
 
-// la parte de la config que el daemon recarga (sin la credencial de duckhunt, que un `runner run` no necesita).
-const localPart = (cfg: StoredConfig): LocalConfig => {
-  const { baseUrl: _b, clientId: _c, refreshToken: _r, replacesClientId: _p, ...local } = cfg;
-  return local;
-};
-
 
 // la foto y el HEAD de cada repo adicional del run (t#597) al empezar el turno; uno que no se puede fotografiar se queda
 // fuera (su diff y su vuelta atrás no estarán). i/o secuencial: git, uno tras otro.
@@ -387,7 +384,7 @@ export class RunnerDaemon {
   // la config de cada plataforma (config v2, se recarga con el fichero); hasta leerlo, la legacy con lo de siempre.
   private platformsCfg: Readonly<Record<string, PlatformConfig>> = { [LEGACY_PLATFORM_ID]: legacyPlatform() };
   // la credencial de duckhunt en el fichero (las claves de siempre): con otro clientId reaviva su supervisor. null en
-  // un `runner run` sin daemon (localOnly).
+  // un `runner run` sin daemon (localOnly) y en una máquina solo de otras plataformas (0.49.0).
   private legacyCredential: RunnerCredential | null;
   // la plataforma local alojada aquí (null hasta hostLocal) y con qué cerrar su socket.
   private local: LocalPlatform | null = null;
@@ -470,26 +467,23 @@ export class RunnerDaemon {
   };
 
   constructor(
-    cfg: RunnerConfig | StoredConfig,
+    cfg: StoredConfig,
     private readonly opts: DaemonOptions = {},
   ) {
     this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver()]);
     this.factories = opts.factories ?? PLATFORM_FACTORIES;
     this.updater = opts.updater ?? (opts.localOnly ? { ...processUpdater(), mode: null } : processUpdater());
-    if (opts.localOnly) {
-      this.cfg = localPart(cfg);
-      this.legacyCredential = null;
-      return;
-    }
-    const { credential, local } = splitConfig(cfg as RunnerConfig);
+    // lo mismo que leerá cada recarga, así la primera no ve cambios donde no los hay.
+    const { credential, local } = splitConfig(daemonView(cfg));
     this.cfg = local;
-    this.legacyCredential = credential;
-    this.addSupervisor(this.factories[PROTOCOL.duckhunt42]!(LEGACY_PLATFORM_ID, credential, this.platformContext(LEGACY_PLATFORM_ID)));
+    this.legacyCredential = opts.localOnly ? null : credential;
+    // el cable duckhunt-42 de la legacy, solo con su credencial (0.49.0).
+    if (this.legacyCredential) this.addSupervisor(this.factories[PROTOCOL.duckhunt42]!(LEGACY_PLATFORM_ID, this.legacyCredential, this.platformContext(LEGACY_PLATFORM_ID)));
   }
 
-  // la plataforma legacy: siempre está (su credencial vive en las claves de siempre de la config).
-  private get legacy(): PlatformSupervisor {
-    return this.supervisors.get(LEGACY_PLATFORM_ID)!;
+  // la plataforma legacy (su credencial vive en las claves de siempre de la config); null sin ella (0.49.0).
+  private get legacy(): PlatformSupervisor | null {
+    return this.supervisors.get(LEGACY_PLATFORM_ID) ?? null;
   }
 
   // runs en vuelo de todas las plataformas.
@@ -671,7 +665,8 @@ export class RunnerDaemon {
   // aviso del arranque (una vez): con el flip, un run de duckhunt sin cuenta aws ya no hereda la aws de la máquina;
   // solo si la hay y su identidad por defecto no está expuesta a duckhunt.
   private warnAwsDefault(): void {
-    if (this.opts.localOnly || !this.toolsetRender || this.awsDefaultExposed(this.legacy) || !machineHasAws(process.env, this.hasAws, os.homedir())) return;
+    const legacy = this.legacy;
+    if (this.opts.localOnly || legacy === null || !this.toolsetRender || this.awsDefaultExposed(legacy) || !machineHasAws(process.env, this.hasAws, os.homedir())) return;
     console.warn(
       `[runner] los runs de duckhunt sin cuenta aws ya no heredan la aws de esta máquina (toolset_v1): para dársela, \`duckhunt-runner resource add aws ${AWS_DEFAULT_KEY} <perfil>\` (o defaults.toolsetRender: false para volver a como era)`,
     );
@@ -695,8 +690,10 @@ export class RunnerDaemon {
       this.adoptMachineId();
       this.warnAwsDefault();
       this.installSignalHandlers();
+      // las plataformas de la config antes de su primer poll: sin duckhunt, son las únicas que reclaman.
+      await this.reloadConfig();
       console.log(
-        `[runner] duckhunt-runner ${runnerVersion() ?? '?'} · ${this.label()} → ${this.legacy.platform.identity().baseUrl} (${this.drivers.primary.command} ${this.drivers.primary.version}, aws cli ${this.hasAws ? 'sí' : 'no'}, ${Object.keys(this.cfg.repos).length} repos, ${Object.keys(this.cfg.aws).length} cuentas aws, capacidades ${this.capabilities().join(',')}, ${this.slots} slot${this.slots === 1 ? '' : 's'}, poll ${CLAIM_POLL_MS / 1000}s)`,
+        `[runner] duckhunt-runner ${runnerVersion() ?? '?'} · ${this.label()} → ${this.serverTargets()} (${this.drivers.primary.command} ${this.drivers.primary.version}, aws cli ${this.hasAws ? 'sí' : 'no'}, ${Object.keys(this.cfg.repos).length} repos, ${Object.keys(this.cfg.aws).length} cuentas aws, capacidades ${this.capabilities().join(',')}, ${this.slots} slot${this.slots === 1 ? '' : 's'}, poll ${CLAIM_POLL_MS / 1000}s)`,
       );
       await this.refreshRepoHealth();
     }
@@ -716,6 +713,14 @@ export class RunnerDaemon {
     await this.local?.close();
     console.log('[runner] detenido');
     return this.exitCode;
+  }
+
+  // adónde reclama, para el log del arranque: duckhunt como siempre; sin él, cada plataforma con su server.
+  private serverTargets(): string {
+    const legacy = this.legacy;
+    if (legacy) return legacy.platform.identity().baseUrl;
+    const others = [...this.supervisors.values()].filter((sup) => sup.id !== LOCAL_PLATFORM_ID).map((sup) => `${sup.id} ${sup.platform.identity().baseUrl}`);
+    return others.join(', ') || '(ninguna plataforma)';
   }
 
   // poll de una plataforma: recargar la config → reservar un slot → gc → claim → ejecutar → repetir, hasta la
@@ -772,7 +777,7 @@ export class RunnerDaemon {
       if (this.loggedSlots !== null) console.log(`[runner] slots: ${this.slots} run(s) a la vez`);
       this.loggedSlots = this.slots;
     }
-    const asked = this.legacy.lastRunner?.update?.version ?? null;
+    const asked = this.legacy?.lastRunner?.update?.version ?? null;
     // el server ya soltó la que falló: se deja de anunciar (y se podría volver a pedir).
     if (this.updateFailed && this.updateFailed.version !== asked) this.updateFailed = null;
     const wanted = asked !== null && this.selfUpdates && this.updateFailed === null && isNewerRunnerVersion(asked, runnerVersion()) ? asked : null;
@@ -809,7 +814,7 @@ export class RunnerDaemon {
       this.updateFailed = { version, error: clip(error, RUNNER_UPDATE_ERROR_MAX_CHARS) };
       this.draining = null;
       console.error(`[runner] no se pudo actualizar a ${version}: ${error}; sigo en ${runnerVersion() ?? '?'} y vuelvo a reclamar`);
-      this.legacy.wake();
+      this.legacy?.wake();
     } finally {
       this.updateInFlight = false;
     }
@@ -860,9 +865,10 @@ export class RunnerDaemon {
   }
 
   // el machine id de la config o uno nuevo que se guarda (config de 0.10). una config que no se puede
-  // escribir (montada de solo lectura) reclama sin él: duckhunt la reconoce igual por su credencial.
+  // escribir (montada de solo lectura) reclama sin él: duckhunt la reconoce igual por su credencial. solo es de
+  // duckhunt (machineIdFor): sin su credencial no se inventa; su `login` lo escribe (0.49.0).
   private adoptMachineId(): void {
-    if (this.cfg.machineId) return;
+    if (this.cfg.machineId || this.legacyCredential === null) return;
     try {
       this.cfg = { ...this.cfg, machineId: ensureMachineId() };
     } catch (err) {
@@ -1164,11 +1170,13 @@ export class RunnerDaemon {
       // sin daemon (`runner run`) la credencial de duckhunt no hace falta: el fichero vale sin ella. con él, tampoco
       // cuando duckhunt ya está fuera (su credencial se rechazó y se borró, o ya faltaba): otra plataforma puede
       // seguir reclamando y la config se sigue recargando; un `login` la devuelve (syncPlatform).
-      const stored = parseStoredConfig(text);
+      const view = parseDaemonView(text);
       const legacyOut = this.legacyCredential === null || this.supervisors.get(LEGACY_PLATFORM_ID)?.state === PLATFORM_STATE.unpaired;
-      const legacyMissing = !(stored.baseUrl && stored.clientId && stored.refreshToken);
-      ({ credential, local } =
-        this.opts.localOnly || (legacyOut && legacyMissing) ? { credential: null, local: localPart(stored) } : splitConfig(parseConfig(text)));
+      const lenient = this.opts.localOnly || (legacyOut && splitConfig(view).credential === null);
+      // (0.49.0) con otra plataforma v0 vinculada, el fichero vale también sin la credencial de duckhunt.
+      const split = splitConfig(lenient ? view : parseDaemonConfig(text));
+      credential = this.opts.localOnly ? null : split.credential;
+      local = split.local;
       const v2 = parseConfigV2(text);
       platforms = v2.platforms;
       browser = { refs: (v2.resources[RESOURCE_TYPE.browser] ?? {}) as Readonly<Record<string, BrowserRef>>, providers: v2.providers };
@@ -1226,9 +1234,11 @@ export class RunnerDaemon {
           ? `el protocolo ${protocol} no lleva toolset_v1 y su techo no se puede aplicar: solo en una plataforma trusted`
           : null;
     if (!factory || !credential || uncapped) {
+      // una máquina que nunca tuvo duckhunt (0.49.0): nada que avisar ni que retirar.
+      if (legacy && !current) return;
       if (this.skipped.get(id) !== why) console.warn(`[runner] plataforma ${id}: ${why}: no reclama`);
       this.skipped.set(id, why!);
-      // la legacy siempre está (sin credencial, rechazada: ya no reclama); el resto se retira.
+      // la legacy, si la hubo, se queda (sin credencial, rechazada: ya no reclama); el resto se retira.
       if (current && !legacy) this.retire(current);
       return;
     }
@@ -1236,7 +1246,8 @@ export class RunnerDaemon {
     // una retirada que vuelve a la config: se suelta al acabar sus runs (retire) y entonces nace otra.
     if (current?.state === PLATFORM_STATE.removing) return;
     // otra plataforma por la misma: tras un `login` nuevo la que perdió la credencial; una que cambió de instancia o
-    // de protocolo, sin runs en vuelo. la legacy no cambia de instancia en caliente (oauth.ts): pide reiniciar.
+    // de protocolo, sin runs en vuelo. la legacy no cambia de instancia en caliente (oauth.ts): pide reiniciar. sin
+    // supervisor (una máquina que no tenía duckhunt, 0.49.0), un `login` la da de alta.
     const identity = current?.platform.identity();
     const replace =
       current !== undefined &&
@@ -1249,7 +1260,7 @@ export class RunnerDaemon {
       this.addSupervisor(factory(id, credential, this.platformContext(id)), cfg.paused === true);
       // el poll de la sustituida termina en cuanto despierta.
       current?.wake();
-      if (!legacy || current) console.log(`[runner] plataforma ${id} → ${credential.baseUrl}${cfg.paused ? ' (en pausa)' : ''}`);
+      console.log(`[runner] plataforma ${id} → ${credential.baseUrl}${cfg.paused ? ' (en pausa)' : ''}`);
       return;
     }
     if ((current.state === PLATFORM_STATE.active || current.state === PLATFORM_STATE.budget) && cfg.paused) {

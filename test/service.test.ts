@@ -10,6 +10,10 @@ import { test } from 'node:test';
 import { awsEntryOf, planAwsAccounts } from '../src/aws-discover.js';
 import { daemonCommand, launchdPlist, serviceEnv, servicePath, systemdUnit } from '../src/service.js';
 import { defaultCodeDir, parseSetupArgs } from '../src/setup.js';
+import { pinSpanish } from './locale.js';
+
+// sus textos, en español.
+pinSpanish();
 
 test('lanzado con npx el servicio fija la versión; instalado, su propio index.js con este node', () => {
   const node = '/opt/node/bin/node';

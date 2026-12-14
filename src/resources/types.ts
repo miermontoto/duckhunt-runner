@@ -89,6 +89,8 @@ export interface RunCwd {
   checkout: boolean;
   // opt-in local deprecado del repo (solo los kinds de reglas heredados, claude-args.ts).
   skipPermissions: boolean;
+  // es el worktree conv-<id> de la conversación (t#738): el único sitio donde el hook de read-git.ts deja cambiar de rama.
+  conversationWorktree?: true;
 }
 
 /** un directorio de trabajo adicional del run (t#597, un repo adicional): el cli lo recibe con --add-dir. readOnly =

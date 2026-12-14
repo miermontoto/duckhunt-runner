@@ -27,13 +27,15 @@ import { ControlChannel, type ControlHandlers } from '../../control-channel.js';
 import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
 import { PlatformMcpProxy } from '../../platform-mcp-proxy.js';
 import { scrubVendorKeys, vendorKeyScrubOf } from '../../vendor-keys.js';
-import { consumeStreamLine, detectClaude, newStreamState, reportedModel, streamContext, supportsPermissionPromptTool, supportsRewind, type ClaudeInfo, type StreamLine, type StreamState } from '../../claude.js';
-import { endTurnSettings } from '../../end-turn.js';
+import { consumeStreamLine, detectClaude, newStreamState, reportedModel, streamContext, supportsPermissionPromptTool, supportsReadGit, supportsRewind, type ClaudeInfo, type StreamLine, type StreamState } from '../../claude.js';
+import { endTurnHooks } from '../../end-turn.js';
+import { readGitHooks } from '../../read-git.js';
 import { feedEventsFromStream } from '../../feed.js';
 import { LiveSession, userMessageLine, type LiveTurnHooks } from '../../live-session.js';
 import { allRunConfigDirs, backendsRoot } from '../../paths.js';
-import { mergeShellVerdicts, readShellGuard, readShellLog, readShellNote } from '../../read-shell-guard.js';
+import { hasReadShell, mergeShellVerdicts, readShellGuard, readShellLog, readShellNote } from '../../read-shell-guard.js';
 import type { RunMcp } from '../../resources/lifecycle.js';
+import type { RunCwd } from '../../resources/types.js';
 import { permissionMcpServers, readDenyRule, readOnlyDirDeny, runConfigDeny, writeRunMcpConfig, writeRunSettings } from '../../run-mcp-config.js';
 import { attachmentsDeny, browserVaultDeny, otherPlatformsDeny, otherScratchDeny, secretPathsDeny } from '../../secret-paths.js';
 import { maskSecrets } from '../../secret-mask.js';
@@ -85,6 +87,15 @@ const withResourceTools = (claim: ClaimResponse, mcp: RunMcp): ClaimResponse =>
   mcp.allowed.length === 0 && mcp.deny.length === 0
     ? claim
     : { ...claim, tools: { allowed: [...claim.tools.allowed, ...mcp.allowed], disallowed: [...claim.tools.disallowed, ...mcp.deny] } };
+
+/** los settings del segmento (--settings): el hook que cierra el turno (t#690) y el de ramas en lectura (t#738), este solo en
+ *  el worktree de la conversación, con la shell de lectura y un cli que lo cumple. null = ninguno. */
+export function segmentSettings(claim: ClaimResponse, cwd: RunCwd, version: string | null): object | null {
+  const endTurn = claim.endTurn ? endTurnHooks(claim.endTurn.tools) : {};
+  const readGit = claim.readGit && cwd.conversationWorktree && hasReadShell(claim.tools) && supportsReadGit(version) ? readGitHooks(cwd.dir) : {};
+  const hooks = { ...endTurn, ...readGit };
+  return Object.keys(hooks).length > 0 ? { hooks } : null;
+}
 
 // el mcp-config del segmento (0600 en el run-config 0700 de su plataforma) y, con `endTurn` (t#690), sus settings con el
 // hook que cierra el turno: se borran al cerrarlo.
@@ -154,8 +165,9 @@ export class ClaudeDriver implements AgentDriver {
     // endurecido no hay tool: los permisos van por el canal de control.
     const permissionTool = channel === CLAUDE_TOKEN_CHANNEL.legacy ? permissionMcpServers(claim) : {};
     const mcpFile = writeRunMcpConfig(claim.run.id, claim.mcp, spec.platform.id, claim.extraMcp, { ...permissionTool, ...resourceMcp.servers }, channel);
-    // t#690: solo con un cli que carga settings por flag (sin él tampoco se anuncia end_turn).
-    const settingsFile = claim.endTurn && this.info.supported.has('--settings') ? writeRunSettings(claim.run.id, spec.platform.id, endTurnSettings(claim.endTurn.tools)) : null;
+    // t#690 y t#738: solo con un cli que carga settings por flag (sin él tampoco se anuncian end_turn ni read_git).
+    const settings = this.info.supported.has('--settings') ? segmentSettings(claim, spec.res.cwd, this.info.version) : null;
+    const settingsFile = settings !== null ? writeRunSettings(claim.run.id, spec.platform.id, settings) : null;
     return { mcpFile, settingsFile, channel, dispose: () => [mcpFile, settingsFile].forEach((f) => f !== null && fs.rmSync(f, { force: true })) };
   }
 
