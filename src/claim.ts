@@ -74,8 +74,8 @@ import {
   AGENT_AUTONOMY,
   AGENT_AUTONOMY_LEVELS,
   AGENT_AUTONOMY_PERMISSION_MODE,
-  AGENT_AWS_READ_COMMANDS,
-  AGENT_AWS_READ_VERBS,
+  AGENT_AWS_READ_DENIED_RULES,
+  AGENT_AWS_READ_RULES,
   AGENT_PERMISSION_TOOL,
   AGENT_PROMPT_PROFILE,
   AGENT_RUN_EVENT_BATCH_MAX,
@@ -87,6 +87,7 @@ import {
   AGENT_RUN_KIND,
   AGENT_RUN_SEED,
   autonomyAsks,
+  awsReadRulesWithin,
   PERMISSION_WAIT_MAX_MS,
   RUN_CHANGES_FILE_PATCH_MAX_CHARS,
   RUN_CHANGES_FILES_MAX,
@@ -188,11 +189,16 @@ export const READ_FORBIDDEN_TOOLS: readonly string[] = ['Edit', 'Write', 'Notebo
 // built-in con las que el cli escribe su memoria nativa: fuera del deny forzado de lectura.
 export const MEMORY_WRITE_TOOLS: readonly string[] = ['Edit', 'Write'];
 export const BASH_TOOL = 'Bash';
-// aws cli en lectura (AGENT_AWS_READ_VERBS / AGENT_AWS_READ_COMMANDS del protocolo): verbos por
-// convención de la api de aws y lecturas sueltas (servicio + operación exacta). el servicio no se acota
-// aquí (el server sí los enumera): lo que fija la lectura es la operación.
-export const READ_AWS_VERBS: readonly string[] = AGENT_AWS_READ_VERBS;
-export const READ_AWS_COMMANDS: readonly string[] = AGENT_AWS_READ_COMMANDS;
+// aws cli en lectura (0.50.0, R1b; aws.ts del protocolo): la tabla de operaciones exactas por servicio. toda
+// `Bash(aws …)` del allow de un prompt run de lectura se estrecha a ella (awsReadRulesWithin) con cualquier cable y
+// con o sin el render del daemon: la de un server 0.40+ queda igual y la de verbo de uno anterior (`Bash(aws ec2
+// describe-*)`) pasa a las de la tabla que caben en ella, así que un servicio fuera de AGENT_AWS_READ_SERVICES no
+// entra nunca. el deny de la aws en lectura (AGENT_AWS_READ_DENIED_RULES) va al deny forzado, de red.
+const AWS_READ_RULE_SET: ReadonlySet<string> = new Set(AGENT_AWS_READ_RULES);
+const AWS_READ_DENIED_SET: ReadonlySet<string> = new Set(AGENT_AWS_READ_DENIED_RULES);
+// la regla de verbo de un server anterior a la tabla (la operación acaba en `-`): sin lecturas en ella se descarta
+// callada (`batch-get-` de un servicio que no tiene ninguna), no es una lectura que se pierda.
+const AWS_VERB_RULE_RE = /^Bash\(aws [a-z0-9-]+ [a-z0-9-]+-\*\)$/;
 // lecturas de la aws cli que escriben un fichero local (payload blob → la cli exige un outfile):
 // al deny de TODO claim read, del servicio que sea. derivadas de los modelos de botocore de la aws
 // cli 2.30.4 (operaciones describe|list|get|batch-get|head con payload blob), por prefijo de
@@ -241,14 +247,11 @@ export const AWS_OUTFILE_COMMANDS: readonly string[] = [
   'tnb get-sol-network-package-descriptor',
   'workmailmessageflow get-raw-message-content',
 ];
-// patrón de la aws cli fijado en servicio + operación, tal como lo compone el server.
-const AWS_READ_PATTERN_RE = /^Bash\(aws ([a-z0-9-]+) ([a-z0-9-]+)\*\)$/;
 // deny forzado de un claim read: built-in prohibidas salvo las de la memoria + escritores de fichero
-// de la aws cli.
-const READ_FORCED_DENY: readonly string[] = [
-  ...READ_FORBIDDEN_TOOLS.filter((t) => !MEMORY_WRITE_TOOLS.includes(t)),
-  ...AWS_OUTFILE_COMMANDS.map((c) => `${BASH_TOOL}(aws ${c}*)`),
-];
+// de la aws cli + el deny de la aws en lectura del protocolo.
+const READ_FORCED_DENY: readonly string[] = Array.from(
+  new Set([...READ_FORBIDDEN_TOOLS.filter((t) => !MEMORY_WRITE_TOOLS.includes(t)), ...AWS_OUTFILE_COMMANDS.map((c) => `${BASH_TOOL}(aws ${c}*)`), ...AGENT_AWS_READ_DENIED_RULES]),
+);
 // longitud con la que un valor descartado (rama, modelo) aparece en el aviso.
 const WARNING_VALUE_CHARS = 80;
 // alias (`opus`, `sonnet`…) o id completo de modelo (`claude-opus-5-5`): minúsculas, dígitos, '.' y '-',
@@ -450,10 +453,20 @@ const isForbiddenInRead = (tool: string): boolean =>
   tool === BASH_TOOL ||
   (tool.startsWith(`${BASH_TOOL}(`) && !tool.startsWith(`${BASH_TOOL}(aws `));
 
-/** true si el patrón es una lectura de la aws cli fijada en servicio + operación (verbo o lectura suelta). */
-export function isAwsReadPattern(tool: string): boolean {
-  const m = AWS_READ_PATTERN_RE.exec(tool);
-  return m !== null && (READ_AWS_VERBS.some((verb) => m[2].startsWith(verb)) || READ_AWS_COMMANDS.includes(`${m[1]} ${m[2]}`));
+/** true si la regla es una lectura de la tabla de la aws en lectura (servicio + operación exacta). */
+export const isAwsReadRule = (tool: string): boolean => AWS_READ_RULE_SET.has(tool);
+
+const AWS_RULE_PREFIX = `${BASH_TOOL}(aws `;
+/** el allow con su aws en lectura estrechada a la tabla (ver arriba): lo que queda, en el orden de la tabla y en el sitio
+ *  de la primera `Bash(aws …)` (así casa byte a byte con el render del daemon), y las reglas que no dejaron ninguna. */
+export function narrowAwsRead(allowed: readonly string[]): { allowed: string[]; dropped: string[] } {
+  const within = new Map(allowed.filter((t) => t.startsWith(AWS_RULE_PREFIX)).map((t) => [t, awsReadRulesWithin(t)] as const));
+  const kept = new Set([...within.values()].flat());
+  const first = allowed.findIndex((t) => within.has(t));
+  return {
+    allowed: allowed.flatMap((t, i) => (!within.has(t) ? [t] : i === first ? AGENT_AWS_READ_RULES.filter((rule) => kept.has(rule)) : [])),
+    dropped: [...within].filter(([, rules]) => rules.length === 0).map(([t]) => t),
+  };
 }
 
 /** id de tool pasable por argv (--allowedTools/--disallowedTools lo unen con ','). */
@@ -851,12 +864,15 @@ function vetTools(
   const readPrompt = kind === RUN_KIND.prompt && profile === PROMPT_PROFILE.read;
   const leaked = readPrompt ? lists.allowed.filter(isForbiddenInRead) : [];
   if (leaked.length > 0) throw new Error(`claim inválido: un prompt run de lectura no puede permitir ${leaked.join(', ')}`);
-  // una `Bash(aws …)` que no reconozco (lectura nueva de un server más moderno, o una escritura) se
-  // descarta sin tumbar el run: sin ella el cli la niega (dontAsk).
-  const unknownAws = readPrompt ? lists.allowed.filter((t) => t.startsWith(`${BASH_TOOL}(`) && !isAwsReadPattern(t)) : [];
+  // toda `Bash(aws …)` se estrecha a la tabla (ver arriba). la que no deja ninguna (una escritura, un comodín antes de
+  // la operación, una lectura que esta tabla no tiene) se descarta sin tumbar el run: sin ella el cli la niega (dontAsk).
+  const aws = readPrompt ? narrowAwsRead(lists.allowed) : { allowed: [...lists.allowed], dropped: [] };
+  const unknownAws = aws.dropped.filter((t) => !AWS_VERB_RULE_RE.test(t));
   return {
-    allowed: lists.allowed.filter((t) => !unknownAws.includes(t)),
-    disallowed: Array.from(new Set([...lists.disallowed, ...(readPrompt ? READ_FORCED_DENY : [])])),
+    allowed: aws.allowed,
+    // el deny de la aws en lectura va entero al final, en el orden del protocolo, lo mandara el server o no: el mismo
+    // argv con las listas de un server de cualquier versión que con el render del daemon.
+    disallowed: readPrompt ? Array.from(new Set([...lists.disallowed.filter((t) => !AWS_READ_DENIED_SET.has(t)), ...READ_FORCED_DENY])) : Array.from(new Set(lists.disallowed)),
     warnings: unknownAws.length > 0 ? [`aws descartada en lectura (no es una lectura que este runner reconozca): ${unknownAws.join(', ')}`] : [],
   };
 }

@@ -10,8 +10,9 @@
 // - pasará a platform/ como @platform/runner-protocol cuando sus interfaces estén estables.
 // toolset_v1 (M5, toolset.ts): la política neutra del run, en sombra junto a las listas de tools.
 // spec v0 (M4, v0.ts): discovery, el claim con ids opacos y mcpServers[], lease, result idempotente y el sobre de
-// error. recursos de la máquina (M7, resources.ts): lo que anuncia (sesiones de navegador, la aws por defecto) y su
-// salud. autonomía (t#527, autonomy.ts): niveles, permission modes y el cable de las peticiones de permiso. catálogo de
+// error; su extensión 0.39 (P2): effort, adjuntos con su ruta opcional, toolset.fs_read y backend_info. recursos de
+// la máquina (M7, resources.ts): lo que anuncia (sesiones de navegador, la aws por defecto) y su salud.
+// autonomía (t#527, autonomy.ts): niveles, permission modes y el cable de las peticiones de permiso. catálogo de
 // slash commands de la máquina (t#555, slash-commands.ts) e índice de ficheros de sus repos (repo-files.ts). volver atrás en una conversación (t#564, rewind.ts). backends
 // de agente de la máquina (t#440, backends.ts: capabilities por backend, atestaciones y clases de run) y la coincidencia
 // de las reglas «siempre aquí» (approval-match.ts), que comparten el server y el puente de aprobaciones del daemon. uso de
@@ -19,7 +20,8 @@
 // adjuntos de una conversación en la máquina (t#680, attachments.ts). cerrar el turno al responder (t#690, end-turn.ts).
 // límites de la suscripción de cada backend (usage-limits.ts): las ventanas del plan de la cuenta de la máquina. el tipo
 // de fallo de un segmento (t#784, failures.ts): lo que decide reparar el entorno de la máquina. ramas en una conversación de
-// lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree.
+// lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree. la aws en lectura por operación exacta (0.40,
+// R1b: aws.ts y su tabla, aws-read-operations.ts), con el matcher que comparten el server y el daemon.
 // non-goals por ahora: validación (zod), que cada lado hace con lo suyo.
 
 export * from './agent-credentials.js';

@@ -47,6 +47,7 @@
       "mcp__duckhunt__duckhunt-agent-sessions",
       "mcp__duckhunt__duckhunt-openobserve-search",
       "mcp__duckhunt__duckhunt-openobserve-trace",
+      "mcp__duckhunt__duckhunt-findings",
       "mcp__duckhunt__duckhunt-target-create",
       "mcp__duckhunt__duckhunt-target-update",
       "mcp__duckhunt__duckhunt-target-attach",

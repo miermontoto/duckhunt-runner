@@ -23,11 +23,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildClaudeArgs, claudeRunEnv, SUBAGENT_EFFORT_ENV, SUBAGENT_MODEL_ENV, type ClaudeArgsInput } from '../src/claude-args.js';
-import { AWS_OUTFILE_COMMANDS, claimRunId, isAwsReadPattern, parseClaim } from '../src/claim.js';
+import { AWS_OUTFILE_COMMANDS, claimRunId, isAwsReadRule, parseClaim } from '../src/claim.js';
 import { parseRunnerBlock } from '../src/server-state.js';
 import { mirrorAllow, mirroredDeny, READ_MIRRORED_TOOLS, settingsFilesFor, WRITE_TOOLS } from '../src/user-permissions.js';
 import { OPTIONAL_FLAGS } from '../src/claude.js';
-import { AGENT_AUTONOMY_PERMISSION_MODE, AGENT_PERMISSION_TOOL_ID, RUN_EFFORT_LEVELS } from '../src/vendor/runner-protocol/index.js';
+import {
+  AGENT_AUTONOMY_PERMISSION_MODE,
+  AGENT_AWS_READ_DENIED_RULES,
+  AGENT_AWS_READ_OPERATIONS,
+  AGENT_PERMISSION_TOOL_ID,
+  awsReadRule,
+  RUN_EFFORT_LEVELS,
+} from '../src/vendor/runner-protocol/index.js';
 import { clampReport } from '../src/status-report.js';
 import { scrubEnv } from '../src/scrub-env.js';
 
@@ -175,8 +182,9 @@ test('perfil read de un prompt run: el daemon lo hace cumplir aunque el server s
   assert.throws(() => parseClaim(readClaim({ allowed: ['Read', 'Write(src/**)'], disallowed: [] })), /Write\(src/);
   const forced = parseClaim(readClaim({ allowed: ['Read', 'Grep'], disallowed: ['WebFetch'] }));
   const outfile = AWS_OUTFILE_COMMANDS.map((c) => `Bash(aws ${c}*)`);
-  // Edit/Write no se fuerzan (t#434): sin regla solo alcanzan la memoria nativa del cli.
-  assert.deepEqual(forced.tools.disallowed, ['WebFetch', 'NotebookEdit', ...outfile]);
+  // Edit/Write no se fuerzan (t#434): sin regla solo alcanzan la memoria nativa del cli. el deny de la aws en lectura
+  // del protocolo (0.50.0), con cualquier server.
+  assert.deepEqual(forced.tools.disallowed, Array.from(new Set(['WebFetch', 'NotebookEdit', ...outfile, ...AGENT_AWS_READ_DENIED_RULES])));
   // un server sin native_memory las sigue negando: se respetan.
   assert.ok(parseClaim(readClaim({ allowed: ['Read'], disallowed: ['Edit', 'Write'] })).tools.disallowed.includes('Edit'));
   assert.throws(() => parseClaim(rawClaim({}, { permissionMode: 'acceptEdits' })), /exige permission mode dontAsk/);
@@ -199,17 +207,32 @@ test('prompt run de lectura: settings solo del usuario (sin hooks ni settings de
   assert.ok(argsFor(rule, { supported: without('--setting-sources') }).includes('--permission-mode'));
 });
 
-test('lectura con shell (t#385): aws solo fijada en servicio + operación y escritores de fichero siempre negados', () => {
+// las reglas de la tabla de un servicio cuya operación empieza por `prefix`, en su orden.
+const tableRules = (service: string, prefix: string): string[] =>
+  AGENT_AWS_READ_OPERATIONS[service]!.filter((op) => op.startsWith(prefix)).map((op) => awsReadRule(service, op));
+
+test('lectura con shell (t#385, R1b): la aws, estrechada a la tabla de operaciones exactas; los escritores de fichero siempre negados', () => {
   const read = (allowed: string[]) => parseClaim(rawClaim({ profile: 'read' }, { tools: { allowed, disallowed: ['Edit'] } }));
-  const ok = read(['Read', 'Bash(aws cloudwatch describe-*)', 'Bash(aws logs tail*)', 'Bash(aws s3 ls*)']);
-  assert.deepEqual(ok.tools.allowed, ['Read', 'Bash(aws cloudwatch describe-*)', 'Bash(aws logs tail*)', 'Bash(aws s3 ls*)']);
+  // las de un server 0.40+ (operación exacta) pasan, con lo que su `*` pegado ya daba de la tabla, en su orden.
+  const exact = ['Read', 'Bash(aws s3 ls*)', 'Bash(aws cloudwatch describe-alarms*)', 'Bash(aws logs tail*)'];
+  assert.deepEqual(read(exact).tools.allowed, ['Read', ...tableRules('cloudwatch', 'describe-alarms'), 'Bash(aws logs tail*)', 'Bash(aws s3 ls*)']);
+  // las de verbo de un server anterior: las de la tabla que caben en ellas, sin aviso.
+  const ok = read(['Read', 'Bash(aws cloudwatch describe-*)', 'Bash(aws logs tail*)', 'Bash(aws s3 ls*)', 'Bash(aws acm batch-get-*)']);
+  assert.deepEqual(ok.tools.allowed, ['Read', ...tableRules('cloudwatch', 'describe-'), 'Bash(aws logs tail*)', 'Bash(aws s3 ls*)']);
   assert.deepEqual(ok.warnings, []);
   assert.ok(ok.tools.disallowed.includes('Bash(aws s3api get-object*)') && !ok.tools.disallowed.includes('Bash'));
+  assert.ok(AGENT_AWS_READ_DENIED_RULES.every((rule) => ok.tools.disallowed.includes(rule)), 'el deny de la aws en lectura, forzado');
+  // el hueco de antes de R1b: un servicio fuera de AGENT_AWS_READ_SERVICES con un verbo de lectura, y una lectura que la
+  // tabla deja fuera (su prefijo, más estrecho que el del verbo, no la recupera).
+  const narrowed = read(['Read', 'Bash(aws sagemaker describe-*)', 'Bash(aws ec2 describe-instance-attribute*)', 'Bash(aws stepfunctions describe-*)']);
+  assert.deepEqual(narrowed.tools.allowed, ['Read', ...tableRules('stepfunctions', 'describe-')]);
+  assert.ok(!narrowed.tools.allowed.some((t) => t.startsWith('Bash(aws stepfunctions describe-state-machine')), 'la definición, fuera');
   // comodín antes de la operación (casó `aws s3 rm … --exclude list-x`), escrituras o una lectura
   // desconocida: fuera con aviso, sin tumbar el run (el cli niega lo no permitido).
   const dropped = read(['Read', 'Bash(aws * list-*)', 'Bash(aws s3 rm*)', 'Bash(aws ec2 terminate-instances*)', 'Bash(aws ec2 describe-* ; rm -rf x)', 'Bash(aws logs describe-*)']);
-  assert.deepEqual(dropped.tools.allowed, ['Read', 'Bash(aws logs describe-*)']);
+  assert.deepEqual(dropped.tools.allowed, ['Read', ...tableRules('logs', 'describe-')]);
   assert.match(dropped.warnings.join('\n'), /aws descartada en lectura/);
+  assert.doesNotMatch(dropped.warnings.join('\n'), /logs describe/);
   // una shell que no es la aws cli tumba el claim, como Bash entero.
   assert.throws(() => read(['Bash(cat:*)']), /Bash\(cat:\*\)/);
   // edición no se toca.
@@ -342,7 +365,7 @@ test('claims del server (t#465): las investigaciones viajan como prompt run de l
     assert.deepEqual(args.slice(args.indexOf('--setting-sources'), args.indexOf('--setting-sources') + 2), ['--setting-sources', 'user'], `${name}: ni hooks ni settings del checkout`);
     assert.ok(!allowed.includes('Bash'), `${name}: nunca Bash entero en lectura`);
     assert.deepEqual(allowed.filter((t) => ['Edit', 'Write', 'NotebookEdit'].includes(t)), [], `${name}: lectura no escribe`);
-    assert.deepEqual(allowed.filter((t) => t.startsWith('Bash(') && !isAwsReadPattern(t)), [], `${name}: solo aws fijada en lectura`);
+    assert.deepEqual(allowed.filter((t) => t.startsWith('Bash(') && !isAwsReadRule(t)), [], `${name}: solo aws de la tabla en lectura`);
     assert.ok(SERVER_SECRET_READ_DENY.every((t) => disallowed.includes(t)), `${name}: credenciales vetadas`);
     if ((raw.run as { seed?: string }).seed !== 'template') return;
     assert.deepEqual(allowed.filter((t) => ['WebFetch', 'WebSearch'].includes(t)), [], `${name}: una plantilla no navega`);

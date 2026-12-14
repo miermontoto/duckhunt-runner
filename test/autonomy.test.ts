@@ -12,7 +12,7 @@ import { after, before, test } from 'node:test';
 import { announcedCapabilities } from '../src/announced-capabilities.js';
 import { toolsetSummary } from '../src/audit.js';
 import { buildClaudeArgs, claudeRunEnv, type ClaudeArgsInput } from '../src/claude-args.js';
-import { canBypassPermissions, parseClaim, withRenderedTools, type ClaimMachine, type ClaimResponse } from '../src/claim.js';
+import { canBypassPermissions, narrowAwsRead, parseClaim, withRenderedTools, type ClaimMachine, type ClaimResponse } from '../src/claim.js';
 import { claudeAtLeast, OPTIONAL_FLAGS, supportsPermissionPromptTool } from '../src/claude.js';
 import { PERMISSION_ENV, PERMISSION_SUBCOMMAND } from '../src/permission-server.js';
 import { CLAIM_REJECT, claimOfV0, ClaimRejectedError } from '../src/platforms/claim-v0.js';
@@ -46,7 +46,7 @@ const TOOLSET = readJson<{ toolset: ToolsetV1 }>('toolset-v1/prompt-edit-full.js
 const CTX = { mcpServerName: KIT.mcp.serverName, awsCli: true };
 const PLATFORM_TOOLS = TOOLSET.platformTools.map((t) => `mcp__${KIT.mcp.serverName}__${t}`);
 const READ = ['Read', 'Grep', 'Glob'];
-const APPROVALS = ['Bash(npm test:*)', 'Edit', 'Bash(git status:*)', 'Bash(npm test:*)'];
+const APPROVALS = ['Bash(npm test:*)', 'Edit', 'Bash(git status)', 'Bash(npm test:*)'];
 const PERMISSIONS = { url: `${new URL(KIT.mcp.url).origin}${RUNNER_PERMISSIONS_PATH}`, ttlMs: 1_800_000, waitMs: 20_000 };
 const ROOTLESS: ClaimMachine = { canBypass: true };
 const ROOT: ClaimMachine = { canBypass: false };
@@ -94,9 +94,9 @@ test('render: cada nivel da el allow del server, el deny de siempre y su permiss
 
 test('render: las approvals van al final del allow, en su orden y sin repetir', () => {
   const { allowed } = renderClaudeTools(toolsetAt(AGENT_AUTONOMY.manual, APPROVALS), CTX);
-  assert.deepEqual(allowed, [...EXPECTED_ALLOWED.manual, 'Bash(npm test:*)', 'Edit', 'Bash(git status:*)']);
+  assert.deepEqual(allowed, [...EXPECTED_ALLOWED.manual, 'Bash(npm test:*)', 'Edit', 'Bash(git status)']);
   // una approval que el nivel ya da no se repite.
-  assert.deepEqual(renderClaudeTools(toolsetAt(AGENT_AUTONOMY.auto, ['Edit', 'Bash(make:*)']), CTX).allowed, [...EXPECTED_ALLOWED.auto, 'Bash(make:*)']);
+  assert.deepEqual(renderClaudeTools(toolsetAt(AGENT_AUTONOMY.auto, ['Edit', 'Bash(pnpm test:*)']), CTX).allowed, [...EXPECTED_ALLOWED.auto, 'Bash(pnpm test:*)']);
 });
 
 test('approvals: solo lo que concede el toolset efectivo; lo descartado va a lo recortado', () => {
@@ -118,22 +118,32 @@ test('approvals: solo lo que concede el toolset efectivo; lo descartado va a lo 
   ];
   const narrow: ToolsetV1 = { ...toolsetAt(AGENT_AUTONOMY.manual, rules), shell: 'read', fsWrite: false, web: false };
   assert.deepEqual(approvalsFor(narrow, CTX), {
-    kept: ['mcp__duckhunt__duckhunt-note-add', 'Read(src/**)', 'Bashful'],
-    dropped: rules.filter((r) => !['mcp__duckhunt__duckhunt-note-add', 'Read(src/**)', 'Bashful'].includes(r)),
+    kept: ['mcp__duckhunt__duckhunt-note-add', 'Bashful'],
+    dropped: rules.filter((r) => !['mcp__duckhunt__duckhunt-note-add', 'Bashful'].includes(r)),
   });
-  // con todo concedido, solo las mcp que no son de las platformTools del servidor de la plataforma.
+  // con todo concedido, las que hoy no se ofrecerían (0.50.0: `Bash` entero, una tool acotada por ruta) y las mcp que
+  // no son de las platformTools del servidor de la plataforma.
   const full = toolsetAt(AGENT_AUTONOMY.manual, rules);
-  assert.deepEqual(approvalsFor(full, CTX).dropped, ['mcp__otro__duckhunt-note-add', 'mcp__duckhunt__duckhunt-share-grant', 'mcp__duckhunt']);
+  const fullDropped = ['Bash', 'MultiEdit(src/**)', 'Write(docs/**)', 'mcp__otro__duckhunt-note-add', 'mcp__duckhunt__duckhunt-share-grant', 'mcp__duckhunt', 'Read(src/**)'];
+  assert.deepEqual(approvalsFor(full, CTX).dropped, fullDropped);
   assert.ok(!renderClaudeTools(full, CTX).allowed.includes('mcp__otro__duckhunt-note-add'), 'el render no las da');
   // la sombra las anota como recortadas; con el techo de duckhunt y approvals que caben, nada.
-  assert.deepEqual(shadowOf({ toolset: full, server: renderClaudeTools(full, CTX) }, LEGACY_CEILING, CTX).narrowed, [
-    'approval:mcp__otro__duckhunt-note-add',
-    'approval:mcp__duckhunt__duckhunt-share-grant',
-    'approval:mcp__duckhunt',
-  ]);
+  assert.deepEqual(
+    shadowOf({ toolset: full, server: renderClaudeTools(full, CTX) }, LEGACY_CEILING, CTX).narrowed,
+    fullDropped.map((rule) => `approval:${rule}`),
+  );
   const fitting = toolsetAt(AGENT_AUTONOMY.manual, APPROVALS);
   const { shadow, narrowed } = shadowOf({ toolset: fitting, server: renderClaudeTools(fitting, CTX) }, LEGACY_CEILING, CTX);
   assert.deepEqual([shadow.match, narrowed], [true, []]);
+});
+
+test('approvals (0.50.0): el deny por defecto de «siempre aquí»; una guardada que hoy no se ofrecería no llega al allow', () => {
+  const stale = ['Bash(git status:*)', 'Bash(make:*)', 'Bash(docker run:*)', 'Bash(FOO=1 pnpm test:*)', 'Bash(echo a,b)'];
+  const offered = ['Bash(pnpm test:*)', 'Bash(git status)', 'Edit', 'WebFetch(domain:example.com)'];
+  const t = toolsetAt(AGENT_AUTONOMY.bypass, [...stale, ...offered]);
+  assert.deepEqual(approvalsFor(t, CTX), { kept: offered, dropped: stale });
+  const { allowed } = renderClaudeTools(t, CTX);
+  assert.ok(stale.every((rule) => !allowed.includes(rule)) && offered.every((rule) => allowed.includes(rule)));
 });
 
 test('auditoría local: el resumen del toolset lleva el nivel y cuántas approvals; sin nivel, como siempre', () => {
@@ -217,8 +227,10 @@ test('claim: una approval que no es un id de tool no llega a argv, ni del server
   const raw = autonomyClaim(AGENT_AUTONOMY.manual, { top: { tools: { allowed: [...EXPECTED_ALLOWED.manual, 'Bash(a,b)'], disallowed: KIT.tools.disallowed } } });
   assert.throws(() => parseClaim(raw, ROOTLESS), /tools\.allowed/);
   const claim = parseClaim(autonomyClaim(AGENT_AUTONOMY.manual), ROOTLESS);
-  const rendered = renderClaudeTools(toolsetAt(AGENT_AUTONOMY.manual, ['-x']), CTX);
-  assert.throws(() => withRenderedTools(claim, rendered, ROOTLESS), /ids de tool no válidos/);
+  // el render ya la descarta (approvalOffered); unas listas con ella, de donde vengan, no pasan la criba.
+  assert.ok(!renderClaudeTools(toolsetAt(AGENT_AUTONOMY.manual, ['-x']), CTX).allowed.includes('-x'));
+  const rendered = renderClaudeTools(toolsetAt(AGENT_AUTONOMY.manual), CTX);
+  assert.throws(() => withRenderedTools(claim, { ...rendered, allowed: [...rendered.allowed, '-x'] }, ROOTLESS), /ids de tool no válidos/);
   // el render tiene que ser del nivel del run: otro modo no pasa la criba.
   assert.throws(() => withRenderedTools(claim, renderClaudeTools(toolsetAt(AGENT_AUTONOMY.bypass), CTX), ROOTLESS), /exige permission mode default/);
   assert.deepEqual(withRenderedTools(claim, renderClaudeTools(toolsetAt(AGENT_AUTONOMY.manual, ['Bash(npm test:*)']), CTX), ROOTLESS).tools.allowed.at(-1), 'Bash(npm test:*)');
@@ -348,11 +360,11 @@ test('flip: el claim se lanza con el render de su nivel; un techo que recorta lo
   const noWeb = autonomyClaim(AGENT_AUTONOMY.manual, { top: { toolset: { ...toolsetAt(AGENT_AUTONOMY.manual), web: false } } });
   rejectedWith(() => renderLegacyClaim(parseClaim(noWeb, ROOTLESS), ENFORCEMENT), CLAIM_REJECT.notAllowed);
   rejectedWith(() => renderLegacyClaim(manual, { ...ENFORCEMENT, ceiling: { ...LEGACY_CEILING, platformTools: TOOLSET.platformTools } }), CLAIM_REJECT.notAllowed);
-  // una approval de otro servidor mcp se descarta y se anota.
-  const foreign = parseClaim(autonomyClaim(AGENT_AUTONOMY.manual, { top: { toolset: toolsetAt(AGENT_AUTONOMY.manual, ['Bash(make:*)', 'mcp__otro__x']) } }), ROOTLESS);
+  // una approval de otro servidor mcp, o una que hoy no se ofrecería (0.50.0), se descarta y se anota.
+  const foreign = parseClaim(autonomyClaim(AGENT_AUTONOMY.manual, { top: { toolset: toolsetAt(AGENT_AUTONOMY.manual, ['Bash(npm test:*)', 'mcp__otro__x', 'Bash(make:*)']) } }), ROOTLESS);
   const flipped = renderLegacyClaim(foreign, ENFORCEMENT);
-  assert.deepEqual(flipped.narrowed, ['approval:mcp__otro__x']);
-  assert.deepEqual(flipped.claim.tools.allowed.slice(-1), ['Bash(make:*)']);
+  assert.deepEqual(flipped.narrowed, ['approval:mcp__otro__x', 'approval:Bash(make:*)']);
+  assert.deepEqual(flipped.claim.tools.allowed.slice(-1), ['Bash(npm test:*)']);
   // el push sí se cumple con el deny: no se rechaza.
   const noPush = renderLegacyClaim(manual, { ...ENFORCEMENT, ceiling: { ...LEGACY_CEILING, vcsPush: false } });
   assert.ok(noPush.claim.tools.disallowed.includes('Bash(git push*)'));
@@ -398,7 +410,8 @@ test('matriz del server: cada claim con o sin nivel se parsea, su render es el d
       const flipped = renderLegacyClaim(claim, ENFORCEMENT);
       assert.deepEqual([flipped.claim.tools.allowed, flipped.claim.permissionMode, flipped.narrowed], [fx.tools.allowed, fx.permissionMode, []], `${file}: el flip`);
     }
-    assert.deepEqual(claim.tools.allowed, fx.tools.allowed, file);
+    // la aws en lectura de un server anterior a la tabla, estrechada (0.50.0, claim.ts::narrowAwsRead).
+    assert.deepEqual(claim.tools.allowed, claim.run.profile === 'read' ? narrowAwsRead(fx.tools.allowed).allowed : fx.tools.allowed, file);
     // permissions y la tool de permisos solo si pregunta; el modo, el del nivel (o dontAsk).
     assert.equal(claim.permissionMode, level === null ? 'dontAsk' : AGENT_AUTONOMY_PERMISSION_MODE[level], file);
     assert.equal('permissions' in claim, asks, `${file}: permissions solo si pregunta`);

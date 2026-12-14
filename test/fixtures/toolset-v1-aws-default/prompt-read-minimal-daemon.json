@@ -39,6 +39,7 @@
       "duckhunt-agent-sessions",
       "duckhunt-openobserve-search",
       "duckhunt-openobserve-trace",
+      "duckhunt-findings",
       "duckhunt-target-create",
       "duckhunt-target-update",
       "duckhunt-target-attach",
@@ -113,8 +114,10 @@
       "duckhunt-agent-investigate",
       "duckhunt-atlas-assert",
       "duckhunt-watcher-decide",
+      "duckhunt-finding-triage",
       "duckhunt-run-propose-edit",
-      "duckhunt-run-add-repo"
+      "duckhunt-run-add-repo",
+      "duckhunt-run-target-link"
     ]
   },
   "tools": {
@@ -144,6 +147,7 @@
       "mcp__duckhunt__duckhunt-agent-sessions",
       "mcp__duckhunt__duckhunt-openobserve-search",
       "mcp__duckhunt__duckhunt-openobserve-trace",
+      "mcp__duckhunt__duckhunt-findings",
       "mcp__duckhunt__duckhunt-target-create",
       "mcp__duckhunt__duckhunt-target-update",
       "mcp__duckhunt__duckhunt-target-attach",
@@ -218,8 +222,10 @@
       "mcp__duckhunt__duckhunt-agent-investigate",
       "mcp__duckhunt__duckhunt-atlas-assert",
       "mcp__duckhunt__duckhunt-watcher-decide",
+      "mcp__duckhunt__duckhunt-finding-triage",
       "mcp__duckhunt__duckhunt-run-propose-edit",
-      "mcp__duckhunt__duckhunt-run-add-repo"
+      "mcp__duckhunt__duckhunt-run-add-repo",
+      "mcp__duckhunt__duckhunt-run-target-link"
     ],
     "disallowed": [
       "NotebookEdit",

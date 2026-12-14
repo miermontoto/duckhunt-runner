@@ -41,6 +41,7 @@
       "duckhunt-agent-sessions",
       "duckhunt-openobserve-search",
       "duckhunt-openobserve-trace",
+      "duckhunt-findings",
       "duckhunt-run-propose-edit"
     ]
   },
@@ -69,6 +70,7 @@
       "mcp__duckhunt__duckhunt-agent-sessions",
       "mcp__duckhunt__duckhunt-openobserve-search",
       "mcp__duckhunt__duckhunt-openobserve-trace",
+      "mcp__duckhunt__duckhunt-findings",
       "mcp__duckhunt__duckhunt-run-propose-edit"
     ],
     "disallowed": [

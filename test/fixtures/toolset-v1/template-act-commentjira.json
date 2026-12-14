@@ -44,6 +44,7 @@
       "duckhunt-agent-sessions",
       "duckhunt-openobserve-search",
       "duckhunt-openobserve-trace",
+      "duckhunt-findings",
       "duckhunt-entry-comment",
       "duckhunt-target-create",
       "duckhunt-target-update",
@@ -119,6 +120,7 @@
       "duckhunt-agent-investigate",
       "duckhunt-atlas-assert",
       "duckhunt-watcher-decide",
+      "duckhunt-finding-triage",
       "duckhunt-run-propose-edit"
     ]
   },
@@ -147,6 +149,7 @@
       "mcp__duckhunt__duckhunt-agent-sessions",
       "mcp__duckhunt__duckhunt-openobserve-search",
       "mcp__duckhunt__duckhunt-openobserve-trace",
+      "mcp__duckhunt__duckhunt-findings",
       "mcp__duckhunt__duckhunt-entry-comment",
       "mcp__duckhunt__duckhunt-target-create",
       "mcp__duckhunt__duckhunt-target-update",
@@ -222,6 +225,7 @@
       "mcp__duckhunt__duckhunt-agent-investigate",
       "mcp__duckhunt__duckhunt-atlas-assert",
       "mcp__duckhunt__duckhunt-watcher-decide",
+      "mcp__duckhunt__duckhunt-finding-triage",
       "mcp__duckhunt__duckhunt-run-propose-edit"
     ],
     "disallowed": [

@@ -1,9 +1,11 @@
 // toolset_v1 en sombra (t#495, M5): el render del daemon contra las listas que el server manda en cada caso de su
 // matriz (test/fixtures/toolset-v1, vendorizados del protocolo), la validación estricta del toolset, su corte con el
 // techo de la plataforma, que el claim lo guarde en sombra sin tocar claim.toolset y el diff recortado.
-// la única diferencia admitida es la buscada (TOOLSET_SHADOW_KNOWN.awsWithoutGrant): un run de lectura sin grant de
-// aws, al que el kit legacy da la aws en lectura con la identidad por defecto de la máquina y toolset_v1 no (decisión
-// de t#495: `aws.default` la expone el usuario a mano). esos casos tienen que casar EXACTO quitando esos patrones.
+// las únicas diferencias admitidas son las buscadas: TOOLSET_SHADOW_KNOWN.awsWithoutGrant, un run de lectura sin grant
+// de aws, al que el kit legacy da la aws en lectura con la identidad por defecto de la máquina y toolset_v1 no (decisión
+// de t#495: `aws.default` la expone el usuario a mano), y TOOLSET_SHADOW_KNOWN.awsReadAllowlist (0.50.0, R1b), un server
+// anterior a la tabla de operaciones, que rinde la aws en lectura por verbos. esos casos tienen que casar EXACTO con las
+// listas del server estrechadas como las estrecha el parse del claim (shadow.ts::withAwsAllowlist) y sin esos patrones.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +16,7 @@ import { LEGACY_CEILING, DEFAULT_CEILING, type ToolsetCeiling } from '../src/pla
 import { intersectToolset } from '../src/toolset/intersect.js';
 import { parseToolsetV1 } from '../src/toolset/parse.js';
 import { AWS_READ_ALLOWED, renderClaudeTools, type ClaudeTools } from '../src/toolset/render.js';
-import { compareToolset } from '../src/toolset/shadow.js';
+import { compareToolset, withAwsAllowlist } from '../src/toolset/shadow.js';
 import {
   RUNNER_CAPABILITY,
   RUNNER_TOOLSET_SHADOW_ID_MAX_CHARS,
@@ -70,14 +72,19 @@ test('render: cada caso de la matriz del server da sus listas; la única diferen
       assert.deepEqual(rendered, server, file);
       return 'match';
     }
-    // allowlist (ver cabecera): sin grant de aws, lo único que falta son los patrones de la aws en lectura (y lo dice
-    // explained: el server no lo avisa).
-    assert.deepEqual(shadow.known, [TOOLSET_SHADOW_KNOWN.awsWithoutGrant], file);
-    assert.deepEqual(rendered, { ...server, allowed: server.allowed.filter((id) => !AWS_READ.has(id)) }, file);
-    return 'awsWithoutGrant';
+    // lo buscado (ver cabecera), y lo dice explained: el server no lo avisa. el allow, orden incluido; el deny, como
+    // conjunto (el del protocolo va al final de las listas estrechadas).
+    const withoutGrant = shadow.known.includes(TOOLSET_SHADOW_KNOWN.awsWithoutGrant);
+    const normalized = withAwsAllowlist(server, toolset);
+    assert.deepEqual(shadow.known, [...(withoutGrant ? [TOOLSET_SHADOW_KNOWN.awsWithoutGrant] : []), TOOLSET_SHADOW_KNOWN.awsReadAllowlist], file);
+    assert.deepEqual(rendered.allowed, normalized.allowed.filter((id) => !withoutGrant || !AWS_READ.has(id)), file);
+    assert.deepEqual([...rendered.disallowed].sort(), [...normalized.disallowed].sort(), file);
+    return withoutGrant ? 'awsWithoutGrant' : 'awsReadAllowlist';
   });
   const count = (kind: string): number => outcome.filter((o) => o === kind).length;
-  t.diagnostic(`${count('match')} sin diferencia, ${count('awsWithoutGrant')} con la diferencia buscada (aws sin grant), de ${V1_FILES.length}`);
+  t.diagnostic(
+    `${count('match')} sin diferencia, ${count('awsReadAllowlist')} con la aws por verbos del server, ${count('awsWithoutGrant')} además sin grant de aws, de ${V1_FILES.length}`,
+  );
   assert.ok(count('match') > 0);
 });
 
@@ -100,10 +107,12 @@ test('render ante una máquina que anuncia su aws por defecto: las listas del se
       assert.deepEqual(renderClaudeTools(toolset, ctx), server, file);
       return 'match';
     }
-    // la única que queda: la cuenta del run no la anuncia la máquina, ni cae en `default`.
-    assert.ok(!toolset.grants.some((g) => g.type === 'aws'), `${file}: con grant de aws no debería quedar diferencia`);
-    assert.deepEqual(shadow.known, [TOOLSET_SHADOW_KNOWN.awsWithoutGrant], file);
-    return 'awsWithoutGrant';
+    // la aws por verbos de un server anterior a la tabla (0.50.0) y la cuenta del run que no anuncia la máquina, ni cae
+    // en `default`.
+    const withoutGrant = shadow.known.includes(TOOLSET_SHADOW_KNOWN.awsWithoutGrant);
+    assert.ok(!withoutGrant || !toolset.grants.some((g) => g.type === 'aws'), `${file}: con grant de aws no debería quedar diferencia`);
+    assert.deepEqual(shadow.known, [...(withoutGrant ? [TOOLSET_SHADOW_KNOWN.awsWithoutGrant] : []), TOOLSET_SHADOW_KNOWN.awsReadAllowlist], file);
+    return withoutGrant ? 'awsWithoutGrant' : 'awsReadAllowlist';
   });
   const count = (kind: string): number => outcome.filter((o) => o === kind).length;
   t.diagnostic(`${count('match')} sin diferencia, ${count('awsWithoutGrant')} con una cuenta no anunciada, de ${files.length}`);

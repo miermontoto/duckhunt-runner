@@ -105,6 +105,10 @@ export const TOOLSET_SHADOW_KNOWN = {
   // un run de lectura sin cuenta aws anunciada: el kit legacy lleva la aws en lectura (con la identidad por defecto
   // de la máquina) y toolset_v1 no la concede.
   awsWithoutGrant: 'aws_without_grant',
+  // 0.40 (R1b): el server rinde la aws en lectura de antes de la tabla (por verbos, o con otro deny). el daemon estrecha
+  // sus `Bash(aws …)` a la tabla (aws.ts::awsReadRulesWithin) y niega AGENT_AWS_READ_DENIED_RULES con cualquier server:
+  // la diferencia es solo esa.
+  awsReadAllowlist: 'aws_read_allowlist',
 } as const;
 export type ToolsetShadowKnown = (typeof TOOLSET_SHADOW_KNOWN)[keyof typeof TOOLSET_SHADOW_KNOWN];
 

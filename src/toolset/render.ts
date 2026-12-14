@@ -12,15 +12,18 @@
 //   Bash entero no acotarían nada) y el permission mode (dontAsk sin autonomía; con ella, el de su nivel).
 // - la aws en lectura sale de shell read + un grant de aws + la aws cli de esta máquina (lo que el server deduce de
 //   la capability `aws`). sin grant no hay patrones: la identidad aws por defecto no se concede implícita.
-// - la lista de comandos aws negados en lectura es la del server (AGENT_AWS_READ_DENIED_COMMANDS: secretos,
-//   parámetros, credenciales), no la de escritores de fichero del claim legacy (claim.ts::AWS_OUTFILE_COMMANDS),
-//   que el parse del claim sigue añadiendo a todo kit de lectura.
+// - la aws en lectura es la tabla de operaciones exactas del protocolo (AGENT_AWS_READ_RULES, 0.50.0) y su deny el del
+//   protocolo (AGENT_AWS_READ_DENIED_RULES: secretos, parámetros, credenciales, lo que lleva literales del usuario),
+//   no la de escritores de fichero del claim legacy (claim.ts::AWS_OUTFILE_COMMANDS), que el parse del claim sigue
+//   añadiendo a todo kit de lectura.
 // - autonomía (t#527, `autonomy` del toolset): el nivel decide qué va al allow, igual que el server; lo demás lo
 //   pregunta la tool de permisos (manual), lo decide el clasificador del cli (auto) o pasa sin preguntar (bypass). el
 //   allow = leer + Bash entero solo en bypass con shell full + Edit/Write y la web fuera de manual + la aws en lectura
 //   como siempre + las tools de la plataforma + `approvals` al final, sin repetir. el deny es el mismo que sin
 //   autonomía (en bypass sigue mandando) y el permission mode, el del nivel (AGENT_AUTONOMY_PERMISSION_MODE).
-// - una approval nunca da lo que el toolset efectivo (ya cortado por el techo) no concede (approvalsFor): fuera
+// - una approval nunca da lo que el toolset efectivo (ya cortado por el techo) no concede (approvalsFor): fuera la que
+//   hoy no se ofrecería (approvalOffered del protocolo, 0.50.0: un prefijo que no es de un runner de tests conocido,
+//   `Bash` entero, un lanzador o un entorno delante; el deny por defecto de «siempre aquí»), y
 //   `Bash`/`Bash(…)` sin shell entera, Edit/Write/MultiEdit/NotebookEdit sin escritura, WebFetch/WebSearch sin web y
 //   todo `mcp__…` que no sea una de sus platformTools en el servidor de la plataforma. lo descartado va al log de lo
 //   recortado (approvalsNarrowed, `approval:<id>`); con el techo de duckhunt no se descarta nada.
@@ -35,11 +38,10 @@
 import {
   AGENT_AUTONOMY,
   AGENT_AUTONOMY_PERMISSION_MODE,
-  AGENT_AWS_READ_COMMANDS,
-  AGENT_AWS_READ_DENIED_COMMANDS,
-  AGENT_AWS_READ_SERVICES,
-  AGENT_AWS_READ_VERBS,
+  AGENT_AWS_READ_DENIED_RULES,
+  AGENT_AWS_READ_RULES,
   AGENT_CLI_CREDENTIAL_PATHS,
+  approvalOffered,
   GRANT_TYPE,
   TOOLSET_SHELL,
   type ToolsetV1,
@@ -102,14 +104,9 @@ const mcpToolId = (server: string, tool: string): string => `${MCP_PREFIX}${serv
 // ¿es la regla esa built-in, entera o acotada (`Bash`, `Bash(git log:*)`)?
 const ruleOf = (rule: string, tool: string): boolean => rule === tool || rule.startsWith(`${tool}(`);
 
-// patrón de la aws cli fijado en servicio + operación (el `*` solo alarga argumentos).
-const awsBash = (command: string): string => `${BASH_TOOL}(aws ${command}*)`;
-/** los patrones de la aws en lectura, en el orden del server. */
-export const AWS_READ_ALLOWED: readonly string[] = [
-  ...AGENT_AWS_READ_SERVICES.flatMap((service) => AGENT_AWS_READ_VERBS.map((verb) => `${service} ${verb}`)),
-  ...AGENT_AWS_READ_COMMANDS,
-].map(awsBash);
-const AWS_READ_DENIED: readonly string[] = AGENT_AWS_READ_DENIED_COMMANDS.map(awsBash);
+/** los patrones de la aws en lectura (0.50.0, R1b): la tabla de operaciones exactas del protocolo, en su orden. */
+export const AWS_READ_ALLOWED: readonly string[] = AGENT_AWS_READ_RULES;
+const AWS_READ_DENIED: readonly string[] = AGENT_AWS_READ_DENIED_RULES;
 
 /** las listas de tools de claude code y su permission mode. */
 export interface ClaudeTools {
@@ -134,6 +131,7 @@ export const rendersAwsRead = (t: ToolsetV1, ctx: RenderContext): boolean =>
 export function approvalsFor(t: ToolsetV1, ctx: RenderContext): { kept: string[]; dropped: string[] } {
   const platformIds = new Set(t.platformTools.map((tool) => mcpToolId(ctx.mcpServerName, tool)));
   const fits = (rule: string): boolean => {
+    if (!approvalOffered(rule)) return false;
     const gate = APPROVAL_GATES.find((g) => g.tools.some((tool) => ruleOf(rule, tool)));
     if (gate) return gate.granted(t);
     return rule.startsWith(MCP_PREFIX) ? platformIds.has(rule) : true;

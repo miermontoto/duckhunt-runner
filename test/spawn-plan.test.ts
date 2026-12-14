@@ -28,6 +28,7 @@ import { runConfigDeny } from '../src/run-mcp-config.js';
 import { secretPathsDeny } from '../src/secret-paths.js';
 import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
 import { VENDOR_KEY_SCRUB } from '../src/vendor-keys.js';
+import { TOOLSET_SHADOW_KNOWN } from '../src/vendor/runner-protocol/index.js';
 
 const GOLDEN = new URL('../../test/golden/spawn-plan.json', import.meta.url);
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
@@ -744,7 +745,9 @@ test('el interruptor del flip (toolsetRender: false): la sombra sin el flip, el 
   assert.equal(more.length, 0);
   const { toolsetShadow, ...rest } = closed!;
   assert.deepEqual(rest, statusOf(legacy)[0], 'lo demás del status, igual');
-  assert.deepEqual(toolsetShadow, { match: true, explained: true, known: [], diff: null });
+  // el deny de la aws en lectura de un server anterior a la tabla (0.50.0): con el del protocolo, el render.
+  const empty = { allowedMissing: [], allowedExtra: [], disallowedMissing: [], disallowedExtra: [], permissionMode: null };
+  assert.deepEqual(toolsetShadow, { match: false, explained: true, known: [TOOLSET_SHADOW_KNOWN.awsReadAllowlist], diff: empty });
 });
 
 // --- el flip de toolset_v1 (t#495, M5): fuera del golden ---
@@ -775,7 +778,9 @@ test('flip: con su cuenta mapeada, el spawn de hoy salido del render', async (t)
   const legacy = (await runCase({ name: 'flip/legacy', raw: withRun(kit(name), { id: 960 }), cfg: renderOff, awsCli: true })) as FlipPlan;
   const render = (await runCase({ name: 'flip/render', raw: withToolset(name, 960), awsCli: true })) as FlipPlan;
   assert.deepEqual(render.spawns, legacy.spawns, 'cwd, env (su perfil), argv y mcp-config: los de hoy');
-  assert.deepEqual(statusOf(render, 960).toolsetShadow, { match: true, explained: true, known: [], diff: null });
+  // un server anterior a la tabla de operaciones (0.50.0): sus verbos, ya estrechados, son el render.
+  const empty = { allowedMissing: [], allowedExtra: [], disallowedMissing: [], disallowedExtra: [], permissionMode: null };
+  assert.deepEqual(statusOf(render, 960).toolsetShadow, { match: false, explained: true, known: [TOOLSET_SHADOW_KNOWN.awsReadAllowlist], diff: empty });
 });
 
 test('flip: sin cuenta, la aws de la máquina solo con `default` expuesta (lectura con sus patrones, edición entera)', async (t) => {
@@ -797,7 +802,10 @@ test('flip: sin cuenta, la aws de la máquina solo con `default` expuesta (lectu
   assert.deepEqual(allowedOf(read).notFromClaim, []);
   // la comparación, ahora al revés: lo que el server daba y el render no, explicado (el diff viaja recortado).
   const shadow = statusOf(read, 961).toolsetShadow as { match: boolean; explained: boolean; known: string[]; diff: { allowedMissing: string[]; allowedExtra: string[] } };
-  assert.deepEqual([shadow.match, shadow.explained, shadow.known, shadow.diff.allowedExtra], [false, true, ['aws_without_grant'], []]);
+  assert.deepEqual(
+    [shadow.match, shadow.explained, shadow.known, shadow.diff.allowedExtra],
+    [false, true, [TOOLSET_SHADOW_KNOWN.awsWithoutGrant, TOOLSET_SHADOW_KNOWN.awsReadAllowlist], []],
+  );
   assert.deepEqual(shadow.diff.allowedMissing, allowedOf(read).dropped.slice(0, shadow.diff.allowedMissing.length));
   // lectura con `default`: su perfil y las mismas listas que el server.
   const readDefault = (await runCase({ name: 'flip/read-default', raw: withToolset('prompt-read-full', 962, 'toolset-v1-aws-default'), cfg: awsDefault, awsCli: true })) as FlipPlan;

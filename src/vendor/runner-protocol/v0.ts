@@ -15,9 +15,15 @@
 // - policy.toolset (toolset.ts) es lo que manda en v0: el daemon renderiza sus tools cortando el toolset con el
 //   techo que el usuario le puso a la plataforma. `backend.claude_code` (las listas de siempre) viaja mientras
 //   dura la transición y solo sirve para la comparación en sombra.
+// - 0.39 (P2, aditiva: la versión mayor sigue en "0"): el run puede llevar `effort` y `attachments`, el discovery una
+//   ruta opcional (V0_OPTIONAL_ENDPOINT) y el claim `backend.info`. el anuncio cierra las dos direcciones: la plataforma
+//   manda `effort` o `attachments` solo a una máquina que anunció su feature (V0_RUN_FIELD_FEATURE) y el daemon manda
+//   `backend.info` solo a una plataforma cuyo discovery lista V0_FEATURE.backendInfo.
 
+import { RUN_ATTACHMENT_MAX_BYTES, RUN_ATTACHMENT_NAME_MAX_CHARS, RUN_ATTACHMENT_NAME_RE, RUN_ATTACHMENTS_MAX } from './attachments.js';
 import type { AgentPromptProfile, AgentRunIsolation, LegacyClaimEvents } from './claim.js';
 import { RUNNER_CAPABILITY, type RunnerCapability } from './capabilities.js';
+import type { RunEffort } from './effort.js';
 import { AGENT_RUN_ERROR_CODE } from './errors.js';
 import type { AgentRunEventKind } from './events.js';
 import type { ToolsetShadow, ToolsetV1 } from './toolset.js';
@@ -46,6 +52,15 @@ export const V0_ENDPOINT = {
 export type V0EndpointName = keyof typeof V0_ENDPOINT;
 /** marcador del id en las rutas de un run. */
 export const V0_RUN_ID_PLACEHOLDER = '{id}';
+/** rutas opcionales (0.39): van en `endpoints` del discovery solo si la plataforma las sirve. nunca en V0_ENDPOINT, que
+ *  el daemon exige enteras; uno anterior ignora las que no conoce. */
+export const V0_OPTIONAL_ENDPOINT = {
+  // GET: los bytes del adjunto `n` del run (404 salvo run en marcha, de esta máquina, en su segmento y del usuario del token).
+  attachment: '/api/runner/v0/runs/{id}/attachments/{n}',
+} as const;
+export type V0OptionalEndpointName = keyof typeof V0_OPTIONAL_ENDPOINT;
+/** marcador del ordinal del adjunto en V0_OPTIONAL_ENDPOINT.attachment. */
+export const V0_ATTACHMENT_N_PLACEHOLDER = '{n}';
 
 /** backends para los que la plataforma puede pre-renderizar su kit (`backend.<id>`). */
 export const V0_BACKEND = { claudeCode: 'claude_code' } as const;
@@ -63,6 +78,14 @@ export const V0_FEATURE = {
   repoEdit: 'x-duckhunt.repo_edit',
   worktreeReport: 'x-duckhunt.worktree_report',
   seedBudget: 'x-duckhunt.seed_budget',
+  // 0.39: acepta `run.effort` (RUN_EFFORT) y lo pasa al backend.
+  effort: 'effort',
+  // 0.39: baja `run.attachments` a la carpeta del run y sustituye V0_ATTACHMENTS_DIR_TOKEN en el prompt.
+  attachments: 'attachments',
+  // 0.39: su render obedece `fsRead: false` del toolset; en un segmento con adjuntos solo lee su carpeta.
+  toolsetFsRead: 'toolset.fs_read',
+  // 0.39, al revés que las demás: la lista el discovery de la plataforma y entonces el daemon manda `backend.info`.
+  backendInfo: 'backend_info',
 } as const;
 export const V0_ATTESTATION = {
   secretPaths: 'secret_paths',
@@ -89,6 +112,10 @@ export const V0_NAME_OF_CAPABILITY: Readonly<Partial<Record<RunnerCapability, st
   [RUNNER_CAPABILITY.seedBudget]: V0_FEATURE.seedBudget,
   [RUNNER_CAPABILITY.secretPaths]: V0_ATTESTATION.secretPaths,
   [RUNNER_CAPABILITY.awsStrict]: V0_ATTESTATION.awsStrict,
+  [RUNNER_CAPABILITY.effort]: V0_FEATURE.effort,
+  [RUNNER_CAPABILITY.attachments]: V0_FEATURE.attachments,
+  [RUNNER_CAPABILITY.toolsetFsRead]: V0_FEATURE.toolsetFsRead,
+  // backend_info no tiene capability: no la anuncia la máquina, la pide el discovery.
 };
 
 /** espacio de nombres de las extensiones de duckhunt (campos `ext`, endpoints `/ext/x-duckhunt/*`). */
@@ -148,7 +175,7 @@ export interface AgentRunnerDiscovery {
   // la audiencia oauth: todo endpoint vive bajo ella.
   resource: string;
   oob_redirect_uri: string;
-  endpoints: Record<V0EndpointName, string>;
+  endpoints: Record<V0EndpointName, string> & Partial<Record<V0OptionalEndpointName, string>>;
   features: string[];
   backends: string[];
   extensions: V0Extension[];
@@ -167,10 +194,20 @@ export interface V0HealthIssue {
   count?: number;
 }
 
+/** la cuenta del backend de la máquina (0.39), solo a una plataforma cuyo discovery lista V0_FEATURE.backendInfo. solo
+ *  estas claves: la salida de `claude auth status` lleva además correo y organización, que nunca viajan. */
+export interface V0BackendInfo {
+  auth_method?: string;
+  api_provider?: string;
+}
+export const V0_BACKEND_INFO_KEYS = ['auth_method', 'api_provider'] as const satisfies readonly (keyof V0BackendInfo)[];
+/** un valor de V0BackendInfo: un token corto (`claude.ai`, `firstParty`, `bedrock`). */
+export const V0_BACKEND_INFO_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 /** POST claim: lo que anuncia la máquina. */
 export interface ClaimRequestV0 {
   runner: { label?: string; version: string; slots: number; machineId?: string; replacesClientId?: string };
-  backend: { id: string; version?: string };
+  backend: { id: string; version?: string; info?: V0BackendInfo };
   features: string[];
   attestations: string[];
   resources: V0ResourceAnnounce[];
@@ -214,6 +251,29 @@ export interface V0McpServer {
   expiresAt: number;
 }
 
+/** lo que el prompt lleva en lugar de la carpeta de adjuntos del run: el daemon lo sustituye por su ruta absoluta (en
+ *  `prompt` y `fallbackPrompt`). sin bloque `attachments` no hay token. */
+export const V0_ATTACHMENTS_DIR_TOKEN = '<<agent-runner:attachments-dir>>';
+/** sha256 de un adjunto: hex en minúsculas. */
+export const V0_SHA256_RE = /^[0-9a-f]{64}$/;
+/** mimeType de un adjunto: `tipo/subtipo` en minúsculas, sin parámetros. */
+export const V0_MIME_TYPE_RE = /^[a-z]{1,32}\/[a-z0-9][a-z0-9.+-]{0,99}$/;
+
+/** un adjunto del run (0.39). `n` es su ordinal en el run (1..RUN_ATTACHMENTS_MAX): el de su ruta de bajada y el de su
+ *  fichero local (v0AttachmentFileName). nombre, tope de bytes y forma, los del cable legacy (attachments.ts). */
+export interface V0Attachment {
+  n: number;
+  name: string;
+  size: number;
+  sha256: string;
+  mimeType?: string;
+}
+/** el bloque `attachments` del run: la lista ENTERA en cada claim (un segmento retomado conserva los suyos); sin
+ *  adjuntos, sin bloque. */
+export interface V0Attachments {
+  files: V0Attachment[];
+}
+
 /** el run reclamado. */
 export interface RunV0 {
   id: string;
@@ -223,12 +283,16 @@ export interface RunV0 {
   profile: AgentPromptProfile;
   isolation: AgentRunIsolation;
   model?: string;
+  // solo a una máquina que anunció V0_FEATURE.effort; ausente = el esfuerzo de la máquina.
+  effort?: RunEffort;
   session?: { backend: string; handle: string };
   resources: V0RunResource[];
   policy: { toolset: ToolsetV1; limits: { timeoutMs: number; budgetUsd?: number } };
   mcpServers: V0McpServer[];
   lease: { heartbeatMs: number };
   events: LegacyClaimEvents;
+  // solo a una máquina que anunció V0_FEATURE.attachments.
+  attachments?: V0Attachments;
   // listas pre-renderizadas por backend (`claude_code`: allowed, disallowed, permissionMode), en transición.
   backend?: Record<string, unknown>;
   ext?: Record<string, unknown>;
@@ -298,3 +362,47 @@ export interface UnpairResponseV0 {
 
 /** la ruta de un endpoint de un run con su id (encodeURIComponent no hace falta: RUN_ID_V0_RE). */
 export const v0RunPath = (template: string, runId: string): string => template.replace(V0_RUN_ID_PLACEHOLDER, runId);
+
+/** campos opcionales del run y la feature que la máquina tiene que haber anunciado para recibirlos. */
+export const V0_RUN_FIELD_FEATURE = { effort: V0_FEATURE.effort, attachments: V0_FEATURE.attachments } as const;
+export type V0GatedRunField = keyof typeof V0_RUN_FIELD_FEATURE;
+/** los campos del run que la máquina no anunció: con un anuncio bien atendido, ninguno. */
+export const v0UnannouncedFields = (run: RunV0, features: readonly string[]): V0GatedRunField[] =>
+  (Object.keys(V0_RUN_FIELD_FEATURE) as V0GatedRunField[]).filter((field) => run[field] !== undefined && !features.includes(V0_RUN_FIELD_FEATURE[field]));
+
+/** la ruta de la bajada de un adjunto: la plantilla del discovery con el id del run y el ordinal. */
+export const v0AttachmentPath = (template: string, runId: string, n: number): string =>
+  v0RunPath(template, runId).replace(V0_ATTACHMENT_N_PLACEHOLDER, String(n));
+/** el fichero local de un adjunto en la carpeta del run (`<n>-<name>`): el prompt lo nombra tras V0_ATTACHMENTS_DIR_TOKEN. */
+export const v0AttachmentFileName = (a: Pick<V0Attachment, 'n' | 'name'>): string => `${a.n}-${a.name}`;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isIntIn = (v: unknown, min: number, max: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
+const matches = (v: unknown, re: RegExp): v is string => typeof v === 'string' && re.test(v);
+
+/** ¿un adjunto con su forma? ordinal, nombre de un tramo, tamaño hasta el tope, sha256 y mimeType opcional. */
+export const isV0Attachment = (v: unknown): v is V0Attachment =>
+  isRecord(v) &&
+  isIntIn(v.n, 1, RUN_ATTACHMENTS_MAX) &&
+  matches(v.name, RUN_ATTACHMENT_NAME_RE) &&
+  v.name.length <= RUN_ATTACHMENT_NAME_MAX_CHARS &&
+  isIntIn(v.size, 0, RUN_ATTACHMENT_MAX_BYTES) &&
+  matches(v.sha256, V0_SHA256_RE) &&
+  (v.mimeType === undefined || matches(v.mimeType, V0_MIME_TYPE_RE));
+
+/** ¿un bloque `attachments` válido? de 1 a RUN_ATTACHMENTS_MAX adjuntos con su forma y sin ordinales repetidos. */
+export const isV0Attachments = (v: unknown): v is V0Attachments =>
+  isRecord(v) &&
+  Array.isArray(v.files) &&
+  v.files.length > 0 &&
+  v.files.length <= RUN_ATTACHMENTS_MAX &&
+  v.files.every(isV0Attachment) &&
+  new Set(v.files.map((f: V0Attachment) => f.n)).size === v.files.length;
+
+/** `backend.info` de un claim tal como lo guarda la plataforma: solo las claves de V0BackendInfo con un valor de
+ *  V0_BACKEND_INFO_VALUE_RE; null sin ninguna. */
+export function v0BackendInfoOf(raw: unknown): V0BackendInfo | null {
+  if (!isRecord(raw)) return null;
+  const info: V0BackendInfo = Object.fromEntries(V0_BACKEND_INFO_KEYS.flatMap((key) => (matches(raw[key], V0_BACKEND_INFO_VALUE_RE) ? [[key, raw[key]]] : [])));
+  return Object.keys(info).length > 0 ? info : null;
+}
