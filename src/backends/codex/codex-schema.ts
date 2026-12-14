@@ -14,18 +14,20 @@
 // - el esquema es el experimental (t#440 P7c, formato 2): el plan elige su perfil de permisos por nombre (`permissions`),
 //   que solo existe con `experimentalApi`. del sandbox heredado (`sandbox`, `sandboxPolicy`) no se recorta nada en los
 //   params: el validador estricto rechaza un plan que los mande.
+// - formato 3 (t#440 P8): lo que el driver usa al correr de verdad: reanudar el hilo (thread/resume), hablarle a mitad de
+//   turno (turn/steer), las tools de la plataforma como `dynamicTools` de thread/start y su petición item/tool/call, cuya
+//   respuesta (un anyOf en la raíz) se recorta entera (`whole`).
 // non-goals: validar todo json schema (sin $ref remotos, patternProperties, if/then).
 
 import { createHash } from 'node:crypto';
 import { CODEX_SCHEMA_SUBSET } from './codex-schema-subset.js';
 
 /** la versión del formato del recorte (cambia el hash si cambia la forma de recortar). */
-export const CODEX_SCHEMA_SUBSET_FORMAT = 2;
+export const CODEX_SCHEMA_SUBSET_FORMAT = 3;
 
 /** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
-  '0.172.0': { schemaSha256: '6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4' },
-  '0.177.4': { schemaSha256: '6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4' },
+  '0.177.4': { schemaSha256: 'c458079278912e8a507af1aaf47c51cea4caf5f926c2fbe465ec4db325039007' },
 };
 
 // qué se toma de cada fichero de parámetros/respuesta.
@@ -37,15 +39,24 @@ interface PropsPick {
 interface EnvelopePick {
   methods: readonly string[] | 'all';
 }
+// un fichero entero, con sus $ref resueltos (una respuesta que es un anyOf en la raíz).
+interface WholePick {
+  whole: true;
+}
 
 /** métodos del driver, por dirección. */
 export const CODEX_METHOD = {
   initialize: 'initialize',
   initialized: 'initialized',
   threadStart: 'thread/start',
+  threadResume: 'thread/resume',
   turnStart: 'turn/start',
+  turnSteer: 'turn/steer',
   turnInterrupt: 'turn/interrupt',
 } as const;
+
+/** la petición server→client de una tool dinámica (las de la plataforma, P8). */
+export const CODEX_DYNAMIC_TOOL_CALL = 'item/tool/call';
 
 /** las notificaciones que el driver lee. */
 export const CODEX_NOTIFICATION = {
@@ -93,17 +104,21 @@ const approvalPick = (k: CodexApprovalKeys): PropsPick => {
 };
 
 /** qué se recorta de cada fichero del bundle (rutas relativas a `--out`). */
-export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick>> = {
-  'ClientRequest.json': { methods: [CODEX_METHOD.initialize, CODEX_METHOD.threadStart, CODEX_METHOD.turnStart, CODEX_METHOD.turnInterrupt] },
+export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick | WholePick>> = {
+  'ClientRequest.json': { methods: [CODEX_METHOD.initialize, CODEX_METHOD.threadStart, CODEX_METHOD.threadResume, CODEX_METHOD.turnStart, CODEX_METHOD.turnSteer, CODEX_METHOD.turnInterrupt] },
   'ClientNotification.json': { methods: [CODEX_METHOD.initialized] },
   'ServerRequest.json': { methods: 'all' },
   'ServerNotification.json': { methods: Object.values(CODEX_NOTIFICATION) },
   'v1/InitializeParams.json': { deep: ['clientInfo', 'capabilities'] },
   'v1/InitializeResponse.json': { shallow: ['userAgent', 'codexHome'] },
-  'v2/ThreadStartParams.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'permissions', 'cwd', 'model', 'ephemeral'] },
+  'v2/ThreadStartParams.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'permissions', 'cwd', 'model', 'ephemeral', 'dynamicTools'] },
   'v2/ThreadStartResponse.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'activePermissionProfile', 'sandbox'], shallow: ['thread', 'cwd', 'model', 'instructionSources'] },
+  'v2/ThreadResumeParams.json': { deep: ['threadId', 'cwd', 'approvalPolicy', 'approvalsReviewer', 'permissions', 'model'] },
+  'v2/ThreadResumeResponse.json': { deep: ['approvalPolicy', 'approvalsReviewer', 'activePermissionProfile', 'sandbox'], shallow: ['thread', 'cwd', 'model', 'instructionSources'] },
   'v2/TurnStartParams.json': { deep: ['threadId', 'input', 'cwd', 'approvalPolicy', 'approvalsReviewer', 'permissions', 'model', 'effort'] },
   'v2/TurnStartResponse.json': { shallow: ['turn'] },
+  'v2/TurnSteerParams.json': { deep: ['threadId', 'expectedTurnId', 'input'] },
+  'v2/TurnSteerResponse.json': { shallow: ['turnId'] },
   'v2/TurnInterruptParams.json': { deep: ['threadId', 'turnId'] },
   'v2/TurnInterruptResponse.json': {},
   'v2/ErrorNotification.json': { shallow: ['error', 'threadId', 'turnId', 'willRetry'] },
@@ -120,6 +135,8 @@ export const CODEX_SCHEMA_PICK: Readonly<Record<string, PropsPick | EnvelopePick
   'PermissionsRequestApprovalResponse.json': { deep: ['permissions', 'scope'] },
   'McpServerElicitationRequestResponse.json': { deep: ['action', 'content'] },
   'ToolRequestUserInputResponse.json': { deep: ['answers'] },
+  'DynamicToolCallParams.json': { deep: ['threadId', 'turnId', 'callId', 'tool', 'arguments', 'namespace', 'supportedResultFormat'] },
+  'DynamicToolCallResponse.json': { whole: true },
 };
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -133,10 +150,12 @@ export interface CodexSchemaSubset {
 
 const DROPPED_KEYS: ReadonlySet<string> = new Set(['description', 'title', '$schema']);
 const REF_PREFIX = '#/definitions/';
+const PROPERTIES = 'properties';
 
 const isObj = (v: unknown): v is JsonObj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// quita lo que es texto y, en `deep`, sigue los $ref locales (un ciclo deja el $ref tal cual).
+// quita lo que es texto y, en `deep`, sigue los $ref locales (un ciclo deja el $ref tal cual). las claves de
+// `properties` son nombres de propiedad, no anotaciones: una propiedad `description` (la de una tool dinámica) se queda.
 function clean(node: Json, defs: JsonObj, deep: boolean, seen: readonly string[]): Json {
   if (Array.isArray(node)) return node.map((n) => clean(n, defs, deep, seen));
   if (!isObj(node)) return node;
@@ -149,7 +168,7 @@ function clean(node: Json, defs: JsonObj, deep: boolean, seen: readonly string[]
   return Object.fromEntries(
     Object.entries(node)
       .filter(([k]) => !DROPPED_KEYS.has(k) && k !== 'definitions')
-      .map(([k, v]) => [k, clean(v, defs, deep, seen)]),
+      .map(([k, v]) => [k, k === PROPERTIES && isObj(v) ? Object.fromEntries(Object.entries(v).map(([n, p]) => [n, clean(p, defs, deep, seen)])) : clean(v, defs, deep, seen)]),
   );
 }
 
@@ -179,7 +198,8 @@ function pickProps(file: JsonObj, pick: PropsPick): JsonObj {
   return { properties, required: Array.isArray(file.required) ? [...file.required].filter((r): r is string => typeof r === 'string').sort() : [] };
 }
 
-const isEnvelope = (p: PropsPick | EnvelopePick): p is EnvelopePick => 'methods' in p;
+const isEnvelope = (p: PropsPick | EnvelopePick | WholePick): p is EnvelopePick => 'methods' in p;
+const isWhole = (p: PropsPick | EnvelopePick | WholePick): p is WholePick => 'whole' in p;
 
 /** el recorte de un bundle generado: `read` devuelve el json de un fichero relativo, o null si no está. */
 export function extractSubset(read: (file: string) => unknown): CodexSchemaSubset {
@@ -187,6 +207,7 @@ export function extractSubset(read: (file: string) => unknown): CodexSchemaSubse
     Object.entries(CODEX_SCHEMA_PICK).map(([file, pick]) => {
       const raw = read(file);
       if (!isObj(raw)) return [file, { missing: true }];
+      if (isWhole(pick)) return [file, clean(raw, isObj(raw.definitions) ? raw.definitions : {}, true, []) as JsonObj];
       return [file, isEnvelope(pick) ? pickEnvelope(raw, pick, file) : pickProps(raw, pick)];
     }),
   );
@@ -262,6 +283,10 @@ export function schemaErrors(schema: Json, value: unknown, at = '$'): string[] {
   if (Array.isArray(schema.allOf)) errors.push(...schema.allOf.flatMap((s) => schemaErrors(s, value, at)));
   if (Array.isArray(schema.anyOf) && !schema.anyOf.some((s) => schemaErrors(s, value, at).length === 0)) errors.push(`${at}: ninguna variante casa`);
   if (Array.isArray(schema.oneOf) && schema.oneOf.filter((s) => schemaErrors(s, value, at).length === 0).length !== 1) errors.push(`${at}: no casa exactamente una variante`);
+  // un `required` sin `properties` (las variantes de un oneOf que solo distinguen por la clave presente) se exige tal cual.
+  if (isObj(value) && !isObj(schema.properties) && Array.isArray(schema.required)) {
+    errors.push(...schema.required.filter((r): r is string => typeof r === 'string' && value[r] === undefined).map((r) => `${at}.${r}: falta`));
+  }
   if (isObj(value) && isObj(schema.properties)) {
     const props = schema.properties;
     const required = Array.isArray(schema.required) ? schema.required.filter((r): r is string => typeof r === 'string') : [];

@@ -93,6 +93,9 @@ export interface SegmentIo {
 /** lo de un segmento que el driver necesita y no sale del claim. */
 export interface SegmentSpec {
   readonly claim: ClaimResponse;
+  // el toolset efectivo (tras el techo y el perfil); null = el claim no lo trajo. claude lanza con las listas del claim;
+  // otro backend, con esto (t#440 P8).
+  readonly toolset: ToolsetV1 | null;
   readonly res: MaterializedRun;
   // los servidores mcp de los recursos (t#495, M7), ya preparados.
   readonly resourceMcp: RunMcp;

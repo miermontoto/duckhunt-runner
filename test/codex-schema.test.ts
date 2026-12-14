@@ -68,7 +68,7 @@ test('el validador: estricto con las claves, enums y variantes', () => {
   assert.deepEqual(schemaErrors(schema, { cwd: '/x', permissions: 'duckhunt', approvalPolicy: 'never', approvalsReviewer: 'user' }), []);
   assert.notDeepEqual(schemaErrors(schema, { approvalPolicy: 'yolo' }), []);
   assert.notDeepEqual(schemaErrors(schema, { permissions: 7 }), []);
-  assert.notDeepEqual(schemaErrors(schema, { dynamicTools: [] }), [], 'una clave fuera del recorte');
+  assert.notDeepEqual(schemaErrors(schema, { baseInstructions: 'x' }), [], 'una clave fuera del recorte');
   assert.notDeepEqual(schemaErrors(schema, { sandbox: 'read-only' }), [], 'el sandbox heredado no está en el recorte');
   const turn = paramsSchema(vendoredSubset(), 'ClientRequest.json', 'turn/start')!;
   assert.deepEqual(schemaErrors(turn, { threadId: 't', input: [{ type: 'text', text: 'hola' }], permissions: 'duckhunt' }), []);

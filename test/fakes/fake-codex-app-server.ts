@@ -1,13 +1,15 @@
 // el app-server de codex falso de las pruebas (t#440 P7a), en proceso y guiado por el recorte vendorizado: cada petición
 // del cliente se valida contra el esquema de sus params (una que no casa recibe un error), cada respuesta del cliente a
 // una petición server→client se valida contra el esquema de su respuesta, y lo que pasa queda en `log`. contesta
-// initialize, thread/start (devolviendo lo que se puso), turn/start y turn/interrupt, y al empezar un turno lanza las
-// peticiones server→client del guion (y sus notificaciones, en orden) antes de cerrarlo con turn/completed.
+// initialize, thread/start (devolviendo lo que se puso), thread/resume (P8: de los hilos que conoce; si no, error),
+// turn/start y turn/interrupt, y al empezar un turno lanza las peticiones server→client del guion (y sus notificaciones,
+// en orden) antes de cerrarlo con turn/completed (con `afterAnswers`, cuando el cliente contestó todas).
 
 import { PassThrough } from 'node:stream';
 import { paramsSchema, responseSchema, schemaErrors, vendoredSubset } from '../../src/backends/codex/codex-schema.js';
 
 const INVALID_PARAMS = -32602;
+const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 
 /** una petición server→client del guion y, cuando llega, la respuesta del cliente; `notification` = se manda sin id. */
@@ -37,7 +39,13 @@ export class FakeCodexAppServer {
   private nextServerId = 1000;
   private readonly waiting = new Map<number, string>();
 
-  constructor(private readonly script: readonly ScriptedRequest[] = []) {
+  private pendingAnswers = 0;
+  private completion: (() => void) | null = null;
+
+  constructor(
+    private readonly script: readonly ScriptedRequest[] = [],
+    private readonly opts: { profile?: string | null; threads?: readonly string[]; afterAnswers?: boolean; turnStatus?: string } = {},
+  ) {
     this.toServer.setEncoding('utf8');
     this.toServer.on('data', (chunk: string) => {
       this.buffer += chunk;
@@ -77,27 +85,44 @@ export class FakeCodexAppServer {
     const errors = method === undefined ? ['respuesta a nada'] : msg.error !== undefined ? [] : schema === null ? ['sin esquema'] : schemaErrors(schema, msg.result);
     this.log.push({ dir: 'in', message: msg, schemaErrors: errors });
     if (method !== undefined) this.answers.set(method, msg);
+    if (method !== undefined && --this.pendingAnswers === 0) this.completion?.();
+  }
+
+  // lo que devuelve thread/start o thread/resume: lo que se puso y el perfil (el del plan, salvo `profile`).
+  private threadResult(threadId: string, params: Msg): Msg {
+    const sandbox = { type: 'workspaceWrite', networkAccess: false, writableRoots: [] };
+    const profile = this.opts.profile !== undefined ? this.opts.profile : typeof params.permissions === 'string' ? params.permissions : null;
+    return { thread: { id: threadId }, approvalPolicy: params.approvalPolicy, approvalsReviewer: params.approvalsReviewer, sandbox, activePermissionProfile: profile === null ? null : { id: profile }, cwd: params.cwd, model: 'gpt-fake', modelProvider: 'openai' };
   }
 
   private reply(id: number, method: string, params: Msg): void {
     if (method === 'initialize') return this.send({ id, result: { userAgent: 'fake-codex/0.172.0', codexHome: '/fake/home', platformFamily: 'unix', platformOs: 'linux' } });
     if (method === 'thread/start') {
       // el sandbox heredado que codex sigue devolviendo y el perfil elegido por nombre.
-      const sandbox = { type: 'workspaceWrite', networkAccess: false, writableRoots: [] };
-      const activePermissionProfile = typeof params.permissions === 'string' ? { id: params.permissions } : null;
-      this.send({ id, result: { thread: { id: 'thr_1' }, approvalPolicy: params.approvalPolicy, approvalsReviewer: params.approvalsReviewer, sandbox, activePermissionProfile, cwd: params.cwd, model: 'gpt-fake', modelProvider: 'openai' } });
+      this.send({ id, result: this.threadResult('thr_1', params) });
       return this.send({ method: 'thread/started', params: { thread: { id: 'thr_1' } } });
+    }
+    if (method === 'thread/resume') {
+      const threadId = String(params.threadId);
+      if (!(this.opts.threads ?? []).includes(threadId)) return this.send({ id, error: { code: INVALID_REQUEST, message: `no rollout found for thread id ${threadId}` } });
+      return this.send({ id, result: this.threadResult(threadId, params) });
     }
     if (method === 'turn/start') {
       this.send({ id, result: { turn: { id: 'turn_1', status: 'inProgress', items: [] } } });
       this.send({ method: 'turn/started', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'inProgress', items: [] } } });
+      const complete = (): void => this.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: this.opts.turnStatus ?? 'completed', items: [], ...(this.opts.turnStatus === 'failed' ? { error: { message: 'el modelo falló' } } : {}) } } });
+      this.pendingAnswers = this.script.filter((r) => !r.notification).length;
       this.script.forEach((r) => {
         if (r.notification) return this.send({ method: r.method, params: r.params });
         const sid = this.nextServerId++;
         this.waiting.set(sid, r.method);
         this.send({ id: sid, method: r.method, params: r.params });
       });
-      return this.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'completed', items: [] } } });
+      if (this.opts.afterAnswers && this.pendingAnswers > 0) {
+        this.completion = complete;
+        return;
+      }
+      return complete();
     }
     if (method === 'turn/interrupt') return this.send({ id, result: {} });
   }

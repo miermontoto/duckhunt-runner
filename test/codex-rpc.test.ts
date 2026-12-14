@@ -42,6 +42,7 @@ const PLAN = renderCodexPlan({
   home: '/runner/backends/codex/duckhunt.1',
   denyPaths: [],
   gitAdmin: [],
+  dynamicTools: null,
   clientVersion: '0.0.0-test',
 });
 
@@ -87,7 +88,7 @@ test('saludo y turno: los params del plan casan con el esquema y lo puesto vuelv
 test('un param fuera del esquema: el falso lo rechaza y la petición falla', async () => {
   const s = session();
   await s.rpc.initialize(PLAN.initialize);
-  await assert.rejects(s.rpc.request('thread/start', { ...PLAN.threadStart, dynamicTools: [] }), /clave fuera del recorte/);
+  await assert.rejects(s.rpc.request('thread/start', { ...PLAN.threadStart, baseInstructions: 'x' }), /clave fuera del recorte/);
 });
 
 test('cada petición server→client recibe su respuesta fija, válida contra el esquema', async () => {

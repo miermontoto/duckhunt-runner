@@ -1,14 +1,18 @@
 // el `codex` falso de las pruebas (t#440 P7a): contesta --version y `app-server generate-json-schema --experimental --out <dir>`
 // escribiendo un bundle reconstruido del recorte vendorizado (el recorte es idempotente: recortarlo da lo mismo). con
-// `drift`, cambia un enum del sandbox: lo que la guarda tiene que ver. cualquier otra cosa sale con 2 y lo anota en
-// `<bin>/codex-calls.jsonl`: en sombra nada lanza codex de verdad.
+// `drift`, cambia un enum del sandbox: lo que la guarda tiene que ver. con `appServer` (t#440 P8), `app-server --listen`
+// es el app-server falso (fake-codex-app-server.ts) con ese guion por stdio, y al cerrarse stdin anota su log en
+// `<bin>/codex-app-server.jsonl`. cualquier otra cosa sale con 2; todo se anota en `<bin>/codex-calls.jsonl`.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { CODEX_SCHEMA_PICK, vendoredSubset, type Json } from '../../src/backends/codex/codex-schema.js';
 import { CODEX_SCHEMA_ARGS } from '../../src/backends/codex/codex-schema-guard.js';
+import type { ScriptedRequest } from './fake-codex-app-server.js';
 
-export const FAKE_CODEX_VERIFIED = '0.172.0';
+const APP_SERVER_MODULE = new URL('./fake-codex-app-server.js', import.meta.url).href;
+
+export const FAKE_CODEX_VERIFIED = '0.177.4';
 
 // el bundle en disco que genera un recorte: los ficheros sobre con su oneOf, el resto tal cual.
 export function bundleOf(drift = false): Record<string, Json> {
@@ -29,7 +33,7 @@ export function bundleOf(drift = false): Record<string, Json> {
 }
 
 /** escribe `<bin>/codex` (ver cabecera). devuelve su path. */
-export function writeFakeCodex(bin: string, opts: { version?: string; drift?: boolean } = {}): string {
+export function writeFakeCodex(bin: string, opts: { version?: string; drift?: boolean; appServer?: { script: readonly ScriptedRequest[]; opts?: Record<string, unknown> } } = {}): string {
   const file = path.join(bin, 'codex');
   const calls = path.join(bin, 'codex-calls.jsonl');
   fs.writeFileSync(
@@ -49,6 +53,19 @@ if (args.length === schemaArgs.length + 1 && schemaArgs.every((a, i) => args[i] 
     fs.writeFileSync(path.join(out, f), JSON.stringify(v));
   }
   process.exit(0);
+}
+const appServer = ${JSON.stringify(opts.appServer ?? null)};
+if (appServer !== null && args[0] === 'app-server' && args.includes('--listen')) {
+  import(${JSON.stringify(APP_SERVER_MODULE)}).then(({ FakeCodexAppServer }) => {
+    const fake = new FakeCodexAppServer(appServer.script, appServer.opts ?? {});
+    process.stdin.pipe(fake.toServer);
+    fake.toClient.pipe(process.stdout);
+    process.stdin.on('end', () => {
+      fs.appendFileSync(${JSON.stringify(path.join(bin, 'codex-app-server.jsonl'))}, JSON.stringify({ cwd: process.cwd(), log: fake.log }) + '\\n');
+      process.exit(0);
+    });
+  });
+  return;
 }
 process.exit(2);
 `,

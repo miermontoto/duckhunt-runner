@@ -470,7 +470,7 @@ export class RunnerDaemon {
     cfg: StoredConfig,
     private readonly opts: DaemonOptions = {},
   ) {
-    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver()]);
+    this.drivers = new DriverRegistry(opts.drivers ?? [new ClaudeDriver(), new CodexDriver(() => this.cfg.defaults.backends)]);
     this.factories = opts.factories ?? PLATFORM_FACTORIES;
     this.updater = opts.updater ?? (opts.localOnly ? { ...processUpdater(), mode: null } : processUpdater());
     // lo mismo que leerá cada recarga, así la primera no ve cambios donde no los hay.
@@ -1544,6 +1544,7 @@ export class RunnerDaemon {
       resourceMcp = await res.mcp();
       const spec: SegmentSpec = {
         claim: launched,
+        toolset: this.effectiveToolset(sup, claim),
         res,
         resourceMcp,
         lease,

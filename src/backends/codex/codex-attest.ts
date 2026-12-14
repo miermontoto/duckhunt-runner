@@ -1,0 +1,46 @@
+// lo que codex atesta en esta máquina (t#440 P8): cada atestación del protocolo (backends.ts) sale de las puertas de
+// `backends verify codex` que la demuestran, medidas contra ESTE binario (versión, sha256, sistema y arnés exactos: la
+// clave de la caché). sin registro para el binario instalado, o con una de sus puertas sin PASS, la atestación no se
+// anuncia; el server no le dará la clase que la necesita (lo no demostrado se ve como «sin soporte»).
+// decisiones:
+// - la evidencia es `conformance`: la medida local contra el cli real con el proveedor guionizado.
+// - token_isolation además pide kernel.yama.ptrace_scope ≥ 1 en linux (P6): con 0, un proceso del mismo usuario lee la
+//   memoria de otro.
+// - no_repo_exec (P9), vcs_push_deny (P10) y subagent_inherit (multi_agent va apagado) no salen de ninguna puerta aún.
+
+import { ATTESTATION_EVIDENCE, BACKEND_ATTESTATION, type BackendAttestation, type BackendAttestationClaim } from '../../vendor/runner-protocol/index.js';
+import { GATE_VERDICT } from './verify/codex-gate-verdict.js';
+import type { CodexVerifyRecord } from './verify/codex-verify.js';
+
+/** las puertas que demuestran cada atestación (ver cabecera). */
+export const CODEX_ATTESTATION_GATES: Readonly<Partial<Record<BackendAttestation, readonly string[]>>> = {
+  [BACKEND_ATTESTATION.closedPolicy]: ['G6'],
+  [BACKEND_ATTESTATION.strictMcp]: ['G7'],
+  [BACKEND_ATTESTATION.tokenIsolation]: ['G1', 'G3'],
+  [BACKEND_ATTESTATION.controlPrivate]: ['G4'],
+  [BACKEND_ATTESTATION.processContained]: ['G5'],
+  [BACKEND_ATTESTATION.ownTokenPrivate]: ['G1'],
+  [BACKEND_ATTESTATION.isolatedConfig]: ['G6', 'G7', 'G9'],
+  [BACKEND_ATTESTATION.secretPaths]: ['G2'],
+  [BACKEND_ATTESTATION.ownCredentialConfined]: ['G2', 'G8'],
+  [BACKEND_ATTESTATION.netPolicy]: ['G10'],
+};
+/** lo que el driver da por hecho al correr (no son atestaciones): reanudar conserva tools y perfil, y codex sale al cerrar
+ *  stdin (G14). sin ellas en PASS el driver no se enciende. */
+export const CODEX_DRIVER_GATES: readonly string[] = ['G14'];
+// el ptrace_scope mínimo para token_isolation.
+const PTRACE_SCOPE_MIN = 1;
+
+/** ¿pasó el binario las puertas de las que depende el driver? */
+export const codexDriverReady = (record: CodexVerifyRecord | null): boolean =>
+  record !== null && CODEX_DRIVER_GATES.every((g) => record.results.some((r) => r.id === g && r.verdict === GATE_VERDICT.pass));
+
+/** las atestaciones de un registro de verify (null = sin registro para este binario) con este ptrace_scope. */
+export function codexAttestations(record: CodexVerifyRecord | null, ptraceScope: string, platform: NodeJS.Platform = process.platform): BackendAttestationClaim[] {
+  if (record === null) return [];
+  const passed = new Set(record.results.filter((r) => r.verdict === GATE_VERDICT.pass).map((r) => r.id));
+  const ptraceOk = platform !== 'linux' || Number(ptraceScope) >= PTRACE_SCOPE_MIN;
+  return (Object.entries(CODEX_ATTESTATION_GATES) as [BackendAttestation, readonly string[]][])
+    .filter(([id, gates]) => gates.every((g) => passed.has(g)) && (id !== BACKEND_ATTESTATION.tokenIsolation || ptraceOk))
+    .map(([id]) => ({ id, by: ATTESTATION_EVIDENCE.conformance }));
+}

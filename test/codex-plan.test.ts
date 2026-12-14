@@ -54,6 +54,7 @@ const spec = (t: ToolsetV1 | null, over: Partial<CodexRunSpec> = {}): CodexRunSp
   home: '/runner/backends/codex/duckhunt.1',
   denyPaths: DENY,
   gitAdmin: [],
+  dynamicTools: null,
   clientVersion: '0.0.0-test',
   ...over,
 });
@@ -78,6 +79,13 @@ const CASES: Record<string, CodexRunSpec> = {
   }),
   'multi-repo read': spec(toolset(READ), { addDirs: [{ dir: '/w/lib', readOnly: true }] }),
   'platform tools': spec(toolset({ ...PLANNABLE, platformTools: ['duckhunt-run-reply'] })),
+  // P8: el daemon las sirve como dynamicTools; una que el toolset no concede no entra.
+  'platform tools served': spec(toolset({ ...PLANNABLE, platformTools: ['duckhunt-run-reply'] }), {
+    dynamicTools: [
+      { type: 'function', name: 'duckhunt-run-reply', description: 'responde', inputSchema: { type: 'object', properties: { body: { type: 'string' } } } },
+      { type: 'function', name: 'duckhunt-target-delete', description: 'no concedida', inputSchema: { type: 'object' } },
+    ],
+  }),
   'aws and browser grants': spec(toolset({ ...PLANNABLE, grants: [{ type: 'repo', key: 'org/api' }, { type: 'aws', key: '123456789012' }, { type: 'browser', key: 'default' }] })),
   'memory, subagents, monitor dropped': spec(toolset({ ...PLANNABLE, memory: true, subagents: true, workflows: true, monitor: false })),
   'claude model and effort dropped': spec(toolset(PLANNABLE), { model: 'claude-opus-5-5', effort: 'max' }),
@@ -98,7 +106,7 @@ const outcomeOf = (s: CodexRunSpec): { planned: true } | { refused: readonly str
 };
 
 test('el plan de cada clase de run es el del golden', () => {
-  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset, s.denyPaths), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
+  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset, s.denyPaths, s.dynamicTools), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
   if (UPDATE) fs.writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   assert.deepEqual(actual, JSON.parse(fs.readFileSync(GOLDEN, 'utf8')));
 });
@@ -155,6 +163,12 @@ test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval
   );
   const readWt = renderCodexPlan(CASES['read in a linked worktree']!);
   assert.deepEqual([readWt.gitAdmin, readWt.profile.filesystem.filter(([w]) => w.startsWith('/w/api-main/'))], [[], []]);
+  // las tools servidas: solo las que concede el toolset, y sin ellas no hay hueco.
+  const served = renderCodexPlan(CASES['platform tools served']!);
+  assert.deepEqual(served.threadStart.dynamicTools?.map((d) => d.name), ['duckhunt-run-reply']);
+  assert.ok(!('dynamicTools' in served.threadResume));
+  assert.deepEqual(codexGaps(CASES['platform tools served']!.toolset, DENY, CASES['platform tools served']!.dynamicTools), []);
+  assert.deepEqual(codexGaps(CASES['platform tools']!.toolset, DENY, null), ['platform_tools']);
   assert.equal(renderCodexPlan(CASES['edit manual']!).threadStart.approvalPolicy, 'untrusted');
   // la web no pasa por las aprobaciones de codex: con una autonomía que pregunta se recorta, visible en `dropped`.
   const manualWeb = renderCodexPlan(CASES['edit manual, web on']!);
@@ -196,7 +210,10 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
     'web_unapproved',
     (p) => ({ ...p, home: { ...p.home, config: p.home.config.replace('web_search = "disabled"', 'web_search = "live"') }, threadStart: { ...p.threadStart, approvalPolicy: 'untrusted' }, turnStart: { ...p.turnStart, approvalPolicy: 'untrusted' } }),
   ],
-  'una clave fuera del esquema': ['schema', (p) => ({ ...p, threadStart: { ...p.threadStart, dynamicTools: [] } as CodexPlan['threadStart'] })],
+  'una clave fuera del esquema': ['schema', (p) => ({ ...p, threadStart: { ...p.threadStart, baseInstructions: 'x' } as CodexPlan['threadStart'] })],
+  'reanudar con otro perfil': ['profile_not_selected', (p) => ({ ...p, threadResume: { ...p.threadResume, permissions: ':workspace' } })],
+  'reanudar en otro cwd': ['resume_mismatch', (p) => ({ ...p, threadResume: { ...p.threadResume, cwd: '/otro' } })],
+  'sandbox heredado al reanudar': ['legacy_sandbox', (p) => ({ ...p, threadResume: { ...p.threadResume, sandbox: 'workspace-write' } as CodexPlan['threadResume'] })],
 };
 
 // las del git de un worktree enlazado (G13), sobre su plan.

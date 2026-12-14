@@ -1,4 +1,4 @@
-// `duckhunt-runner backends verify codex` (t#440 P7b): mide las puertas G1-G13 contra el codex instalado, sin cuenta ni
+// `duckhunt-runner backends verify codex` (t#440 P7b): mide las puertas G1-G14 contra el codex instalado, sin cuenta ni
 // tokens (el modelo es el proveedor guionizado de P6 en 127.0.0.1). busca codex en el PATH, lo identifica (versión,
 // sha256 del binario, sistema, arnés), reutiliza la verificación guardada para esa clave o mide, la guarda y la imprime.
 // decisiones:
@@ -24,7 +24,7 @@ const CODEX = 'codex';
 const FLAG = { refresh: '--refresh', json: '--json', keep: '--keep', gate: '--gate' } as const;
 
 export const BACKENDS_USAGE = `uso: duckhunt-runner backends verify codex [--refresh] [--json] [--keep] [--gate <id>]…
-  mide contra el codex instalado, sin cuenta ni tokens, las garantías que el driver necesita (G1-G13): codex corre de
+  mide contra el codex instalado, sin cuenta ni tokens, las garantías que el driver necesita (G1-G14): codex corre de
   verdad con el plan del driver y un modelo guionizado en local. se guarda por versión, sha256 del binario y sistema.
   --refresh   vuelve a medir aunque haya una verificación guardada
   --json      el registro entero en json
