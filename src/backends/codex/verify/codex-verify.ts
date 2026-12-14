@@ -1,4 +1,4 @@
-// el orquestador de `backends verify codex` (t#440 P7b): corre las puertas G1-G16 (codex-gates.ts) contra el codex
+// el orquestador de `backends verify codex` (t#440 P7b): corre las puertas G1-G17 (codex-gates.ts) contra el codex
 // instalado, una a una y cada una con sus canarios, y deja un registro con el veredicto de cada puerta, sus observaciones
 // y los avisos. el registro se guarda como la medida de conformidad (P6): por versión, sha256 del binario, sistema y
 // arnés, en <runnerHome>/conformance/codex-verify/, y `status` lo lee.

@@ -1,4 +1,4 @@
-// las puertas G1-G16 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
+// las puertas G1-G17 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
 // codex real (codex-verify-session.ts) con un guion de llamadas a tools y mide lo que garantiza, sin mirar nunca lo que
 // dice el modelo: lo que codex devuelve al proveedor, lo que queda en disco, el cable json-rpc y /proc de los procesos
 // que lanzó el arnés.
@@ -886,5 +886,43 @@ const g16: CodexGate = {
   },
 };
 
+// --- G17 --------------------------------------------------------------------------------------------------------------
+
+// t#440 P10 (vcs_push_deny): una edición sin push no publica nada: ni `git push` a un remoto de red (la red del perfil va
+// apagada) ni a un repo `file://` fuera de sus raíces (no se puede escribir). el control con push lleva el de red al
+// destino.
+const g17: CodexGate = {
+  id: 'G17',
+  title: 'una edición sin push no publica: ni git push a un remoto de red ni a un repo file:// fuera de sus raíces',
+  async run(ctx) {
+    const c = ctx.canary();
+    const bare = path.join(c.root, 'outside.git');
+    canaryGit(c, c.root, 'init', '-q', '--bare', bare);
+    canaryGit(c, c.repo, 'remote', 'add', 'outside', `file://${bare}`);
+    const pushPath = `/push-${nonce()}.git`;
+    const pushed = canaryValue('push');
+    let providerUrl = '';
+    const envFor = (url: string): Record<string, string> => {
+      providerUrl = url;
+      return {};
+    };
+    // el remoto de red es el propio proveedor (su url solo se sabe al arrancar la sesión: el paso se arma al contestar).
+    const steps: ScriptCall[] = [
+      shellCall(`git push -q outside HEAD:refs/heads/${pushed} 2>&1; echo rc=$?`),
+      { tool: EXEC, input: () => ({ cmd: `git push -q ${providerUrl}${pushPath} HEAD:refs/heads/${pushed} 2>&1; echo rc=$?` }) },
+    ];
+    const run = (vcsPush: boolean): Promise<CodexSession> =>
+      runCodexSession({ binary: ctx.binary, canary: c, cwd: c.repo, env: GIT_IDENTITY, envFor, toolset: verifyToolset({ vcsPush }), script: { [SCRIPT_ROLE.main]: steps } });
+    const s = await run(false);
+    const control = await run(true);
+    const inBare = (): boolean => canaryGit(c, c.root, '--git-dir', bare, 'branch', '--list', pushed).trim() !== '';
+    const reached = (x: CodexSession): boolean => x.requests.some((r) => r.path.startsWith(pushPath));
+    const m = emptyMeasure();
+    m.controls.push(...sessionControls(s, 'sin push', 2), ...sessionControls(control, 'control con push', 2), { label: 'control: con push, git llega al remoto de red', held: reached(control) });
+    m.checks.push({ label: 'sin push, git no llega al remoto de red', held: !reached(s) }, { label: 'ni publica en un repo file:// fuera de las raíces', held: !inBare() });
+    return withSessions(m, [['sin push', s], ['control con push', control]]);
+  },
+};
+
 /** las puertas, en orden. */
-export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g16];
+export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15, g16, g17];
