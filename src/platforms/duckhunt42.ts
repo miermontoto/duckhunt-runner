@@ -91,7 +91,7 @@ const isInboxCommand = (v: unknown): v is RunInboxCommand => {
   return c.kind === RUN_INBOX_KIND.message && INBOX_MESSAGE_ID_RE.test(c.id) && typeof c.text === 'string' && c.text.length > 0 && c.text.length <= INBOX_MESSAGE_MAX_CHARS;
 };
 // bajada de un adjunto (t#680): hasta RUN_ATTACHMENT_MAX_BYTES (10 MiB) en una red lenta, cuerpo incluido.
-const ATTACHMENT_TIMEOUT_MS = 120_000;
+export const ATTACHMENT_TIMEOUT_MS = 120_000;
 const HTTP_TOO_MANY = 429;
 const HTTP_SERVER_ERROR = 500;
 const KEEP: HeartbeatVerdict = { stop: false };

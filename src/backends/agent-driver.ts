@@ -28,7 +28,7 @@ import type { EventUploader } from '../event-uploader.js';
 import type { FeedContext } from '../feed.js';
 import type { MaterializedRun, RunMcp } from '../resources/lifecycle.js';
 import type { RunLease } from '../run-lease.js';
-import type { BackendAttestationClaim, SlashCommand, ToolsetV1 } from '../vendor/runner-protocol/index.js';
+import type { BackendAttestationClaim, SlashCommand, ToolsetV1, V0BackendInfo } from '../vendor/runner-protocol/index.js';
 import type { StatusReport } from '../status-report.js';
 import type { RunInboxCommand, RunTurnReport } from '../vendor/runner-protocol/index.js';
 import type { RunProgressExtra } from '../platforms/platform.js';
@@ -162,6 +162,9 @@ export interface AgentDriver {
   capabilities(facts: HostFacts): string[];
   /** ¿corre runs ahora? ausente = sí. el principal corre siempre. */
   enabled?(): boolean;
+  /** la cuenta del cli para `backend.info` (0.39): solo método de auth y proveedor; null = no se sabe. ausente = no la
+   *  da. nunca lanza. */
+  backendInfo?(): Promise<V0BackendInfo | null>;
   /** las atestaciones que demuestra su versión (backends.ts del protocolo); ausente = ninguna. */
   attestations?(facts: HostFacts): readonly BackendAttestationClaim[];
   /** lo de un segmento que vive en disco mientras corre (y que `dispose` borra); lanza si no se puede preparar. */

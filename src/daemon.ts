@@ -207,7 +207,7 @@ import { RELEASE, RESOURCE_TYPE, ResourceUnavailableError, type ReleaseOutcome }
 import { applyRepoCommand, type RepoCommandResult } from './repo-commands.js';
 import { RunLease } from './run-lease.js';
 import { compareRunIds } from './run-id.js';
-import { attachmentsPath, LEGACY_PLATFORM_ID, LOCAL_PLATFORM_ID, logsDir, platformHome, runConfigDir, scratchDir, slashCommandsPath } from './paths.js';
+import { attachmentsDir, attachmentsPath, LEGACY_PLATFORM_ID, LOCAL_PLATFORM_ID, logsDir, platformHome, runConfigDir, scratchDir, slashCommandsPath } from './paths.js';
 import { RepoFilesSync } from './repo-files.js';
 import { SlashCommandCatalog } from './slash-commands.js';
 import { runnerVersion } from './version.js';
@@ -529,6 +529,7 @@ export class RunnerDaemon {
         resourceTypes: this.registry.types(),
         awsCli: this.hasAws,
       }),
+      backendInfo: () => this.drivers.primary.backendInfo?.() ?? Promise.resolve(null),
     };
   }
 
@@ -1433,7 +1434,8 @@ export class RunnerDaemon {
       res = await materializeRun(
         plan,
         { platform: sup.id, runId: run.id, env, gitLocks: this.gitLocks, toolset: claim.toolset !== null, inFlight },
-        { dir: () => scratchDir(sup.id), exclusive: legacyScratchExclusive(run) },
+        // la lectura acotada (R1b, claim.ts::scopedRead): el cwd es la carpeta de adjuntos del run, la misma en cada segmento.
+        { dir: () => (claim.scopedRead ? attachmentsDir(sup.id, run.id) : scratchDir(sup.id)), exclusive: legacyScratchExclusive(run) },
       );
     } catch (err) {
       clearInterval(heartbeat);
@@ -1605,6 +1607,11 @@ export class RunnerDaemon {
       restoreError !== null ? AUDIT_OUTCOME.runnerError : resourceMcp === null ? AUDIT_OUTCOME.resourceUnavailable : outcomeCode(report.status, outcome?.facts ?? null);
     audited({ lockWaitMs, materialized: res.resources, report, toolsByName: outcome?.toolsByName ?? {}, code });
     await sup.platform.result(run.id, { ...report, ...turn.start, ...withShadow, ...seg });
+    // R1b: una plataforma que no dice qué conversaciones siguen abiertas no deja los adjuntos al barrido: el siguiente
+    // segmento los vuelve a bajar.
+    if (claim.attachments && (await sup.platform.attachmentsPerSegment?.())) {
+      removeAttachmentFolders([{ kind: 'conversation', runId: run.id, dir: attachmentsPath(sup.id, run.id), lastUsedAt: Date.now() }], this.tagOf(sup));
+    }
     console.log(`${log} ${tag} terminado (${report.status}${report.error ? `: ${report.error}` : ''})`);
     void this.syncSlashCommands(sup);
     void this.syncRepoFiles(sup, (_, announced) => announced.filter((repo) => run.repo !== null && sameRepoKey(repo, run.repo)));

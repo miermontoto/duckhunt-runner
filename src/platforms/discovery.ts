@@ -8,15 +8,20 @@
 //   el token no valdría (o valdría donde no debe).
 // - sin `0` en protocol_versions, o con un tope que no es un entero positivo, el documento no vale: la plataforma
 //   no se usa (el supervisor reintenta en el siguiente claim).
+// - (0.39) una ruta opcional (V0_OPTIONAL_ENDPOINT) que no es de este server o no lleva sus marcadores se ignora: es
+//   como si no la sirviera (sin la bajada, el agente lee los adjuntos por mcp). `features` se queda con sus textos.
 
 import {
   AGENT_RUNNER_PROTOCOL,
   AGENT_RUNNER_WELL_KNOWN,
   RUNNER_PROTOCOL_V0,
+  V0_ATTACHMENT_N_PLACEHOLDER,
   V0_ENDPOINT,
+  V0_OPTIONAL_ENDPOINT,
   V0_RUN_ID_PLACEHOLDER,
   type V0EndpointName,
   type V0Limits,
+  type V0OptionalEndpointName,
 } from '../vendor/runner-protocol/index.js';
 import { RUNNER_API_PATH } from './http-transport.js';
 import { sameSecureOrigin, sameUrl } from './origin.js';
@@ -27,6 +32,10 @@ const ENDPOINT_PATH_RE = /^\/(?!\/)[A-Za-z0-9/_.{}-]*$/;
 // espacio de nombres de una extensión (`x-<ns>`).
 const EXT_NS_RE = /^x-[a-z0-9-]{1,32}$/;
 const RUN_ENDPOINTS: readonly V0EndpointName[] = ['lease', 'events', 'result'];
+// los marcadores que tiene que llevar cada ruta opcional.
+const OPTIONAL_PLACEHOLDERS: Readonly<Record<V0OptionalEndpointName, readonly string[]>> = {
+  attachment: [V0_RUN_ID_PLACEHOLDER, V0_ATTACHMENT_N_PLACEHOLDER],
+};
 const LIMIT_KEYS: readonly (keyof V0Limits)[] = [
   'announceMax',
   'eventBatchMax',
@@ -41,6 +50,10 @@ const LIMIT_KEYS: readonly (keyof V0Limits)[] = [
 /** lo que el daemon usa del discovery, ya validado. */
 export interface V0Discovery {
   endpoints: Readonly<Record<V0EndpointName, string>>;
+  // las rutas opcionales que sirve (0.39).
+  optional: Readonly<Partial<Record<V0OptionalEndpointName, string>>>;
+  // lo que dice soportar (V0_FEATURE): backend_info pide `backend.info` en el claim.
+  features: ReadonlySet<string>;
   // ns → nombre → ruta de cada extensión que anuncia.
   extensions: ReadonlyMap<string, Readonly<Record<string, string>>>;
   limits: V0Limits;
@@ -73,8 +86,14 @@ export function parseDiscovery(raw: unknown, baseUrl: string): V0Discovery {
     if (!isObj(x) || typeof x.ns !== 'string' || !EXT_NS_RE.test(x.ns) || !isObj(x.endpoints)) return [];
     return [[x.ns, Object.fromEntries(Object.entries(x.endpoints).filter((e): e is [string, string] => isPath(e[1])))]];
   });
+  const optional = (Object.keys(V0_OPTIONAL_ENDPOINT) as V0OptionalEndpointName[]).filter((n) => {
+    const p = endpoints[n];
+    return isPath(p) && OPTIONAL_PLACEHOLDERS[n].every((marker) => p.includes(marker));
+  });
   return {
     endpoints: Object.fromEntries(names.map((n) => [n, endpoints[n] as string])) as Record<V0EndpointName, string>,
+    optional: Object.fromEntries(optional.map((n) => [n, endpoints[n] as string])),
+    features: new Set(Array.isArray(raw.features) ? raw.features.filter((f): f is string => typeof f === 'string') : []),
     extensions: new Map(extensions),
     limits: Object.fromEntries(LIMIT_KEYS.map((k) => [k, limits[k] as number])) as unknown as V0Limits,
   };

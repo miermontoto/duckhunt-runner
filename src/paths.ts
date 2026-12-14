@@ -13,7 +13,8 @@
 // - la auditoría local (t#495, M6.6) es de toda plataforma, la legacy incluida: <runnerHome>/audit/<id>/.
 // - los directorios se crean al pedirlos (como antes en config.ts); run-config, 0700 aunque ya existiera.
 // - los adjuntos de cada conversación (t#680, attachments.ts) viven en <platformHome>/attachments/<runId>/: fuera de
-//   todo checkout, del run-config y del scratch (que comparten los runs sin repo). los crea quien los baja.
+//   todo checkout, del run-config y del scratch (que comparten los runs sin repo). los crea quien los baja, o el daemon
+//   antes cuando son el cwd de un segmento de lectura acotada (R1b, claim.ts::scopedRead).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +35,7 @@ const SERVER_STATE_FILE = 'server-state.json';
 const SLASH_COMMANDS_FILE = 'slash-commands.json';
 // adjuntos bajados de las conversaciones (t#680): una carpeta por run.
 const ATTACHMENTS_SUBDIR = 'attachments';
+const ATTACHMENTS_DIR_MODE = 0o700;
 // permisos del directorio de los mcp-config de los runs: llevan el token per-run.
 const RUN_CONFIG_DIR_MODE = 0o700;
 // auditoría local por plataforma (t#495, M6.6): <runnerHome>/audit/<id>/, 0700 (lleva qué corrió cada plataforma).
@@ -92,6 +94,14 @@ export function attachmentsRoot(platform: string): string {
 /** carpeta de los adjuntos de una conversación (t#680), sin crearla. `runId` ya validado (run-id.ts::RUN_ID_RE). */
 export function attachmentsPath(platform: string, runId: string): string {
   return path.join(attachmentsRoot(platform), runId);
+}
+
+/** la carpeta de los adjuntos de una conversación, creada 0700 (ver cabecera). */
+export function attachmentsDir(platform: string, runId: string): string {
+  const dir = attachmentsPath(platform, runId);
+  fs.mkdirSync(dir, { recursive: true, mode: ATTACHMENTS_DIR_MODE });
+  fs.chmodSync(dir, ATTACHMENTS_DIR_MODE);
+  return dir;
 }
 
 /** logs de los runs con --verbose. */

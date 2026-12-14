@@ -16,7 +16,7 @@ import { loadConfig, runnerHome, type RunnerConfig } from '../src/config.js';
 import { attachmentsPath, attachmentsRoot, LEGACY_PLATFORM_ID } from '../src/paths.js';
 import { RunLease } from '../src/run-lease.js';
 import { attachmentsDeny, secretPathsDeny } from '../src/secret-paths.js';
-import { RUN_ATTACHMENT_MAX_BYTES, RUN_ATTACHMENTS_DIR_TOKEN, RUN_ATTACHMENTS_MAX, type LegacyClaimAttachment } from '../src/vendor/runner-protocol/index.js';
+import { RUN_ATTACHMENT_MAX_BYTES, RUN_ATTACHMENTS_DIR_TOKEN, RUN_ATTACHMENTS_MAX, V0_ATTACHMENTS_DIR_TOKEN, type LegacyClaimAttachment } from '../src/vendor/runner-protocol/index.js';
 import { internals, legacyOf, runDenyOf, type DaemonInternals, type SupervisorInternals } from './daemon-harness.js';
 
 const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
@@ -165,6 +165,9 @@ test('el token del prompt y del de respaldo pasa a la ruta, sin patrones de reem
   const out = withAttachmentsDir(claim, dir);
   assert.equal(out.prompt, `mira ${dir}/1-foto.png y ${dir}`);
   assert.equal(out.fallbackPrompt, `desde cero: ${dir}`);
+  // el del cable v0 (0.39), igual.
+  const v0 = parsed({ prompt: `estima ${V0_ATTACHMENTS_DIR_TOKEN}/1-meal.jpg`, fallbackPrompt: `de nuevo: ${V0_ATTACHMENTS_DIR_TOKEN}/1-meal.jpg` });
+  assert.deepEqual([withAttachmentsDir(v0, dir).prompt, withAttachmentsDir(v0, dir).fallbackPrompt], [`estima ${dir}/1-meal.jpg`, `de nuevo: ${dir}/1-meal.jpg`]);
   const plain = parsed();
   assert.equal(withAttachmentsDir(plain, dir).prompt, plain.prompt);
   assert.equal(withAttachmentsDir(plain, dir).fallbackPrompt, null);

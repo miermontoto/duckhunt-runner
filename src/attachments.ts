@@ -1,6 +1,6 @@
 // adjuntos de una conversación en la máquina (t#680, attachments.ts del protocolo): el daemon baja los ficheros que cita
-// la conversación a una carpeta del run y sustituye RUN_ATTACHMENTS_DIR_TOKEN del prompt por su ruta, sea cual sea el
-// backend: el driver solo ve un prompt con una ruta y abre los ficheros con sus tools. es una mejora sobre el camino base
+// la conversación a una carpeta del run y sustituye RUN_ATTACHMENTS_DIR_TOKEN (o V0_ATTACHMENTS_DIR_TOKEN, el del cable
+// v0) del prompt por su ruta, sea cual sea el backend: el driver solo ve un prompt con una ruta y abre los ficheros con sus tools. es una mejora sobre el camino base
 // (duckhunt-attachment-read por mcp), así que nada de aquí falla el segmento: lo que no baja se anota y se sigue.
 // decisiones:
 // - la carpeta es <platformHome>/attachments/<runId>/ (paths.ts), 0700, fuera de todo checkout, del run-config y del
@@ -26,7 +26,7 @@ import type { ClaimResponse } from './claim.js';
 import { attachmentsRoot } from './paths.js';
 import type { AttachmentFetch } from './platforms/platform.js';
 import { RUN_ID_RE } from './run-id.js';
-import { RUN_ATTACHMENTS_DIR_TOKEN, type LegacyClaimAttachment } from './vendor/runner-protocol/index.js';
+import { RUN_ATTACHMENTS_DIR_TOKEN, V0_ATTACHMENTS_DIR_TOKEN, type LegacyClaimAttachment } from './vendor/runner-protocol/index.js';
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -35,6 +35,8 @@ const PART_PREFIX = '.';
 const PART_SUFFIX = '.part';
 // lo que el daemon escribe en la carpeta (un adjunto o su bajada a medias); el resto no es suyo.
 const OWN_FILE_RE = /^\.?[1-9][0-9]*-.+$/;
+// lo que el prompt lleva en lugar de la carpeta, en cada cable.
+const DIR_TOKENS: readonly string[] = [RUN_ATTACHMENTS_DIR_TOKEN, V0_ATTACHMENTS_DIR_TOKEN];
 
 /** cómo se piden los bytes de un adjunto a la plataforma del run (null = no los sirve). */
 export type AttachmentFetcher = ((id: number, signal: AbortSignal) => Promise<AttachmentFetch>) | null;
@@ -143,10 +145,10 @@ export async function syncAttachments(
   return { ready, failed: files.length - ready };
 }
 
-/** el claim con cada RUN_ATTACHMENTS_DIR_TOKEN de `prompt` y `fallbackPrompt` cambiado por `dir` (sin patrones de
- *  reemplazo: una ruta con `$` queda tal cual). */
+/** el claim con cada token de la carpeta (DIR_TOKENS) de `prompt` y `fallbackPrompt` cambiado por `dir` (sin patrones
+ *  de reemplazo: una ruta con `$` queda tal cual). */
 export function withAttachmentsDir(claim: ClaimResponse, dir: string): ClaimResponse {
-  const put = (text: string): string => text.split(RUN_ATTACHMENTS_DIR_TOKEN).join(dir);
+  const put = (text: string): string => DIR_TOKENS.reduce((out, token) => out.split(token).join(dir), text);
   return { ...claim, prompt: put(claim.prompt), fallbackPrompt: claim.fallbackPrompt === null ? null : put(claim.fallbackPrompt) };
 }
 

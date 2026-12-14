@@ -35,9 +35,11 @@ import {
   USAGE_LIMIT_WINDOW,
   USAGE_LIMIT_WINDOW_ID_RE,
   USAGE_LIMIT_WINDOWS_MAX,
+  v0BackendInfoOf,
   type BackendUsageLimits,
   type RunContextUsage,
   type UsageLimitStatus,
+  type V0BackendInfo,
   type UsageLimitWindow,
 } from './vendor/runner-protocol/index.js';
 
@@ -135,6 +137,25 @@ const flagListed = (help: string, flag: string): boolean => new RegExp(`(?<![\\w
 /** flags opcionales que lista la salida de `claude --help`. */
 export function supportedFlags(help: string): Set<OptionalFlag> {
   return new Set(OPTIONAL_FLAGS.filter((f) => flagListed(help, f)));
+}
+
+// la cuenta del cli (0.39, V0BackendInfo): `claude auth status --json` (verificado con 2.1.346: `authMethod` y
+// `apiProvider` junto a correo, organización y plan, que nunca se leen ni se loguean).
+const AUTH_STATUS_ARGS = ['auth', 'status', '--json'];
+const AUTH_STATUS_TIMEOUT_MS = 15_000;
+
+/** la cuenta del cli para `backend.info`: solo método de auth y proveedor. null si no se sabe (sin cli, sin login, una
+ *  salida que no casa); el fallo se loguea sin su salida. */
+export async function detectClaudeAuth(): Promise<V0BackendInfo | null> {
+  try {
+    const out = (await execFileP('claude', AUTH_STATUS_ARGS, { encoding: 'utf-8', timeout: AUTH_STATUS_TIMEOUT_MS })).stdout;
+    const status = JSON.parse(out) as { authMethod?: unknown; apiProvider?: unknown } | null;
+    return v0BackendInfoOf({ auth_method: status?.authMethod, api_provider: status?.apiProvider });
+  } catch (err) {
+    const code = (err as { code?: unknown }).code;
+    console.error(`[runner] claude auth status sin cuenta que anunciar${code === undefined ? '' : ` (${String(code)})`}`);
+    return null;
+  }
 }
 
 /** `claude --version` + flags soportados según `claude --help`. version null si el cli no arranca. */

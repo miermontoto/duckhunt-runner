@@ -10,6 +10,10 @@
 //   definitivos; 429 y 5xx se reintentan con el backoff del legacy.
 // - lo de duckhunt (conversaciones abiertas, comandos del mapa de repos, candidatos y trabajo conservado en el
 //   claim) solo si el discovery anuncia su extensión `x-duckhunt`.
+// - (0.39, R1b) los adjuntos se bajan por la ruta opcional del discovery (V0_OPTIONAL_ENDPOINT.attachment), con el mismo
+//   contrato que el legacy (un intento, nunca lanza). sin la extensión de conversaciones el daemon no sabe cuándo se
+//   cierra una: su carpeta de adjuntos se borra con cada segmento (attachmentsPerSegment). `backend.info` (la cuenta de
+//   claude, sin correo ni organización) solo va a una plataforma cuyo discovery lista V0_FEATURE.backendInfo.
 // - un http de error se loguea con su status y el código y el mensaje de su sobre (failure-reason.ts); sin sobre, un
 //   texto corto o el status con su content-type y su tamaño, nunca una página html.
 
@@ -30,20 +34,23 @@ import {
   V0_FEATURE,
   V0_NAME_OF_CAPABILITY,
   V0_RUNNER_STATE,
+  v0AttachmentPath,
   v0RunPath,
   type ClaimRequestV0,
   type RunnerCapability,
+  type V0BackendInfo,
 } from '../vendor/runner-protocol/index.js';
 import { claimOfV0, v0RunIdOf } from './claim-v0.js';
 import { credentialStore } from './credentials.js';
 import { fetchDiscovery, type V0Discovery } from './discovery.js';
 import { failureReason } from './failure-reason.js';
-import { isTransient, sleep, STATUS_POST_ATTEMPTS, STATUS_POST_BACKOFF_MS } from './duckhunt42.js';
+import { ATTACHMENT_TIMEOUT_MS, isTransient, sleep, STATUS_POST_ATTEMPTS, STATUS_POST_BACKOFF_MS } from './duckhunt42.js';
 import { HttpTransport } from './http-transport.js';
 import {
   CLAIM_RESULT,
   PlatformRejectedError,
   PROTOCOL,
+  type AttachmentFetch,
   type ClaimAnnounce,
   type ClaimResult,
   type HeartbeatVerdict,
@@ -127,7 +134,7 @@ export class V0Platform implements Platform {
     return doc.extensions.get(DUCKHUNT_EXT_NS)?.[name] ?? null;
   }
 
-  private claimBody(a: ClaimAnnounce, doc: V0Discovery): ClaimRequestV0 {
+  private claimBody(a: ClaimAnnounce, doc: V0Discovery, info: V0BackendInfo | null): ClaimRequestV0 {
     const { replacesClientId } = this.transport.credential;
     const duckhuntExt = doc.extensions.has(DUCKHUNT_EXT_NS);
     const ext = {
@@ -144,7 +151,11 @@ export class V0Platform implements Platform {
         ...(a.machineId ? { machineId: a.machineId } : {}),
         ...(replacesClientId ? { replacesClientId } : {}),
       },
-      backend: { id: V0_BACKEND.claudeCode, ...(a.claudeVersion ? { version: a.claudeVersion.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) } : {}) },
+      backend: {
+        id: V0_BACKEND.claudeCode,
+        ...(a.claudeVersion ? { version: a.claudeVersion.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) } : {}),
+        ...(info ? { info } : {}),
+      },
       ...v0Announce(a.capabilities),
       resources: [
         { type: RESOURCE_TYPE.repo, keys: [...a.repos] },
@@ -166,9 +177,10 @@ export class V0Platform implements Platform {
       return { kind: CLAIM_RESULT.unavailable, commandsPending: false };
     }
     const { clientId, replacesClientId } = this.transport.credential;
+    const info = doc.features.has(V0_FEATURE.backendInfo) ? ((await this.ctx?.backendInfo?.()) ?? null) : null;
     let res: Response;
     try {
-      res = await this.transport.post(doc.endpoints.claim, this.claimBody(a, doc));
+      res = await this.transport.post(doc.endpoints.claim, this.claimBody(a, doc, info));
     } catch (err) {
       if (err instanceof PlatformRejectedError) throw err;
       console.error(`[runner] plataforma ${this.id}: claim inaccesible: ${(err as Error).message}`);
@@ -224,6 +236,22 @@ export class V0Platform implements Platform {
     const doc = await this.doc();
     const res = await this.transport.post(v0RunPath(doc.endpoints.events, runId), { ...seg, events });
     return res.status;
+  }
+
+  // un adjunto del run por su ordinal (ver cabecera): un intento, sin excepción.
+  async attachment(runId: string, n: number, signal: AbortSignal): Promise<AttachmentFetch> {
+    const template = (await this.doc().catch(() => null))?.optional.attachment;
+    if (!template) return { ok: false, reason: 'la plataforma no sirve adjuntos' };
+    const res = await this.transport.get(v0AttachmentPath(template, runId, n), ATTACHMENT_TIMEOUT_MS, signal).catch((err: Error) => err);
+    if (res instanceof Error) return { ok: false, reason: `inaccesible (${res.message})` };
+    if (!res.ok || res.body === null) return { ok: false, reason: `la plataforma respondió ${await failureReason(res)}` };
+    return { ok: true, body: res.body };
+  }
+
+  // sin la extensión de conversaciones (o sin discovery) no hay cierre que esperar (ver cabecera).
+  async attachmentsPerSegment(): Promise<boolean> {
+    const doc = await this.doc().catch(() => null);
+    return doc === null || this.extPath(doc, EXT.conversations) === null;
   }
 
   // cierre con reintento acotado (ver cabecera): lo único del run que la plataforma no puede reconstruir.

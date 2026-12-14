@@ -27,12 +27,12 @@ import { ControlChannel, type ControlHandlers } from '../../control-channel.js';
 import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
 import { PlatformMcpProxy } from '../../platform-mcp-proxy.js';
 import { scrubVendorKeys, vendorKeyScrubOf } from '../../vendor-keys.js';
-import { consumeStreamLine, detectClaude, newStreamState, reportedModel, streamContext, supportsPermissionPromptTool, supportsReadGit, supportsRewind, type ClaudeInfo, type StreamLine, type StreamState } from '../../claude.js';
+import { consumeStreamLine, detectClaude, detectClaudeAuth, newStreamState, reportedModel, streamContext, supportsPermissionPromptTool, supportsReadGit, supportsRewind, type ClaudeInfo, type StreamLine, type StreamState } from '../../claude.js';
 import { endTurnHooks } from '../../end-turn.js';
 import { readGitHooks } from '../../read-git.js';
 import { feedEventsFromStream } from '../../feed.js';
 import { LiveSession, userMessageLine, type LiveTurnHooks } from '../../live-session.js';
-import { allRunConfigDirs, backendsRoot } from '../../paths.js';
+import { allRunConfigDirs, attachmentsPath, backendsRoot } from '../../paths.js';
 import { hasReadShell, mergeShellVerdicts, readShellGuard, readShellLog, readShellNote } from '../../read-shell-guard.js';
 import type { RunMcp } from '../../resources/lifecycle.js';
 import type { RunCwd } from '../../resources/types.js';
@@ -41,12 +41,14 @@ import { attachmentsDeny, browserVaultDeny, otherPlatformsDeny, otherScratchDeny
 import { maskSecrets } from '../../secret-mask.js';
 import { claudeConfigDir, resolveSlashCommands } from '../../slash-commands.js';
 import { reportFor, type Attempt } from '../../status-report.js';
-import { mirroredDeny, READ_MIRRORED_TOOLS, settingsFilesFor, WRITE_TOOLS } from '../../user-permissions.js';
-import { V0_BACKEND } from '../../vendor/runner-protocol/index.js';
+import { mirroredDeny, READ_MIRRORED_TOOLS, READ_TOOL, scopedReadDeny, settingsFilesFor, WRITE_TOOLS } from '../../user-permissions.js';
+import { V0_BACKEND, type V0BackendInfo } from '../../vendor/runner-protocol/index.js';
 import type { AgentDriver, AgentStdin, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, TurnBase, TurnEnded } from '../agent-driver.js';
 import { spawnAgent, type ProcessSession } from '../spawn-agent.js';
 
 const CLAUDE_COMMAND = 'claude';
+// cada cuánto se vuelve a mirar la cuenta del cli (un login nuevo o una api key cambian lo que se anuncia).
+const BACKEND_INFO_TTL_MS = 10 * 60_000;
 // el tope del texto final de un turno (el mismo que el del status en el server).
 const TURN_RESULT_MAX_CHARS = 20_000;
 
@@ -131,6 +133,8 @@ export class ClaudeDriver implements AgentDriver {
   secretDeny: string[] = [];
   // avisos de la config ya dichos (uno por motivo, no uno por segmento).
   private readonly warned = new Set<string>();
+  // la última consulta de la cuenta del cli (backendInfo): una a la vez y como mucho una por BACKEND_INFO_TTL_MS.
+  private auth: { at: number; info: Promise<V0BackendInfo | null> } | null = null;
 
   get version(): string | null {
     return this.info.version;
@@ -138,6 +142,12 @@ export class ClaudeDriver implements AgentDriver {
 
   async detect(): Promise<void> {
     this.info = await detectClaude();
+  }
+
+  // solo la pide una plataforma cuyo discovery lista backend_info (platforms/v0.ts).
+  backendInfo(): Promise<V0BackendInfo | null> {
+    if (this.auth === null || Date.now() - this.auth.at > BACKEND_INFO_TTL_MS) this.auth = { at: Date.now(), info: detectClaudeAuth() };
+    return this.auth.info;
   }
 
   start(): void {
@@ -199,6 +209,14 @@ export class ClaudeDriver implements AgentDriver {
       : run.kind !== RUN_KIND.prompt
         ? mirroredDeny(settingsFilesFor(res.cwd.dir, false), WRITE_TOOLS)
         : [];
+    // la lectura acotada (R1b, claim.ts::scopedRead): solo con el cwd en la carpeta de adjuntos del run y sin otro
+    // directorio, y si los settings de usuario se dejan espejar (user-permissions.ts); si no, Read sigue negada.
+    const scoped =
+      claim.scopedRead && readPrompt && res.cwd.dir === attachmentsPath(spec.platform.id, run.id) && res.addDirs.length === 0
+        ? scopedReadDeny(settingsFilesFor(res.cwd.dir, true))
+        : null;
+    if (claim.scopedRead && scoped === null) io.note('los adjuntos no se leen de su carpeta en este segmento (los settings de usuario amplían Read sin forma de acotarlo): solo por la plataforma');
+    const launchedClaim = scoped === null ? claim : { ...claim, tools: { ...claim.tools, disallowed: claim.tools.disallowed.filter((t) => t !== READ_TOOL) } };
     // shell de lectura solo en un checkout del que una lectura recursiva no pueda salir (el scratch no es un checkout:
     // no se revisa). una vez por segmento: el reintento desde cero usa el mismo cwd. con repos adicionales (t#597) se
     // revisa también cada uno: una lectura recursiva tampoco puede salir de ellos.
@@ -217,7 +235,7 @@ export class ClaudeDriver implements AgentDriver {
     const args = (prompt: string, resumeSessionId: string | null): string[] => {
       const defaults = spec.defaults();
       return buildClaudeArgs({
-        claim,
+        claim: launchedClaim,
         prompt,
         mcpConfigFile: mcpFile,
         settingsFile,
@@ -230,7 +248,7 @@ export class ClaudeDriver implements AgentDriver {
         configBudgetUsd: defaults.maxBudgetUsd,
         skipPermissions: res.cwd.skipPermissions,
         payingWithApiKey: !!process.env.ANTHROPIC_API_KEY,
-        mirroredDeny: deny,
+        mirroredDeny: scoped === null ? deny : [...deny, ...scoped],
         runConfigDeny: this.platformDeny(spec.platform, run.id),
         secretPathsDeny: this.secretDeny,
         withoutShell: shell.dropShell,

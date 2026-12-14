@@ -13,6 +13,10 @@
 //   desarrollo): una plataforma no puede hacer que el agente hable con otro host ni con un servicio de localhost
 //   del usuario (platforms/origin.ts).
 // - las listas pre-renderizadas de `backend.claude_code`, si vienen, SOLO alimentan la comparación en sombra.
+// - (0.39, R1b) `effort` y `attachments` pasan a los campos del legacy y su misma validación: el ordinal `n` de cada
+//   adjunto hace de id, así el fichero local es `<n>-<name>` (v0AttachmentFileName) y la bajada pide ese ordinal. un
+//   segmento de lectura sin leer ficheros (fsRead false), sin repo y con adjuntos lleva `scopedRead`: lee solo su
+//   carpeta (claim.ts).
 // - el resultado pasa por la misma validación que un claim legacy (claim.ts::parseClaimBody): ids de tool para argv,
 //   perfil de lectura sin escritura, permission mode, sesión, modelo, rama, bloque mcp.
 // un claim rechazado se cierra como failed con su código (CLAIM_REJECT) y el motivo, sin paths.
@@ -173,6 +177,10 @@ function requestOf(g: ToolsetGrant, params: Readonly<Record<string, string | nul
   return { type: g.type, key: g.key, access, params };
 }
 
+// el bloque `attachments` de v0 en la forma del legacy (ver cabecera); lo que no tiene forma lo descarta parseClaimBody.
+const legacyAttachments = (raw: unknown): unknown =>
+  isObj(raw) && Array.isArray(raw.files) ? { files: raw.files.map((f: unknown) => (isObj(f) ? { id: f.n, name: f.name, size: f.size, sha256: f.sha256 } : f)) } : raw;
+
 // las listas que la plataforma pre-renderizó para claude code (solo para la sombra), o null.
 function backendLists(raw: unknown): { allowed: string[]; disallowed: string[]; permissionMode: string } | null {
   const lists = isObj(raw) ? raw[V0_BACKEND.claudeCode] : undefined;
@@ -232,6 +240,7 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
       isolation: raw.isolation === RUN_ISOLATION.checkout ? RUN_ISOLATION.checkout : RUN_ISOLATION.worktree,
       segment,
       model: raw.model,
+      effort: raw.effort,
     },
     prompt: raw.prompt,
     fallbackPrompt: typeof raw.fallbackPrompt === 'string' ? raw.fallbackPrompt : null,
@@ -243,6 +252,7 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
     timeoutMs: limits.timeoutMs,
     heartbeatMs: lease.heartbeatMs,
     events: raw.events,
+    attachments: legacyAttachments(raw.attachments),
     mcp: { serverName: platform!.serverName, url: platform!.url, token: platform!.token, expiresAt: platform!.expiresAt },
   };
   let claim: ClaimResponse;
@@ -252,9 +262,11 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
     return reject(CLAIM_REJECT.invalid, (err as Error).message);
   }
   const server = backendLists(raw.backend);
+  const scopedRead = toolset.fsRead === false && profile === PROMPT_PROFILE.read && repo === null && (claim.attachments?.files.length ?? 0) > 0;
   return {
     claim: {
       ...claim,
+      ...(scopedRead ? { scopedRead: true as const } : {}),
       // manda con toolset_v1: la aws de la máquina se aísla si no hay grant (resources/aws.ts::isolate).
       toolset: { v: TOOLSET_V1 },
       toolsetShadow: server ? { toolset: requested, server } : null,

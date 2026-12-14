@@ -366,6 +366,9 @@ export interface ClaimResponse {
   endTurn?: LegacyClaimEndTurn;
   // t#738 (read-git.ts): git fetch y cambiar de rama en el worktree de un segmento de lectura. ausente = la shell de siempre.
   readGit?: true;
+  // R1b (cable v0, platforms/claim-v0.ts): un segmento de lectura sin leer ficheros (fsRead false), sin repo y con
+  // adjuntos lee solo su carpeta: es su cwd y Read, sin ruta, no se niega (user-permissions.ts::scopedReadDeny). ausente = no.
+  scopedRead?: true;
   mcp: McpServer;
   // avisos de la validación local (rama ignorada…): el daemon los loguea y los sube al feed.
   warnings: string[];

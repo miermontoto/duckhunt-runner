@@ -25,7 +25,7 @@ import path from 'node:path';
 import { buildClaudeArgs, claudeRunEnv, SUBAGENT_EFFORT_ENV, SUBAGENT_MODEL_ENV, type ClaudeArgsInput } from '../src/claude-args.js';
 import { AWS_OUTFILE_COMMANDS, claimRunId, isAwsReadRule, parseClaim } from '../src/claim.js';
 import { parseRunnerBlock } from '../src/server-state.js';
-import { mirrorAllow, mirroredDeny, READ_MIRRORED_TOOLS, settingsFilesFor, WRITE_TOOLS } from '../src/user-permissions.js';
+import { mirrorAllow, mirroredDeny, READ_MIRRORED_TOOLS, scopedReadDeny, scopedReadOf, settingsFilesFor, WRITE_TOOLS } from '../src/user-permissions.js';
 import { OPTIONAL_FLAGS } from '../src/claude.js';
 import {
   AGENT_AUTONOMY_PERMISSION_MODE,
@@ -275,6 +275,43 @@ test('settings que carga un run: usuario siempre, proyecto y local solo sin --se
     fs.writeFileSync(local!, '{ no es json');
     assert.deepEqual(mirroredDeny([project!], WRITE_TOOLS), ['Edit(src/**)']);
     assert.deepEqual(mirroredDeny([project!, local!, path.join(dir, 'no-existe.json')], WRITE_TOOLS), ['Edit(src/**)', ...WRITE_TOOLS]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lectura acotada (R1b): las reglas de Read y los additionalDirectories del usuario, al deny; lo que no se puede acotar, Read negada', (t) => {
+  t.mock.method(console, 'error', () => {});
+  // nada que ampliar: ningún deny de más.
+  assert.deepEqual(scopedReadOf({}), []);
+  assert.deepEqual(scopedReadOf({ permissions: { allow: ['Bash(ls:*)', 'mcp__x__y'] } }), []);
+  // rutas absolutas o del home, tal cual; cada directorio adicional, entero (sin la barra final).
+  const widened = { permissions: { allow: ['Read(//srv/data/**)', 'Read(~/notas/*.md)'], additionalDirectories: ['/srv/otro/', '~/proyectos', '~', '/'] } };
+  assert.deepEqual(scopedReadOf(widened), ['Read(//srv/data/**)', 'Read(~/notas/*.md)', 'Read(//srv/otro/**)', 'Read(~/proyectos/**)', 'Read(~/**)', 'Read(//**)']);
+  // fail closed: Read entera, una ruta relativa (al cwd o al fichero de settings), un directorio relativo, de otro
+  // usuario, con comodines o que cierra la regla, una lista que no es lista y unos permissions que no son objeto.
+  [
+    { permissions: { allow: ['Read'] } },
+    { permissions: { allow: ['Read(src/**)'] } },
+    { permissions: { allow: ['Read(/docs/**)'] } },
+    { permissions: { allow: ['Read(//a,b)'] } },
+    { permissions: { additionalDirectories: ['docs'] } },
+    { permissions: { additionalDirectories: ['~otro/x'] } },
+    { permissions: { additionalDirectories: ['/srv/*'] } },
+    { permissions: { additionalDirectories: ['/srv/a)b'] } },
+    { permissions: { additionalDirectories: [7] } },
+    { permissions: { additionalDirectories: '/srv' } },
+    { permissions: 'Read' },
+    null,
+  ].forEach((settings) => assert.equal(scopedReadOf(settings), null, JSON.stringify(settings)));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-scoped-'));
+  try {
+    const [user, other, broken] = ['user.json', 'other.json', 'broken.json'].map((f) => path.join(dir, f));
+    fs.writeFileSync(user!, JSON.stringify(widened));
+    fs.writeFileSync(other!, JSON.stringify({ permissions: { allow: ['Read(//srv/data/**)'], additionalDirectories: ['/opt/x'] } }));
+    fs.writeFileSync(broken!, '{ no es json');
+    assert.deepEqual(scopedReadDeny([user!, other!, path.join(dir, 'no-existe.json')]), [...scopedReadOf(widened)!, 'Read(//opt/x/**)'], 'sin repetir; sin fichero, nada');
+    assert.equal(scopedReadDeny([user!, broken!]), null, 'unos settings ilegibles: Read negada');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

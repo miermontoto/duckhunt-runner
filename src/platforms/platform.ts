@@ -29,6 +29,7 @@ import type {
   RunDeliveredBody,
   RunContextFields,
   UsageLimitsFields,
+  V0BackendInfo,
 } from '../vendor/runner-protocol/index.js';
 import type { Exposure, ToolsetCeiling } from './types.js';
 
@@ -155,6 +156,9 @@ export interface Platform {
   /** los bytes de un adjunto de la conversación (t#680, attachments.ts). solo las plataformas cuyo claim trae el bloque
    *  `attachments` (hoy duckhunt-42); nunca lanza: lo que no llega, el agente lo lee por mcp. */
   attachment?(runId: string, id: number, signal: AbortSignal): Promise<AttachmentFetch>;
+  /** R1b: ¿se borra la carpeta de adjuntos del run al cerrar cada segmento? sí cuando la plataforma no dice qué
+   *  conversaciones siguen abiertas (el barrido solo tendría el ttl). ausente = no: la recoge el barrido. nunca lanza. */
+  attachmentsPerSegment?(): Promise<boolean>;
   /** cierre del segmento con reintento acotado; nunca lanza (lo que no llega lo cierra el server). */
   result(runId: string, report: StatusReport): Promise<void>;
   /** de estas conversaciones, las que siguen abiertas (lo que no sepa, abierto: el gc solo aplica el ttl). */
@@ -170,6 +174,9 @@ export interface Platform {
  *  la aws cli. el cable legacy no lo usa: allí mandan las listas de tools del server. */
 export interface PlatformContext {
   enforcement(): { ceiling: ToolsetCeiling; expose: Readonly<Record<string, Exposure>>; resourceTypes: readonly string[]; awsCli: boolean };
+  /** la cuenta del backend principal (0.39, V0BackendInfo), solo para una plataforma que la pide; null = no se sabe.
+   *  nunca lanza. */
+  backendInfo?(): Promise<V0BackendInfo | null>;
 }
 
 /** crea la plataforma de un id con su credencial (y lo que necesita de la máquina). una por protocolo que este
