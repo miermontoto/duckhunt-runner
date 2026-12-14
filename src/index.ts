@@ -12,7 +12,7 @@
 // un run por la plataforma local, sin ningún server (run-cli.ts); `run` sin prompt sigue siendo `start`, obsoleto.
 // (t#440 P6) `conformance <backend>` mide qué garantías de seguridad cumple el cli de agente instalado, sin tokens
 // (conformance/conformance-cli.ts); cada sonda corre en el subcomando oculto `conformance-probe`. (t#440 P7b)
-// `backends verify codex` mide las puertas G1-G15 contra el codex real (backends/codex/verify/).
+// `backends verify codex` mide las puertas G1-G16 contra el codex real (backends/codex/verify/).
 // (t#660) `setup` es el alta guiada en un comando (setup.ts): conecta, mapea repos y lo deja en marcha como servicio
 // (`service install|remove`, service.ts) o en primer plano por la misma ruta que `start`. `login` y `setup` abren el
 // navegador con vuelta automática por loopback y dejan pegar el code (`--no-browser`: solo el code).
@@ -73,7 +73,7 @@ uso:
   duckhunt-runner browser login|list|check|remove   sesiones de navegador guardadas (odysea)
   duckhunt-runner audit [--platform <id>] [--since 7d|<fecha>] [--json]   lo que corrió cada plataforma
   duckhunt-runner conformance <backend> [--refresh] [--json]   qué garantías cumple el cli de agente instalado (sin tokens)
-  duckhunt-runner backends verify codex [--refresh] [--json]   las puertas G1-G15 contra el codex instalado (sin tokens)
+  duckhunt-runner backends verify codex [--refresh] [--json]   las puertas G1-G16 contra el codex instalado (sin tokens)
   duckhunt-runner --version
 
 config en ~/.duckhunt-runner.json (otra con DUCKHUNT_RUNNER_CONFIG=<fichero>); scratch, logs y

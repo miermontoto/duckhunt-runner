@@ -44,6 +44,7 @@ const PLAN = renderCodexPlan({
   gitAdmin: [],
   dynamicTools: null,
   tmpDir: null,
+  readTools: false,
   clientVersion: '0.0.0-test',
 });
 

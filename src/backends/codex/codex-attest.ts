@@ -6,7 +6,7 @@
 // - la evidencia es `conformance`: la medida local contra el cli real con el proveedor guionizado.
 // - token_isolation además pide kernel.yama.ptrace_scope ≥ 1 en linux (P6): con 0, un proceso del mismo usuario lee la
 //   memoria de otro.
-// - no_repo_exec (P9), vcs_push_deny (P10) y subagent_inherit (multi_agent va apagado) no salen de ninguna puerta aún.
+// - vcs_push_deny (P10) y subagent_inherit (multi_agent va apagado) no salen de ninguna puerta aún.
 
 import { ATTESTATION_EVIDENCE, BACKEND_ATTESTATION, type BackendAttestation, type BackendAttestationClaim } from '../../vendor/runner-protocol/index.js';
 import { GATE_VERDICT } from './verify/codex-gate-verdict.js';
@@ -24,6 +24,9 @@ export const CODEX_ATTESTATION_GATES: Readonly<Partial<Record<BackendAttestation
   [BACKEND_ATTESTATION.secretPaths]: ['G2'],
   [BACKEND_ATTESTATION.ownCredentialConfined]: ['G2', 'G8'],
   [BACKEND_ATTESTATION.netPolicy]: ['G10'],
+  // P9: un run de lectura no ejecuta nada del repo (sin shell ni su AGENTS.md, con las tools de leer del daemon), ni su
+  // mcp ni sus features.
+  [BACKEND_ATTESTATION.noRepoExec]: ['G16', 'G7', 'G9'],
 };
 /** lo que el driver da por hecho al correr (no son atestaciones): reanudar conserva tools y perfil, y codex sale al cerrar
  *  stdin (G14); el tmp propio de una edición se escribe y el resto de /tmp no (G15). sin ellas en PASS el driver no se

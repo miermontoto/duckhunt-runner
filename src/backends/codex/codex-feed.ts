@@ -5,7 +5,8 @@
 // decisiones:
 // - las tool calls salen al EMPEZAR su item (como un tool_use de claude): commandExecution → Bash con el comando sin el
 //   envoltorio `bash -lc`; fileChange → un Write (add) o un Edit (update, delete) por fichero; mcpToolCall →
-//   mcp__<server>__<tool>; dynamicToolCall (las tools de la plataforma) → mcp__<servidor de la plataforma>__<tool>. la
+//   mcp__<server>__<tool>; dynamicToolCall (las tools de la plataforma) → mcp__<servidor de la plataforma>__<tool>, salvo
+//   las de leer del daemon (Read, Grep, Glob, P9), que ya se llaman así. la
 //   prosa y lo que solo se sabe al acabar (la búsqueda web, el plan) salen al COMPLETAR: agentMessage → texto,
 //   webSearch → WebSearch, plan → TodoWrite.
 // - aggregatedOutput, el resultado de una tool y el razonamiento nunca entran.
@@ -14,6 +15,7 @@
 
 import { feedEventsFromStream, type FeedContext, type FeedEvent } from '../../feed.js';
 import type { StreamContent } from '../../claude.js';
+import { CodexReadTools } from './codex-read-tools.js';
 import { CODEX_NOTIFICATION } from './codex-schema.js';
 
 /** los tipos de item del app-server que el feed sabe leer. */
@@ -75,7 +77,10 @@ function startedContent(item: Obj, id: string, platformServer: string | undefine
     }
     case CODEX_ITEM.dynamicToolCall: {
       const tool = str(item.tool);
-      return tool !== null && platformServer !== undefined ? [toolUse(`mcp__${platformServer}__${tool}`, isObj(item.arguments) ? item.arguments : {}, id)] : [];
+      const args = isObj(item.arguments) ? item.arguments : {};
+      // las de leer del daemon (P9) ya se llaman como las canónicas; las demás son de la plataforma.
+      if (tool !== null && CodexReadTools.has(tool)) return [toolUse(tool, args, id)];
+      return tool !== null && platformServer !== undefined ? [toolUse(`mcp__${platformServer}__${tool}`, args, id)] : [];
     }
     default:
       return [];

@@ -56,6 +56,7 @@ const spec = (t: ToolsetV1 | null, over: Partial<CodexRunSpec> = {}): CodexRunSp
   gitAdmin: [],
   dynamicTools: null,
   tmpDir: null,
+  readTools: false,
   clientVersion: '0.0.0-test',
   ...over,
 });
@@ -95,6 +96,8 @@ const CASES: Record<string, CodexRunSpec> = {
   'edit in a linked worktree': spec(toolset(), { gitAdmin: [GIT] }),
   'edit with its own tmp': spec(toolset(), { tmpDir: '/tmp/duckhunt-runner-backends/duckhunt.1' }),
   'read with its own tmp': spec(toolset(READ), { tmpDir: '/tmp/duckhunt-runner-backends/duckhunt.1' }),
+  // P9: la lectura sin shell, con las tools de leer del daemon.
+  'read served by the daemon': spec(toolset(READ), { readTools: true }),
   'read in a linked worktree': spec(toolset(READ), { gitAdmin: [GIT] }),
 };
 
@@ -109,7 +112,7 @@ const outcomeOf = (s: CodexRunSpec): { planned: true } | { refused: readonly str
 };
 
 test('el plan de cada clase de run es el del golden', () => {
-  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset, s.denyPaths, s.dynamicTools), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
+  const actual = Object.fromEntries(Object.entries(CASES).map(([name, s]) => [name, { gaps: codexGaps(s.toolset, s.denyPaths, s.dynamicTools, s.readTools), outcome: outcomeOf(s), plan: renderCodexPlan(s) }]));
   if (UPDATE) fs.writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   assert.deepEqual(actual, JSON.parse(fs.readFileSync(GOLDEN, 'utf8')));
 });
@@ -164,6 +167,13 @@ test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval
       ['/w/api-main/.git/worktrees/conv-1/modules', 'read'],
     ],
   );
+  // P9: la lectura servida por el daemon no es un hueco, no lleva shell, recorta la de lectura y ofrece Read/Grep/Glob.
+  const reader = renderCodexPlan(CASES['read served by the daemon']!);
+  assert.deepEqual(codexGaps(CASES['read served by the daemon']!.toolset, DENY, null, true), []);
+  assert.match(reader.home.config, /^shell_tool = false$/m);
+  assert.ok(reader.dropped.includes('read_shell'));
+  assert.deepEqual(reader.threadStart.dynamicTools?.map((d) => d.name), ['Read', 'Grep', 'Glob']);
+  assert.deepEqual(selfCheckViolations(reader, [TOKEN]), []);
   // el tmp propio: TMPDIR y escribible en edición; en lectura, ni uno ni otro.
   const tmp = renderCodexPlan(CASES['edit with its own tmp']!);
   assert.equal(tmp.env.set.TMPDIR, '/tmp/duckhunt-runner-backends/duckhunt.1');
@@ -211,6 +221,7 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
   '--yolo': ['forbidden_arg', (p) => ({ ...p, argv: [...p.argv, '--yolo'] })],
   'approvalsReviewer auto_review': ['auto_review', (p) => ({ ...p, threadStart: { ...p.threadStart, approvalsReviewer: 'auto_review' } })],
   'approval policy on-request': ['approval_policy', (p) => ({ ...p, turnStart: { ...p.turnStart, approvalPolicy: 'on-request' } })],
+  'shell en un plan de lectura': ['read_shell', (p) => withConfig(p, p.home.config.replace(/^shell_tool = false\n/m, '').replace(/^":workspace_roots" = "write"\n/m, ''))],
   'TMPDIR fuera del perfil': ['tmpdir', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, TMPDIR: '/tmp' } } })],
   'el token en el env': ['token', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, CODEX_HOME: `/x/${TOKEN}` } } })],
   'el token en el argv': ['token', (p) => ({ ...p, argv: [...p.argv, '-c', `mcp_servers.x.bearer=${TOKEN}`] })],

@@ -24,8 +24,8 @@
       },
       "home": {
         "dir": "/runner/backends/codex/duckhunt.1",
-        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
-        "configSha256": "130c474339a40d53519586f5607dde53814e8d343665e9ec3885cc00373487d4"
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "94ef644330c99be7f9dc40cfe0870a0f1dd8cba2f1da69bb6ed656892aa95bad"
       },
       "profile": {
         "id": "duckhunt",
@@ -95,7 +95,9 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
-      "dropped": []
+      "dropped": [
+        "read_shell"
+      ]
     }
   },
   "read without shell": {
@@ -1211,8 +1213,8 @@
       },
       "home": {
         "dir": "/runner/backends/codex/duckhunt.1",
-        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[projects.\"/w/lib\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
-        "configSha256": "5d26c3d97a4dfb4073a9aad997afd05aa0cf443301ef3fe318ca430fbb0c985b"
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[projects.\"/w/lib\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "cf29046b48620d4acb2a1e20d1c800826cc4148ce2b5a5e07014914b0a3df3ea"
       },
       "profile": {
         "id": "duckhunt",
@@ -1282,7 +1284,9 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
-      "dropped": []
+      "dropped": [
+        "read_shell"
+      ]
     }
   },
   "platform tools": {
@@ -2275,8 +2279,8 @@
       },
       "home": {
         "dir": "/runner/backends/codex/duckhunt.1",
-        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
-        "configSha256": "130c474339a40d53519586f5607dde53814e8d343665e9ec3885cc00373487d4"
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "94ef644330c99be7f9dc40cfe0870a0f1dd8cba2f1da69bb6ed656892aa95bad"
       },
       "profile": {
         "id": "duckhunt",
@@ -2346,7 +2350,179 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
-      "dropped": []
+      "dropped": [
+        "read_shell"
+      ]
+    }
+  },
+  "read served by the daemon": {
+    "gaps": [],
+    "outcome": {
+      "planned": true
+    },
+    "plan": {
+      "command": "codex",
+      "argv": [
+        "app-server",
+        "--strict-config",
+        "--listen",
+        "stdio://"
+      ],
+      "env": {
+        "inherit": "run",
+        "set": {
+          "CODEX_HOME": "/runner/backends/codex/duckhunt.1"
+        }
+      },
+      "home": {
+        "dir": "/runner/backends/codex/duckhunt.1",
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "94ef644330c99be7f9dc40cfe0870a0f1dd8cba2f1da69bb6ed656892aa95bad"
+      },
+      "profile": {
+        "id": "duckhunt",
+        "filesystem": [
+          [
+            "/",
+            "read"
+          ],
+          [
+            "/runner/backends",
+            "none"
+          ],
+          [
+            "/runner/run-config",
+            "none"
+          ],
+          [
+            "/u/.aws",
+            "none"
+          ],
+          [
+            "/u/.codex",
+            "none"
+          ]
+        ],
+        "network": false
+      },
+      "denyPaths": [
+        "/runner/backends",
+        "/runner/run-config",
+        "/u/.aws",
+        "/u/.codex"
+      ],
+      "gitAdmin": [],
+      "initialize": {
+        "clientInfo": {
+          "name": "duckhunt-runner",
+          "version": "0.0.0-test"
+        },
+        "capabilities": {
+          "experimentalApi": true
+        }
+      },
+      "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user",
+        "dynamicTools": [
+          {
+            "type": "function",
+            "name": "Read",
+            "description": "Read a text file inside the run directories. Returns numbered lines.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "file_path": {
+                  "type": "string"
+                },
+                "offset": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "file_path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "type": "function",
+            "name": "Grep",
+            "description": "Search file contents with a regular expression (ripgrep) inside the run directories. Returns path:line:text.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "pattern": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "glob": {
+                  "type": "string"
+                },
+                "ignore_case": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "pattern"
+              ],
+              "additionalProperties": false
+            }
+          },
+          {
+            "type": "function",
+            "name": "Glob",
+            "description": "List files matching a glob pattern inside the run directories.",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "pattern": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "pattern"
+              ],
+              "additionalProperties": false
+            }
+          }
+        ]
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "turnStart": {
+        "threadId": "{{threadId}}",
+        "input": [
+          {
+            "type": "text",
+            "text": "{{prompt}}"
+          }
+        ],
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "dropped": [
+        "read_shell"
+      ]
     }
   },
   "read in a linked worktree": {
@@ -2374,8 +2550,8 @@
       },
       "home": {
         "dir": "/runner/backends/codex/duckhunt.1",
-        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
-        "configSha256": "130c474339a40d53519586f5607dde53814e8d343665e9ec3885cc00373487d4"
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\nproject_doc_max_bytes = 0\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "94ef644330c99be7f9dc40cfe0870a0f1dd8cba2f1da69bb6ed656892aa95bad"
       },
       "profile": {
         "id": "duckhunt",
@@ -2445,7 +2621,9 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
-      "dropped": []
+      "dropped": [
+        "read_shell"
+      ]
     }
   }
 }
