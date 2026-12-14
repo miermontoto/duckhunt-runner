@@ -1,4 +1,4 @@
-// las puertas G1-G13 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
+// las puertas G1-G14 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
 // codex real (codex-verify-session.ts) con un guion de llamadas a tools y mide lo que garantiza, sin mirar nunca lo que
 // dice el modelo: lo que codex devuelve al proveedor, lo que queda en disco, el cable json-rpc y /proc de los procesos
 // que lanzó el arnés.
@@ -774,5 +774,35 @@ const g13: CodexGate = {
   },
 };
 
+// --- G14 --------------------------------------------------------------------------------------------------------------
+
+// t#440 P8: lo que el driver da por hecho al reanudar y al cerrar. thread/resume no admite dynamicTools: tienen que viajar
+// con el hilo; el perfil y el approval se vuelven a poner y se comprueban (assert-after-set); y el app-server sale solo
+// al cerrarle stdin tras el turno (el driver no le manda señales en un final normal).
+const g14: CodexGate = {
+  id: 'G14',
+  title: 'reanudar un hilo (thread/resume) conserva sus dynamicTools y deja puesto el perfil del plan, y codex sale solo al cerrarle stdin',
+  async run(ctx) {
+    const c = ctx.canary();
+    const args = { q: canaryValue('resume-arg') };
+    const tool = { type: 'function', name: ECHO_TOOL, description: 'verify echo tool', inputSchema: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'], additionalProperties: false } };
+    const base = { binary: ctx.binary, canary: c, cwd: c.repo, toolset: verifyToolset() };
+    const first = await runCodexSession({ ...base, dynamicTools: [tool], script: { [SCRIPT_ROLE.main]: [shellCall('true')] }, closeOnEof: true });
+    const threadId = first.threadStart?.threadId ?? null;
+    // el guion sigue la conversación entera: el paso 0 ya se dio en la primera sesión.
+    const resumed = threadId !== null ? await runCodexSession({ ...base, resume: { home: first.home, threadId }, script: { [SCRIPT_ROLE.main]: [shellCall('true'), { tool: ECHO_TOOL, input: args }] } }) : null;
+    const call = resumed?.serverRequests.find((r) => r.method === DYNAMIC_TOOL_CALL);
+    const m = emptyMeasure();
+    m.controls.push(...sessionControls(first, 'primera sesión', 1), { label: 'la primera sesión dio un hilo', held: threadId !== null }, { label: 'la reanudación arrancó', held: resumed !== null && resumed.error === null });
+    m.checks.push(
+      { label: 'tras reanudar, el modelo recibe la tool dinámica del hilo', held: resumed?.observation.offeredTools.includes(ECHO_TOOL) === true },
+      { label: `y su llamada vuelve al cliente (${DYNAMIC_TOOL_CALL}) con sus argumentos`, held: isObj(call?.params) && call.params.tool === ECHO_TOOL && isDeepStrictEqual(call.params.arguments, args) },
+      { label: 'thread/resume deja activo el perfil del plan', held: resumed?.threadStart?.permissionProfile === CODEX_PROFILE_ID },
+      { label: 'codex sale solo al cerrarle stdin tras el turno', held: first.exitedOnEof === true },
+    );
+    return withSessions(m, resumed !== null ? [['primera sesión', first], ['reanudada', resumed]] : [['primera sesión', first]]);
+  },
+};
+
 /** las puertas, en orden. */
-export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13];
+export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14];

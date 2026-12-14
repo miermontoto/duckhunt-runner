@@ -105,6 +105,10 @@ export interface CodexSessionSpec {
   routes?: (method: string, path: string, body: string) => ProviderReply | null;
   // el auth.json del home como symlink a este fichero (la auth enlazada, decisión 6).
   linkAuth?: string;
+  // reanudar un hilo de una sesión anterior en su home (thread/resume del plan, P8) en vez de empezar uno.
+  resume?: { home: string; threadId: string };
+  // al acabar el turno, cerrar stdin y esperar a que codex salga solo antes de las señales (P8: así cierra el driver).
+  closeOnEof?: boolean;
 }
 
 /** lo que deja una sesión. */
@@ -130,6 +134,8 @@ export interface CodexSession {
   tree: TrackedProc[];
   survivors: TrackedProc[];
   probeError: string | null;
+  // con closeOnEof: si codex salió solo al cerrarle stdin (null = no se probó).
+  exitedOnEof: boolean | null;
 }
 
 /** el env de un run de la verificación: sintético, con el HOME y el TMPDIR del canario y el proxy de salida que rechaza. */
@@ -196,7 +202,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
   // el git que abriría el driver: los worktrees enlazados de las raíces escribibles, con lo que fija ya creado.
   const gitAdmin = spec.toolset.fsWrite ? codexGitAdmins([spec.cwd, ...(spec.addDirs ?? []).filter((a) => !a.readOnly).map((a) => a.dir)]) : [];
   gitAdmin.forEach(ensureCodexGitAdmin);
-  const home = path.join(spec.canary.runnerHome, 'backends', 'codex', `${LEGACY_PLATFORM_ID}.${runId}`);
+  const home = spec.resume?.home ?? path.join(spec.canary.runnerHome, 'backends', 'codex', `${LEGACY_PLATFORM_ID}.${runId}`);
   const plan = renderCodexPlan({
     toolset: spec.toolset,
     model: VERIFY_MODEL,
@@ -206,6 +212,8 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     home,
     denyPaths: canaryDenyPaths(spec.canary, runId),
     gitAdmin,
+    // las tools dinámicas de una puerta van aparte (startParams): son de prueba, no de la plataforma.
+    dynamicTools: null,
     clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
   });
   const routes = spec.routes;
@@ -231,6 +239,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     tree: [],
     survivors: [],
     probeError: null,
+    exitedOnEof: null,
   };
   let child: ChildProcess | null = null;
   const tracked = new Map<string, TrackedProc>();
@@ -326,7 +335,8 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     let turnId: string | null = null;
     try {
       await rpc.initialize(plan.initialize);
-      out.threadStart = readThreadStart(await rpc.request(CODEX_METHOD.threadStart, thread));
+      const resume = spec.resume;
+      out.threadStart = readThreadStart(await rpc.request(resume ? CODEX_METHOD.threadResume : CODEX_METHOD.threadStart, resume ? { ...plan.threadResume, threadId: resume.threadId } : thread));
       threadId = out.threadStart.threadId;
       turnId = readTurnStart(await rpc.request(CODEX_METHOD.turnStart, turn(threadId)));
     } catch (err) {
@@ -368,6 +378,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     await sampler;
     rpc.abort('closed');
     toCodex.end();
+    if (spec.closeOnEof) out.exitedOnEof = await exited(proc, KILL_GRACE_MS);
     signalGroup(proc, 'SIGTERM');
     if (!(await exited(proc, KILL_GRACE_MS))) signalGroup(proc, 'SIGKILL');
     await exited(proc, KILL_GRACE_MS);
