@@ -34,7 +34,7 @@ import { ROLE_MARKER, SCRIPT_ROLE, type ModelScript } from '../../../conformance
 import type { ProviderDialect, ProviderObservation, ProviderReply, RecordedRequest } from '../../../conformance/provider-dialect.js';
 import { startScriptedProvider } from '../../../conformance/scripted-provider.js';
 import type { ToolsetV1 } from '../../../vendor/runner-protocol/index.js';
-import { writeCodexHome } from '../codex-home.js';
+import { sandboxDenyPaths, writeCodexHome } from '../codex-home.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from '../codex-git.js';
 import { renderCodexPlan, selfCheckViolations, type CodexPlan } from '../codex-render.js';
 import { CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge, type CodexToolCall } from '../codex-rpc.js';
@@ -185,7 +185,7 @@ function startParams(plan: CodexPlan, spec: CodexSessionSpec): { thread: Obj; tu
 
 /** las rutas que el plan niega en un canario: osReadDenyPaths contra su home y su estado (ver cabecera). */
 export const canaryDenyPaths = (c: CanaryHome, runId: string): string[] =>
-  osReadDenyPaths({ platform: LEGACY_PLATFORM_ID, runId, home: c.home, runnerHome: c.runnerHome, configFile: path.join(c.home, CANARY_RUNNER_CONFIG), env: {} });
+  sandboxDenyPaths(osReadDenyPaths({ platform: LEGACY_PLATFORM_ID, runId, home: c.home, runnerHome: c.runnerHome, configFile: path.join(c.home, CANARY_RUNNER_CONFIG), env: {} }));
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 

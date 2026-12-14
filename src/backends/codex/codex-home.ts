@@ -174,5 +174,9 @@ export function writeCodexHome(dir: string, config: string): string {
   return sha;
 }
 
+/** las rutas negadas que el perfil puede llevar: sin los symlinks (bwrap no monta sobre uno: «Can't mount on symlink
+ *  destination», y todo comando falla). osReadDenyPaths ya trae el destino real de cada uno, que es el que se niega. */
+export const sandboxDenyPaths = (paths: readonly string[]): string[] => paths.filter((p) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() !== true);
+
 /** el hash del config.toml que se escribiría (para el plan, sin tocar disco). */
 export const codexConfigSha256 = (config: string): string => sha256(config);
