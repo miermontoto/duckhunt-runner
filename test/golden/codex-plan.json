@@ -75,6 +75,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -162,6 +169,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -259,6 +273,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -329,6 +350,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -426,6 +454,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -513,6 +548,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "untrusted",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "untrusted",
@@ -612,6 +654,13 @@
         "approvalPolicy": "untrusted",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "untrusted",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -701,6 +750,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -802,6 +858,13 @@
         "approvalPolicy": "untrusted",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "untrusted",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -894,6 +957,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -981,6 +1051,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -1086,6 +1163,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -1173,6 +1257,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -1269,6 +1360,127 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "turnStart": {
+        "threadId": "{{threadId}}",
+        "input": [
+          {
+            "type": "text",
+            "text": "{{prompt}}"
+          }
+        ],
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "dropped": []
+    }
+  },
+  "platform tools served": {
+    "gaps": [],
+    "outcome": {
+      "planned": true
+    },
+    "plan": {
+      "command": "codex",
+      "argv": [
+        "app-server",
+        "--strict-config",
+        "--listen",
+        "stdio://"
+      ],
+      "env": {
+        "inherit": "run",
+        "set": {
+          "CODEX_HOME": "/runner/backends/codex/duckhunt.1"
+        }
+      },
+      "home": {
+        "dir": "/runner/backends/codex/duckhunt.1",
+        "config": "default_permissions = \"duckhunt\"\nweb_search = \"disabled\"\n\n[features]\nhooks = false\nplugins = false\napps = false\nmulti_agent = false\nmulti_agent_v2 = false\nmemories = false\nview_image = false\ndaemon_auto_start = false\nshell_tool = false\n\n[skills.bundled]\nenabled = false\n\n[shell_environment_policy]\ninherit = \"all\"\n\n[projects.\"/w/api\"]\ntrust_level = \"untrusted\"\n\n[permissions.duckhunt.filesystem]\n\"/\" = \"read\"\n\":workspace_roots\" = \"write\"\n\"/runner/backends\" = \"none\"\n\"/runner/run-config\" = \"none\"\n\"/u/.aws\" = \"none\"\n\"/u/.codex\" = \"none\"\n\n[permissions.duckhunt.network]\nenabled = false\n",
+        "configSha256": "88917ae291bd3e03482de71fb675681c3d688742611c7ef54e5326170fceebad"
+      },
+      "profile": {
+        "id": "duckhunt",
+        "filesystem": [
+          [
+            "/",
+            "read"
+          ],
+          [
+            ":workspace_roots",
+            "write"
+          ],
+          [
+            "/runner/backends",
+            "none"
+          ],
+          [
+            "/runner/run-config",
+            "none"
+          ],
+          [
+            "/u/.aws",
+            "none"
+          ],
+          [
+            "/u/.codex",
+            "none"
+          ]
+        ],
+        "network": false
+      },
+      "denyPaths": [
+        "/runner/backends",
+        "/runner/run-config",
+        "/u/.aws",
+        "/u/.codex"
+      ],
+      "gitAdmin": [],
+      "initialize": {
+        "clientInfo": {
+          "name": "duckhunt-runner",
+          "version": "0.0.0-test"
+        },
+        "capabilities": {
+          "experimentalApi": true
+        }
+      },
+      "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user",
+        "dynamicTools": [
+          {
+            "type": "function",
+            "name": "duckhunt-run-reply",
+            "description": "responde",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "body": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -1372,6 +1584,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -1459,6 +1678,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -1560,6 +1786,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -1656,6 +1889,14 @@
         "approvalsReviewer": "user",
         "model": "gpt-5.5-codex"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user",
+        "model": "gpt-5.5-codex"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -1745,6 +1986,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
@@ -1875,6 +2123,13 @@
         "approvalPolicy": "never",
         "approvalsReviewer": "user"
       },
+      "threadResume": {
+        "threadId": "{{threadId}}",
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
       "turnStart": {
         "threadId": "{{threadId}}",
         "input": [
@@ -1962,6 +2217,13 @@
         }
       },
       "threadStart": {
+        "cwd": "/w/api",
+        "permissions": "duckhunt",
+        "approvalPolicy": "never",
+        "approvalsReviewer": "user"
+      },
+      "threadResume": {
+        "threadId": "{{threadId}}",
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",

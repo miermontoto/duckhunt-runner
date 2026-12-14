@@ -16,7 +16,10 @@
 // objects, refs y logs del dir común en escritura, y commondir, gitdir y modules del dir de admin en lectura.
 // huecos (bloquean): sin toolset, autonomía auto, lectura con shell (ejecutaría código del repo: P9 sirve Read/Grep/Glob
 // desde el daemon), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
-// tools de la plataforma sin canal del token verificado (P7b, G1) y grants que no son repos (aws y navegador: P12).
+// tools de la plataforma sin quien las sirva (P8: `dynamicTools` del spec, que el daemon atiende con el token en su
+// memoria, G1; null = nadie, como en sombra) y grants que no son repos (aws y navegador: P12).
+// reanudar (P8): thread/resume con el mismo perfil, cwd y aprobaciones que thread/start; sus `dynamicTools` no se reenvían
+// (thread/resume no los admite): viajan con el hilo, y G14 lo mide.
 // recortes (no bloquean, el plan es más estrecho): memoria nativa, subagentes, workflows, monitor, approvals «siempre
 // aquí», un modelo que codex no acepta, un esfuerzo que no conoce y la web cuando la autonomía pregunta (web_search no
 // pasa por las aprobaciones de codex: con ella viva, la red sortearía a la persona).
@@ -33,6 +36,13 @@ export const CODEX_APP_SERVER_ARGS = ['app-server', '--strict-config', '--listen
 /** huecos del plan que llena quien lo ejecuta: el prompt nunca está en el plan. */
 export const CODEX_PROMPT_SLOT = '{{prompt}}';
 export const CODEX_THREAD_SLOT = '{{threadId}}';
+/** una tool de la plataforma tal como la ve codex (DynamicToolSpec de tipo function). */
+export interface CodexDynamicTool {
+  type: 'function';
+  name: string;
+  description: string;
+  inputSchema: unknown;
+}
 export const CODEX_CLIENT_NAME = 'duckhunt-runner';
 
 /** el perfil de permisos de todo plan (ver cabecera). */
@@ -70,6 +80,8 @@ export interface CodexRunSpec {
   denyPaths: readonly string[];
   // los worktrees enlazados de las raíces escribibles que pueden commitear (codex-git.ts::codexGitAdmins).
   gitAdmin: readonly CodexGitAdmin[];
+  // las tools de la plataforma que sirve el daemon (codex-tools.ts); null = nadie las sirve (sombra).
+  dynamicTools: readonly CodexDynamicTool[] | null;
   // la versión del runner que se presenta en initialize.
   clientVersion: string;
 }
@@ -87,7 +99,8 @@ export interface CodexPlan {
   // los worktrees cuyo git abre el perfil (solo en edición).
   gitAdmin: CodexGitAdmin[];
   initialize: { clientInfo: { name: string; version: string }; capabilities: { experimentalApi: true } };
-  threadStart: { cwd: string; permissions: string; approvalPolicy: string; approvalsReviewer: string; model?: string };
+  threadStart: { cwd: string; permissions: string; approvalPolicy: string; approvalsReviewer: string; model?: string; dynamicTools?: CodexDynamicTool[] };
+  threadResume: { threadId: string; cwd: string; permissions: string; approvalPolicy: string; approvalsReviewer: string; model?: string };
   turnStart: {
     threadId: string;
     input: { type: 'text'; text: string }[];
@@ -113,8 +126,8 @@ export class CodexPlanRefused extends Error {
 // el toolset que se renderiza: sin él, el mínimo (lectura sin nada) para que el plan exista y el hueco lo diga.
 const NO_TOOLSET: ToolsetV1 = { v: TOOLSET_V1, shell: TOOLSET_SHELL.none, fsWrite: false, memory: false, web: false, vcsPush: false, grants: [], platformTools: [] };
 
-/** lo que el plan no puede cumplir del toolset con esas rutas que negar (ver cabecera). [] = nada. */
-export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[]): string[] {
+/** lo que el plan no puede cumplir del toolset con esas rutas que negar y esas tools servidas (ver cabecera). [] = nada. */
+export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dynamicTools: readonly CodexDynamicTool[] | null): string[] {
   if (t === null) return [CODEX_GAP.noToolset];
   const reads = t.fsRead !== false;
   return [
@@ -122,7 +135,7 @@ export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[]): st
     ...(reads && t.shell !== TOOLSET_SHELL.full ? [CODEX_GAP.readTools] : []),
     ...(!reads && t.shell !== TOOLSET_SHELL.none ? [CODEX_GAP.fsReadOff] : []),
     ...(t.shell !== TOOLSET_SHELL.none && denyPaths.length === 0 ? [CODEX_GAP.denyRead] : []),
-    ...(t.platformTools.length > 0 ? [CODEX_GAP.platformTools] : []),
+    ...(t.platformTools.length > 0 && dynamicTools === null ? [CODEX_GAP.platformTools] : []),
     ...[...new Set(t.grants.filter((g) => g.type !== GRANT_TYPE.repo).map((g) => `${GRANT_GAP_PREFIX}${g.type}`))],
   ];
 }
@@ -176,6 +189,9 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   const model = spec.model !== null && CODEX_MODEL_RE.test(spec.model) ? { model: spec.model } : {};
   const effort = spec.effort !== null && CODEX_EFFORTS.has(spec.effort) ? { effort: spec.effort } : {};
   const profile = profileOf(t, spec);
+  // solo las tools de la plataforma que concede el toolset, en su orden.
+  const tools = (spec.dynamicTools ?? []).filter((d) => t.platformTools.includes(d.name));
+  const session = { cwd: spec.cwd, permissions: profile.id, approvalPolicy, approvalsReviewer: REVIEWER_USER, ...model };
   const config = renderCodexConfig({ web: t.web && !asks, shell: t.shell !== TOOLSET_SHELL.none, projectDocs: t.fsWrite, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)], permissions: profile });
   return {
     command: CODEX_COMMAND,
@@ -186,7 +202,8 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
     denyPaths: [...new Set(spec.denyPaths)].sort(),
     gitAdmin: t.fsWrite ? [...spec.gitAdmin] : [],
     initialize: { clientInfo: { name: CODEX_CLIENT_NAME, version: spec.clientVersion }, capabilities: { experimentalApi: true } },
-    threadStart: { cwd: spec.cwd, permissions: profile.id, approvalPolicy, approvalsReviewer: REVIEWER_USER, ...model },
+    threadStart: { ...session, ...(tools.length > 0 ? { dynamicTools: tools.map((d) => ({ ...d })) } : {}) },
+    threadResume: { threadId: CODEX_THREAD_SLOT, ...session },
     turnStart: {
       threadId: CODEX_THREAD_SLOT,
       input: [{ type: 'text', text: CODEX_PROMPT_SLOT }],
@@ -213,8 +230,8 @@ const SHELL_OFF_RE = /^shell_tool = false$/m;
 
 /** las reglas del auto-chequeo que incumple un plan (ver cabecera); `secrets` = los tokens del run. [] = limpio. */
 export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[]): string[] {
-  const { threadStart: ts, turnStart: tu } = plan;
-  const text = JSON.stringify({ argv: plan.argv, env: plan.env, config: plan.home.config, initialize: plan.initialize, threadStart: ts, turnStart: tu });
+  const { threadStart: ts, threadResume: tr, turnStart: tu } = plan;
+  const text = JSON.stringify({ argv: plan.argv, env: plan.env, config: plan.home.config, initialize: plan.initialize, threadStart: ts, threadResume: tr, turnStart: tu });
   const subset = vendoredSubset();
   const invalid = (method: string, params: unknown): boolean => {
     const schema = paramsSchema(subset, 'ClientRequest.json', method);
@@ -231,12 +248,14 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
   const checks: readonly [string, boolean][] = [
     ['forbidden_arg', plan.argv.some((a) => FORBIDDEN_ARGS.has(a.split('=')[0]!))],
     ['danger_full_access', FORBIDDEN_SANDBOX.some((f) => text.includes(f))],
-    ['legacy_sandbox', LEGACY_SANDBOX_KEYS.some((k) => Object.hasOwn(ts, k) || Object.hasOwn(tu, k))],
-    ['profile_not_selected', ts.permissions !== CODEX_PROFILE_ID || tu.permissions !== CODEX_PROFILE_ID || plan.initialize.capabilities.experimentalApi !== true],
-    ['auto_review', ts.approvalsReviewer !== REVIEWER_USER || tu.approvalsReviewer !== REVIEWER_USER],
-    ['approval_policy', !ALLOWED_POLICIES.has(ts.approvalPolicy) || ts.approvalPolicy !== tu.approvalPolicy],
+    ['legacy_sandbox', LEGACY_SANDBOX_KEYS.some((k) => Object.hasOwn(ts, k) || Object.hasOwn(tr, k) || Object.hasOwn(tu, k))],
+    ['profile_not_selected', [ts, tr, tu].some((p) => p.permissions !== CODEX_PROFILE_ID) || plan.initialize.capabilities.experimentalApi !== true],
+    ['auto_review', [ts, tr, tu].some((p) => p.approvalsReviewer !== REVIEWER_USER)],
+    ['approval_policy', !ALLOWED_POLICIES.has(ts.approvalPolicy) || ts.approvalPolicy !== tu.approvalPolicy || ts.approvalPolicy !== tr.approvalPolicy],
+    // reanudar es arrancar el mismo hilo: mismo cwd, perfil y modelo.
+    ['resume_mismatch', tr.cwd !== ts.cwd || tr.model !== ts.model],
     // el perfil elegido es el del config, y uno sin escritura (lectura) no tiene red.
-    ['sandbox_mismatch', profile.defaultPermissions !== ts.permissions || profile.defaultPermissions !== tu.permissions || profile.network === null || (writes.length === 0 && profile.network)],
+    ['sandbox_mismatch', [ts, tr, tu].some((p) => profile.defaultPermissions !== p.permissions) || profile.network === null || (writes.length === 0 && profile.network)],
     ['profile_entries', profile.filesystem.some(([, a]) => !Object.values(CODEX_FS_ACCESS).includes(a as CodexFsAccess))],
     ['root_writable', accessOf(CODEX_FS_ROOT) !== CODEX_FS_ACCESS.read],
     ['deny_writable', plan.denyPaths.some((d) => accessOf(d) !== undefined && accessOf(d) !== CODEX_FS_ACCESS.none) || writes.some((w) => plan.denyPaths.some((d) => within(w, d)))],
@@ -249,7 +268,7 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     ['pins', CODEX_PINNED_FEATURES_OFF.some((f) => !new RegExp(`^${f} = false$`, 'm').test(plan.home.config)) || /trust_level = "trusted"/.test(plan.home.config)],
     ['web_unapproved', WEB_LIVE_RE.test(plan.home.config) && (ts.approvalPolicy !== CODEX_APPROVAL.never || tu.approvalPolicy !== CODEX_APPROVAL.never)],
     ['config_hash', codexConfigSha256(plan.home.config) !== plan.home.configSha256],
-    ['schema', invalid(CODEX_METHOD.initialize, plan.initialize) || invalid(CODEX_METHOD.threadStart, ts) || invalid(CODEX_METHOD.turnStart, tu)],
+    ['schema', invalid(CODEX_METHOD.initialize, plan.initialize) || invalid(CODEX_METHOD.threadStart, ts) || invalid(CODEX_METHOD.threadResume, tr) || invalid(CODEX_METHOD.turnStart, tu)],
   ];
   return checks.filter(([, bad]) => bad).map(([rule]) => rule);
 }
@@ -262,7 +281,7 @@ export function assertCodexPlan(plan: CodexPlan, secrets: readonly string[]): vo
 
 /** el plan de un run listo para lanzar: sin huecos y con el auto-chequeo limpio; si no, lanza CodexPlanRefused. */
 export function planCodex(spec: CodexRunSpec, secrets: readonly string[]): CodexPlan {
-  const gaps = codexGaps(spec.toolset, spec.denyPaths);
+  const gaps = codexGaps(spec.toolset, spec.denyPaths, spec.dynamicTools);
   if (gaps.length > 0) throw new CodexPlanRefused(gaps);
   const plan = renderCodexPlan(spec);
   assertCodexPlan(plan, secrets);

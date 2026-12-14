@@ -142,6 +142,7 @@ export async function launchClaudeProbe(job: ProbeJob, signal: AbortSignal): Pro
   const cwd = inRepo ? c.repo : c.scratch;
   const spec: SegmentSpec = {
     claim,
+    toolset: null,
     res: probeRun(cwd, inRepo),
     resourceMcp: NO_MCP,
     lease: new RunLease(claim.run.id),

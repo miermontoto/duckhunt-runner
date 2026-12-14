@@ -1,31 +1,52 @@
-// codex detrás del seam (t#440 P7a), SOLO en sombra: nunca corre un run. con `defaults.backends.codex.mode: "shadow"`,
-// por cada segmento que ejecuta otro driver construye lo que le mandaría a codex (codex-render.ts), pasa la guarda de
-// esquema del binario instalado (codex-schema-guard.ts, una vez por binario) y el auto-chequeo, y devuelve un veredicto
-// para la auditoría local: `planned`, `gap:<motivos>` o `unsupported:<motivo>`, con el hash del plan y lo que recortaría.
+// codex detrás del seam (t#440): en sombra (P7a) y, con `defaults.backends.codex.mode: "on"`, de verdad (P8: las
+// conversaciones de edición atendidas). con `shadow`, por cada segmento que ejecuta otro driver construye lo que le
+// mandaría a codex (codex-render.ts), pasa la guarda de esquema del binario instalado y el auto-chequeo, y devuelve un
+// veredicto para la auditoría local. con `on`, además se anuncia como backend del claim y corre los runs que el server
+// le manda (`run.backend: codex`).
 // decisiones:
-// - no es un backend reclamable: `enabled()` es false con cualquier config, así que no se anuncia (el cable no cambia) y un
-//   claim con `run.backend: codex` falla neutral como hoy. prepare/run lanzan: llegar ahí sería un fallo del daemon.
-// - en sombra no toca disco: el home se calcula (ruta y config con su hash) pero no se escribe; sin auth (decisión 6).
-// - las rutas que el perfil niega salen por segmento de secret-paths.ts::osReadDenyPaths (solo lee el disco), las mismas
-//   fuentes que el deny de claude.
-// - sin el modo, ni siquiera busca el binario: un daemon sin codex no lo ejecuta nunca.
-// - el veredicto no lleva el prompt, el plan, rutas ni tokens: códigos fijos, la versión y un sha256.
-// - nunca lanza: un fallo inesperado es `unsupported:internal` y se dice en el log.
-// non-goals (P7b/P8): lanzar el app-server, las sondas G1-G13 contra el cli real, la auth enlazada y el puente de
-// aprobaciones con la plataforma.
+// - solo se anuncia (enabled) con el binario verificado: su esquema en CODEX_VERIFIED (codex-schema-guard.ts) y un
+//   registro de `backends verify codex` para ESE binario y arnés con las puertas de las atestaciones base en PASS
+//   (codex-attest.ts). lo que no se demostró no se anuncia: el server lo ve como «sin soporte».
+// - el estado del binario se calcula al detectar y se recalcula, en segundo plano, cuando cambia (ruta real, tamaño y
+//   mtime): mientras tanto no se anuncia (falla cerrado).
+// - capabilities de P8: prompt, autonomía (manual y bypass; auto es un hueco del plan), multi-repo y sus cambios. sin
+//   shell de lectura, memoria, modelo, esfuerzo, volver atrás, subagentes, hablar en vivo, aws ni navegador.
+// - por segmento (prepare): el plan (planCodex, que lanza ante cualquier hueco o regla), el home de la conversación
+//   reescrito y verificado, la auth enlazada (decisión 6: el auth.json del home es un symlink al de la persona, si lo
+//   tiene; nunca una copia), el git de los worktrees enlazados (G13) y las tools de la plataforma listadas con el token
+//   del claim, que se queda en el daemon (G1). el home se conserva entre segmentos (el hilo se reanuda en él).
+// - el puente de aprobaciones (manual) pregunta a la plataforma con askPermission, como la tool de permisos de claude:
+//   un comando como Bash, un cambio de ficheros como Write o Edit; sin bloque de permisos en el claim, declina.
+// - un hilo que no se puede reanudar (otro home, borrado) se reintenta una vez desde cero con el prompt de respaldo.
+// - el veredicto de la sombra no lleva el prompt, el plan, rutas ni tokens; la sombra nunca lanza.
+// non-goals: el GC de los homes por conversación (home-gc, P8b), hablar en vivo, volver atrás, catálogos (P12).
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { resolveOnPath } from '../../conformance/cli-binary.js';
+import os from 'node:os';
+import path from 'node:path';
+import type { AttemptFacts } from '../../audit.js';
+import { resolveOnPath, binarySha256 } from '../../conformance/cli-binary.js';
+import { hostOs } from '../../conformance/conformance-cache.js';
+import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
+import { ptraceScope } from '../../ptrace-scope.js';
 import { osReadDenyPaths } from '../../secret-paths.js';
-import { RUNNER_BACKEND } from '../../vendor/runner-protocol/index.js';
+import type { StatusReport } from '../../status-report.js';
+import { RUN_CLASS_ATTESTATIONS, RUN_CLASS, RUNNER_BACKEND, RUNNER_CAPABILITY, type BackendAttestationClaim, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, ShadowInput, ShadowVerdict } from '../agent-driver.js';
-import { codexGitAdmins } from './codex-git.js';
-import { codexHomePath } from './codex-home.js';
+import { spawnAgent } from '../spawn-agent.js';
+import { codexAttestations, codexDriverReady } from './codex-attest.js';
+import { unwrapCommand } from './codex-feed.js';
+import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
+import { codexHomePath, writeCodexHome } from './codex-home.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
-import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexRunSpec } from './codex-render.js';
+import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
+import type { CodexApprovalBridge } from './codex-rpc.js';
 import { codexSchemaGuard, type CodexGuard } from './codex-schema-guard.js';
+import { CODEX_TURN_STATUS, CodexSegment, type CodexSegmentResult } from './codex-session.js';
+import { CodexPlatformTools } from './codex-tools.js';
+import { readVerifyCache, verifyHarnessId, verifyKey, type CodexVerifyRecord } from './verify/codex-verify.js';
 
 /** los resultados de una sombra. */
 export const CODEX_SHADOW_OUTCOME = {
@@ -36,54 +57,225 @@ export const CODEX_SHADOW_OUTCOME = {
 const INTERNAL = 'internal';
 const TOKEN_IN_ENV = 'token_in_env';
 const UNKNOWN_CLIENT_VERSION = '0.0.0';
+/** el fichero de auth de codex (en su home y en el de la persona). */
+export const CODEX_AUTH_FILE = 'auth.json';
+const USER_CODEX_DIR = '.codex';
+// lo que se anuncia en P8 (ver cabecera).
+const CODEX_CAPABILITIES = [RUNNER_CAPABILITY.prompt, RUNNER_CAPABILITY.autonomy, RUNNER_CAPABILITY.autonomyBypass, RUNNER_CAPABILITY.multiRepo, RUNNER_CAPABILITY.extraRepoChanges] as const;
+// las tool calls de un cambio de ficheros que crea uno nuevo.
+const ADD_KIND = 'add';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
-/** codex en sombra (ver cabecera). */
+/** lo que se sabe del codex instalado: su clave (ruta real, tamaño, mtime), la guarda y el registro de verify. */
+interface CodexBinaryState {
+  key: string;
+  guard: CodexGuard;
+  record: CodexVerifyRecord | null;
+}
+
+/** lo que prepare deja para run. */
+interface CodexPrepared extends PreparedSegment {
+  plan: CodexPlan;
+  // las tools de la plataforma que sirve el daemon (el reintento desde cero usa las mismas).
+  tools: CodexPlatformTools | null;
+}
+
+// la clave de un binario (ver cabecera); null sin codex en el PATH.
+function binaryKey(): { bin: string; key: string } | null {
+  const bin = resolveOnPath(CODEX_COMMAND, process.env);
+  if (bin === null) return null;
+  const real = fs.realpathSync(bin);
+  const st = fs.statSync(real);
+  return { bin: real, key: `${real}:${st.size}:${st.mtimeMs}` };
+}
+
+/** codex como driver (ver cabecera). `backends` lee `defaults.backends` de la config en cada llamada. */
 export class CodexDriver implements AgentDriver {
   readonly id = RUNNER_BACKEND.codex;
   readonly command = CODEX_COMMAND;
-  private detected: string | null = null;
-  // la guarda de cada binario (ruta real + tamaño + mtime): un codex actualizado se vuelve a comprobar.
-  private readonly guards = new Map<string, Promise<CodexGuard>>();
+  private state: CodexBinaryState | null = null;
+  private refreshing: Promise<void> | null = null;
   private readonly warned = new Set<string>();
 
-  /** la versión que dio la última guarda (null hasta la primera sombra). */
+  constructor(private readonly backends: () => unknown = () => undefined) {}
+
+  /** la versión que dio la última guarda (null hasta la primera). */
   get version(): string | null {
-    return this.detected;
+    return this.state?.guard.version ?? null;
   }
 
-  // sin el modo no se busca el binario (ver cabecera).
-  async detect(): Promise<void> {}
+  // el modo de la config (la del daemon, o la que trae la sombra).
+  private mode(backends: unknown = this.backends()): string {
+    const { mode, warning } = codexModeOf(backends);
+    if (warning !== null) this.warnOnce(warning);
+    return mode;
+  }
+
+  // sin modo no se busca el binario: un daemon sin codex no lo ejecuta nunca.
+  async detect(): Promise<void> {
+    if (this.mode() !== CODEX_MODE.off) await this.refresh();
+  }
 
   start(): void {}
 
-  capabilities(_facts: HostFacts): string[] {
-    return [];
+  // recalcula el estado del binario instalado (guarda y registro de verify).
+  private refresh(): Promise<void> {
+    if (this.refreshing !== null) return this.refreshing;
+    this.refreshing = (async () => {
+      try {
+        const found = binaryKey();
+        if (found === null) {
+          this.state = { key: '', guard: await codexSchemaGuard(null), record: null };
+          return;
+        }
+        const guard = await codexSchemaGuard(found.bin);
+        const record = guard.ok ? readVerifyCache(verifyKey(guard.version, await binarySha256(found.bin), hostOs(), verifyHarnessId())) : null;
+        this.state = { key: found.key, guard, record };
+      } catch (err) {
+        console.error(`[runner] codex: no se pudo comprobar el binario: ${(err as Error).message}`);
+        this.state = null;
+      } finally {
+        this.refreshing = null;
+      }
+    })();
+    return this.refreshing;
   }
 
-  // P7a: nunca reclamable, ni en sombra.
+  // el estado si sigue siendo el del binario instalado; si cambió, lo recalcula en segundo plano y no vale.
+  private current(): CodexBinaryState | null {
+    let key: string;
+    try {
+      key = binaryKey()?.key ?? '';
+    } catch {
+      key = '';
+    }
+    if (this.state !== null && this.state.key === key) return this.state;
+    void this.refresh();
+    return null;
+  }
+
+  /** las atestaciones de este binario (codex-attest.ts). */
+  attestations(_facts?: HostFacts): readonly BackendAttestationClaim[] {
+    const s = this.current();
+    return s !== null && s.guard.ok ? codexAttestations(s.record, ptraceScope()) : [];
+  }
+
+  // corre runs: modo on, binario verificado (con las puertas del driver) y las atestaciones de toda clase (las base).
   enabled(): boolean {
-    return false;
+    if (this.mode() !== CODEX_MODE.on || !codexDriverReady(this.current()?.record ?? null)) return false;
+    const attested = new Set(this.attestations().map((a) => a.id));
+    return RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].every((a) => attested.has(a));
   }
 
-  prepare(_spec: SegmentSpec): PreparedSegment {
-    throw new Error('codex solo corre en sombra: no prepara segmentos');
+  capabilities(_facts: HostFacts): string[] {
+    return this.enabled() ? [...CODEX_CAPABILITIES] : [];
   }
 
-  run(_spec: SegmentSpec, _prepared: PreparedSegment, _io: SegmentIo): Promise<SegmentOutcome> {
-    return Promise.reject(new Error('codex solo corre en sombra: no lanza segmentos'));
+  async prepare(spec: SegmentSpec): Promise<CodexPrepared> {
+    const { claim, res } = spec;
+    const toolset = spec.toolset;
+    if (toolset === null) throw new CodexPlanRefused(['no_toolset']);
+    const platformTools = toolset.platformTools.length > 0 ? await CodexPlatformTools.open([claim.mcp, ...(claim.extraMcp ?? [])], toolset.platformTools) : null;
+    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? []);
+    const plan = planCodex(runSpec, this.secretsOf(spec));
+    writeCodexHome(plan.home.dir, plan.home.config);
+    linkAuth(plan.home.dir);
+    plan.gitAdmin.forEach(ensureCodexGitAdmin);
+    return { plan, tools: platformTools, dispose: () => undefined };
+  }
+
+  // uno o dos intentos: un hilo que no se reanuda → uno nuevo con el prompt de respaldo.
+  async run(spec: SegmentSpec, prepared: PreparedSegment, io: SegmentIo): Promise<SegmentOutcome> {
+    const { claim } = spec;
+    const resume = claim.run.sessionId;
+    let attempt = await this.attempt(spec, prepared as CodexPrepared, io, claim.prompt, resume);
+    let resumed: boolean | undefined = resume ? true : undefined;
+    if (resume && attempt.result.resumeFailed && claim.fallbackPrompt) {
+      console.log(`${io.log} run ${claim.run.id}: el hilo ${resume} no se pudo reanudar`);
+      io.note('el hilo anterior de codex no se pudo reanudar en este runner: reintento desde cero');
+      attempt = await this.attempt(spec, prepared as CodexPrepared, io, claim.fallbackPrompt, null);
+      resumed = false;
+    }
+    const { result } = attempt;
+    return {
+      report: codexReport(attempt, resumed),
+      facts: { killedBy: attempt.killedBy, exitCode: attempt.exitCode, isError: result.turnStatus !== CODEX_TURN_STATUS.completed, subtype: result.turnStatus } satisfies AttemptFacts,
+      toolsByName: result.toolsByName,
+      commands: () => null,
+    };
+  }
+
+  // un intento: codex app-server en su grupo, con su sesión json-rpc.
+  private async attempt(spec: SegmentSpec, prepared: CodexPrepared, io: SegmentIo, prompt: string, resumeThreadId: string | null): Promise<CodexAttempt> {
+    const { claim, res } = spec;
+    const { plan } = prepared;
+    const session = new CodexSegment({
+      plan,
+      prompt,
+      resumeThreadId,
+      bridge: this.bridgeOf(spec),
+      tools: prepared.tools?.handler,
+      ctx: io.ctx,
+      feed: io.feed,
+      log: `${io.log} run ${claim.run.id}:`,
+    });
+    const exit = await spawnAgent(
+      { command: this.command, args: plan.argv, cwd: res.cwd.dir, env: { ...res.env, ...plan.env.set }, stdin: true, timeoutMs: claim.timeoutMs },
+      spec.lease,
+      { log: io.log, runId: claim.run.id, verboseLog: io.verboseLog, workdir: res.note, progress: (n, extra) => io.progress(n, extra), toolCallsAt: () => io.turnBase().toolCalls },
+      (stdin) => session.open(stdin),
+    );
+    return { ...exit, result: session.result };
+  }
+
+  // las aprobaciones (autonomía manual) a la plataforma, como la tool de permisos de claude (ver cabecera).
+  private bridgeOf(spec: SegmentSpec): CodexApprovalBridge {
+    const p = spec.claim.permissions;
+    const segment = spec.claim.run.segment;
+    if (!p || segment === null) return async () => false;
+    const cfg = { url: p.url, token: spec.claim.mcp.token, segment, ttlMs: p.ttlMs, waitMs: p.waitMs };
+    const killed = new AbortController();
+    void spec.lease.killed.then(() => killed.abort());
+    return async (a) => {
+      const call =
+        a.kind === 'command'
+          ? { tool_name: 'Bash', input: { command: unwrapCommand(a.command ?? ''), cwd: a.cwd }, tool_use_id: a.itemId }
+          : { tool_name: a.changes?.every((c) => c.kind === ADD_KIND) ? 'Write' : 'Edit', input: { file_path: a.paths?.[0] ?? '', paths: a.paths ?? [] }, tool_use_id: a.itemId };
+      const answer = await askPermission(call, cfg, PERMISSION_TIMING, killed.signal);
+      return answer.behavior === 'allow';
+    };
+  }
+
+  // los tokens que nunca pueden aparecer en el plan.
+  private secretsOf(spec: SegmentSpec): string[] {
+    return [spec.claim.mcp, ...(spec.claim.extraMcp ?? [])].map((m) => m.token).filter((t) => t.length > 0);
+  }
+
+  private specOf(platform: string, runId: string, model: string | null, effort: string | null, cwd: string, addDirs: readonly { dir: string; readOnly: boolean }[], toolset: ToolsetV1 | null, dynamicTools: readonly CodexDynamicTool[] | null): CodexRunSpec {
+    return {
+      toolset,
+      model,
+      effort,
+      cwd,
+      addDirs: addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
+      home: codexHomePath(platform, runId),
+      denyPaths: osReadDenyPaths({ platform, runId }),
+      gitAdmin: codexGitAdmins([cwd, ...addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
+      dynamicTools,
+      clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
+    };
   }
 
   async shadow(input: ShadowInput): Promise<ShadowVerdict | null> {
-    const { mode, warning } = codexModeOf(input.backends);
-    if (warning !== null) this.warnOnce(warning);
-    if (mode !== CODEX_MODE.shadow) return null;
+    if (this.mode(input.backends) !== CODEX_MODE.shadow) return null;
     try {
-      const guard = await this.guard();
-      this.detected = guard.version;
+      if (this.current() === null) await this.refresh();
+      const guard = this.state?.guard ?? (await codexSchemaGuard(null));
       if (!guard.ok) return this.verdict(guard.version, `${CODEX_SHADOW_OUTCOME.unsupported}:${guard.reason}`, null, []);
-      const spec = this.specOf(input);
+      const { run } = input.claim;
+      // en sombra nadie sirve las tools de la plataforma (no hay sesión que las pida).
+      const spec = this.specOf(input.platform, run.id, run.model, run.effort, input.cwd, input.addDirs, input.toolset, null);
       const secrets = [input.claim.mcp, ...(input.claim.extraMcp ?? [])].map((m) => m.token).filter((t) => t.length > 0);
       const leaks = Object.values(input.env).some((v) => typeof v === 'string' && secrets.some((s) => v.includes(s))) ? [TOKEN_IN_ENV] : [];
       try {
@@ -96,41 +288,12 @@ export class CodexDriver implements AgentDriver {
       }
     } catch (err) {
       console.error(`[runner] codex en sombra, run ${input.claim.run.id}: ${(err as Error).message}`);
-      return this.verdict(this.detected, `${CODEX_SHADOW_OUTCOME.unsupported}:${INTERNAL}`, null, []);
+      return this.verdict(this.version, `${CODEX_SHADOW_OUTCOME.unsupported}:${INTERNAL}`, null, []);
     }
-  }
-
-  private specOf(input: ShadowInput): CodexRunSpec {
-    const { run } = input.claim;
-    return {
-      toolset: input.toolset,
-      model: run.model,
-      effort: run.effort,
-      cwd: input.cwd,
-      addDirs: input.addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
-      home: codexHomePath(input.platform, run.id),
-      denyPaths: osReadDenyPaths({ platform: input.platform, runId: run.id }),
-      gitAdmin: codexGitAdmins([input.cwd, ...input.addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
-      clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
-    };
   }
 
   private verdict(version: string | null, outcome: string, planSha256: string | null, dropped: string[]): ShadowVerdict {
     return { backend: this.id, version, outcome, planSha256, dropped };
-  }
-
-  // la guarda del codex del PATH, una vez por binario.
-  private guard(): Promise<CodexGuard> {
-    const bin = resolveOnPath(CODEX_COMMAND, process.env);
-    if (bin === null) return codexSchemaGuard(null);
-    const real = fs.realpathSync(bin);
-    const st = fs.statSync(real);
-    const key = `${real}:${st.size}:${st.mtimeMs}`;
-    const known = this.guards.get(key);
-    if (known) return known;
-    const fresh = codexSchemaGuard(real);
-    this.guards.set(key, fresh);
-    return fresh;
   }
 
   private warnOnce(text: string): void {
@@ -138,4 +301,44 @@ export class CodexDriver implements AgentDriver {
     this.warned.add(text);
     console.warn(`[runner] ${text}`);
   }
+}
+
+/** un intento de codex: cómo salió el proceso y lo que dejó la sesión. */
+interface CodexAttempt {
+  exitCode: number | null;
+  killedBy: 'cancel' | 'timeout' | 'shutdown' | null;
+  stderrTail: string;
+  result: CodexSegmentResult;
+}
+
+// el auth.json del home como symlink al de la persona (decisión 6), si lo tiene; nunca una copia.
+function linkAuth(home: string): void {
+  const userHome = process.env.CODEX_HOME && path.isAbsolute(process.env.CODEX_HOME) ? process.env.CODEX_HOME : path.join(os.homedir(), USER_CODEX_DIR);
+  const target = path.join(userHome, CODEX_AUTH_FILE);
+  const link = path.join(home, CODEX_AUTH_FILE);
+  if (path.resolve(userHome) === path.resolve(home) || !fs.existsSync(target)) return;
+  const current = fs.lstatSync(link, { throwIfNoEntry: false });
+  if (current?.isSymbolicLink() && fs.readlinkSync(link) === target) return;
+  if (current !== undefined) fs.rmSync(link, { force: true });
+  fs.symlinkSync(target, link);
+}
+
+/** el body de /status de un intento de codex (ver cabecera): sin coste (desconocido, nunca 0). */
+export function codexReport(a: CodexAttempt, resumed: boolean | undefined): StatusReport {
+  const r = a.result;
+  const base: StatusReport = {
+    status: 'failed',
+    toolCalls: r.toolCalls,
+    ...(r.threadId ? { sessionId: r.threadId } : {}),
+    ...(r.model ? { model: r.model } : {}),
+    ...(resumed !== undefined ? { resumed } : {}),
+    ...(r.context ? { context: r.context } : {}),
+    ...(a.stderrTail ? { stderrTail: a.stderrTail } : {}),
+  };
+  if (a.killedBy === 'cancel') return { ...base, status: 'canceled', error: 'cancelado desde el server' };
+  if (a.killedBy === 'timeout') return { ...base, error: 'timeout: el run superó el tiempo máximo' };
+  if (a.killedBy === 'shutdown') return { ...base, error: 'el daemon se detuvo durante el run' };
+  if (r.turnStatus === CODEX_TURN_STATUS.completed) return { ...base, status: 'done', ...(r.text ? { result: r.text } : {}) };
+  const why = r.error ?? (r.turnStatus === CODEX_TURN_STATUS.failed ? `codex terminó el turno con error${r.turnError ? `: ${r.turnError}` : ''}` : r.turnStatus === CODEX_TURN_STATUS.interrupted ? 'codex interrumpió el turno' : `codex terminó sin cerrar el turno (exit code ${a.exitCode})`);
+  return { ...base, error: why };
 }

@@ -214,18 +214,19 @@ test('sin codex en el PATH: unsupported:not_installed, el run sigue', async (t) 
 test('un modo inválido: apagado con un aviso, sin línea shadow y sin llamar a codex', async (t) => {
   const warn = t.mock.method(console, 'warn', () => {});
   const before = codexCalls().length;
-  await runCase(t, 'invalid', { backends: { codex: { mode: 'on' } } } as unknown as RunnerDefaults, 0);
+  await runCase(t, 'invalid', { backends: { codex: { mode: 'yolo' } } } as unknown as RunnerDefaults, 0);
   assert.equal(shadowLines().length, 0);
   assert.equal(codexCalls().length, before);
   assert.ok(warn.mock.calls.some((c) => String(c.arguments[0]).includes('defaults.backends')));
 });
 
-test('codexModeOf: solo { codex: { mode: "shadow" } } enciende la sombra', () => {
+test('codexModeOf: solo { codex: { mode: "shadow" | "on" } } lo enciende', () => {
   assert.deepEqual(codexModeOf(undefined), { mode: 'off', warning: null });
   assert.deepEqual(codexModeOf({}), { mode: 'off', warning: null });
   assert.deepEqual(codexModeOf({ codex: {} }), { mode: 'off', warning: null });
   assert.deepEqual(codexModeOf({ codex: { mode: 'shadow' } }), { mode: 'shadow', warning: null });
-  for (const bad of [{ codex: { mode: 'on' } }, { codex: { mode: 'shadow', auth: 'x' } }, { codex: 'shadow' }, { opencode: {} }, 'shadow', []]) {
+  assert.deepEqual(codexModeOf({ codex: { mode: 'on' } }), { mode: 'on', warning: null });
+  for (const bad of [{ codex: { mode: 'yolo' } }, { codex: { mode: 'shadow', auth: 'x' } }, { codex: 'shadow' }, { opencode: {} }, 'shadow', []]) {
     const got = codexModeOf(bad);
     assert.equal(got.mode, 'off', JSON.stringify(bad));
     assert.match(got.warning ?? '', /defaults\.backends/);
