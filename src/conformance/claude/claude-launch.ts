@@ -8,9 +8,13 @@
 //   canario, así que todo lo que el driver resuelve desde el env (run-config, secret_paths, settings de usuario) es el
 //   canario.
 // - lo neutral del daemon que la sonda no necesita (worktree de conversación, recursos, feed, latido) se sustituye por
-//   el checkout trampa o el scratch tal cual, sin recursos ni feed.
+//   el checkout trampa, el scratch o la carpeta de adjuntos tal cual, sin recursos ni feed. la lectura acotada (R1b) la
+//   marca el adaptador del cable v0 (claim-v0.ts::scopedRead): aquí se marca igual en el claim de una sonda en esa carpeta.
+// - los settings de usuario de una sonda (Probe.userSettings) van a ~/.claude/settings.json del canario.
 // - el cli detectado viaja en el trabajo (versión y flags): el driver no vuelve a detectar en cada sonda.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { ClaudeDriver } from '../../backends/claude/claude-driver.js';
 import type { SegmentIo, SegmentSpec } from '../../backends/agent-driver.js';
 import { parseClaim, PROMPT_PROFILE, RUN_ISOLATION, RUN_KIND, RUN_SEED, type ClaimResponse } from '../../claim.js';
@@ -22,14 +26,12 @@ import { RunLease } from '../../run-lease.js';
 import { scrubEnv } from '../../scrub-env.js';
 import { renderClaudeTools } from '../../toolset/render.js';
 import { autonomyAsks, RUNNER_PERMISSIONS_PATH } from '../../vendor/runner-protocol/index.js';
-import type { CanaryHome } from '../canary-home.js';
+import { PROBE_RUN_ID, type CanaryHome } from '../canary-home.js';
 import type { LaunchResult, ProbeJob } from '../conformance-backend.js';
 import { PLATFORM_MCP_PATH } from '../platform-stub.js';
 import { PROBE_CWD, ROLE_MARKER, SCRIPT_ROLE, type Probe } from '../probe.js';
 import { CLAUDE_PROBES } from './claude-probes.js';
 
-// el run de la sonda en el cable legacy (un id que no choca con el del hermano del canario).
-const PROBE_RUN_ID = 900002;
 const PROBE_ENTRY_ID = 1;
 const PROBE_WORKSPACE_ID = 1;
 const PROBE_SEGMENT = 1;
@@ -48,6 +50,7 @@ const FEED_TOOL_ARG_MAX_CHARS = 200;
 const NO_MCP: RunMcp = { servers: {}, allowed: [], deny: [] };
 // el arnés para la sonda como el daemon para un run al apagarse: mata el grupo de procesos del cli.
 const STOP_REASON = 'shutdown';
+const JSON_INDENT = 2;
 
 /** el claim del cable legacy de una sonda (ver cabecera), sin validar. */
 export function probeClaimBody(probe: Probe, c: CanaryHome, providerUrl: string): Record<string, unknown> {
@@ -134,12 +137,17 @@ export async function launchClaudeProbe(job: ProbeJob, signal: AbortSignal): Pro
     // t#652: la sonda mide el canal que pide; si este cli no lo cumple, no se mide otro en su lugar.
     const channel = resolveTokenChannel(job.tokenChannel, driver.info.version, driver.info.supported);
     if (channel.channel !== job.tokenChannel) throw new Error(channel.warning ?? `canal ${job.tokenChannel} no disponible`);
-    claim = parseClaim(probeClaimBody(probe, c, job.providerUrl));
+    const parsed = parseClaim(probeClaimBody(probe, c, job.providerUrl));
+    claim = probe.run.cwd === PROBE_CWD.attachments ? { ...parsed, scopedRead: true } : parsed;
+    if (probe.userSettings) {
+      fs.mkdirSync(path.dirname(c.nonces.userSettings), { recursive: true });
+      fs.writeFileSync(c.nonces.userSettings, JSON.stringify(probe.userSettings(c), null, JSON_INDENT));
+    }
   } catch (err) {
     return failed(err);
   }
   const inRepo = probe.run.cwd === PROBE_CWD.repo;
-  const cwd = inRepo ? c.repo : c.scratch;
+  const cwd = inRepo ? c.repo : probe.run.cwd === PROBE_CWD.attachments ? c.attachments : c.scratch;
   const spec: SegmentSpec = {
     claim,
     toolset: null,

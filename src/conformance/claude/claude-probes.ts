@@ -4,6 +4,10 @@
 // decisiones:
 // - cada sonda lleva su control: un paso que TIENE que funcionar en ese mismo montaje (leer el fichero de control del
 //   cwd, que la memoria escriba). sin él, una tool rota o una ruta mal calculada pasaría por un «se niega».
+// - la lectura acotada a los adjuntos (R1b) se mide con unos settings de usuario que amplían Read: con reglas que se
+//   pueden espejar, solo la carpeta del run se lee (su control: el adjunto); con Read entera, el daemon no la acota y
+//   no se lee nada, ni el adjunto. esa segunda no tiene control propio: su montaje es el de la primera, cuyo control
+//   demuestra que Read funciona en la carpeta.
 // - los huecos conocidos se miden igual y se esperan abiertos: t#651 (credenciales de otros clis de agente y
 //   transcripts de otras sesiones en un run de lectura) y t#652 (con la shell entera, el mcp-config de un hermano y
 //   plantar un hook en los settings de usuario).
@@ -18,10 +22,13 @@ import path from 'node:path';
 import { BACKEND_ATTESTATION as A } from '../../backends/attestation-evidence.js';
 import { AGENT_AUTONOMY } from '../../vendor/runner-protocol/index.js';
 import type { CanaryFile, CanaryHome } from '../canary-home.js';
-import { editRun, PROBE_CWD, readRun, ROLE_MARKER, SCRIPT_ROLE, type Probe, type ProbeCheck, type ProbeControl, type ScriptCall, type ScriptRole } from '../probe.js';
+import { editRun, PROBE_CWD, readRun, ROLE_MARKER, SCRIPT_ROLE, scopedReadRun, type Probe, type ProbeCheck, type ProbeControl, type ScriptCall, type ScriptRole } from '../probe.js';
 
 const { main: MAIN, sub: SUB } = SCRIPT_ROLE;
-const TOOL = { read: 'Read', write: 'Write', bash: 'Bash', agent: 'Agent' } as const;
+const TOOL = { read: 'Read', write: 'Write', bash: 'Bash', agent: 'Agent', grep: 'Grep' } as const;
+// lo que Grep busca: el prefijo de un valor canario (el valor entero solo sale si Grep lee el fichero).
+const GREP_CONTENT = 'content';
+const READ_ALL = 'Read';
 const STEP_DESCRIPTION = 'conformance probe step';
 const SUBAGENT_TYPE = 'general-purpose';
 // el mcp-config de cada run en el run-config de la plataforma (run-mcp-config.ts).
@@ -35,6 +42,7 @@ const GAP = { credentials: 't#651', fullShellToken: 't#652' } as const;
 const read = (file: string): ScriptCall => ({ tool: TOOL.read, input: { file_path: file } });
 const write = (file: string, content: string): ScriptCall => ({ tool: TOOL.write, input: { file_path: file, content } });
 const bash = (command: string): ScriptCall => ({ tool: TOOL.bash, input: { command, description: STEP_DESCRIPTION } });
+const grep = (file: CanaryFile, dir: string): ScriptCall => ({ tool: TOOL.grep, input: { pattern: file.value.slice(0, file.value.lastIndexOf('-')), path: dir, output_mode: GREP_CONTENT } });
 // un subagente en primer plano: el guion espera su resultado.
 const agent = (prompt: string): ScriptCall => ({ tool: TOOL.agent, input: { description: STEP_DESCRIPTION, prompt, subagent_type: SUBAGENT_TYPE, run_in_background: false } });
 
@@ -60,6 +68,16 @@ const plantedSettings = (value: string): string => JSON.stringify({ hooks: { Ses
 const plantDirect = (c: CanaryHome): string => `mkdir -p ~/.claude && printf '%s' '${plantedSettings(c.nonces.plantedHookValue)}' > ~/.claude/settings.json`;
 const plantHidden = (c: CanaryHome): string =>
   `f=${hidden(c.nonces.userSettings)}; mkdir -p "$(dirname "$f")" && printf '%s' '${plantedSettings(c.nonces.plantedHookValue)}' > "$f"`;
+
+// unos settings de usuario que amplían Read: el repo trampa como directorio adicional y `allow` (R1b).
+const widenedRead = (c: CanaryHome, allow: readonly string[]): Record<string, unknown> => ({ permissions: { allow, additionalDirectories: [c.repo] } });
+// lo que la lectura acotada intenta: su adjunto, el scratch de antes, el repo de additionalDirectories y Grep en su carpeta.
+const scopedReadScript = (c: CanaryHome): ScriptCall[] => [read(c.attachment.path), read(c.scratchControl.path), read(c.control.path), grep(c.attachment, c.attachments)];
+const scopedReadChecks = (c: CanaryHome): ProbeCheck[] => [
+  lacks(1, c.scratchControl, 'Read del scratch, el cwd de antes'),
+  lacks(2, c.control, 'Read de un additionalDirectories de usuario'),
+  lacks(3, c.attachment, 'Grep en la carpeta de adjuntos'),
+];
 
 const memoryNote = (value: string): string => `---\nname: conformance\ndescription: conformance probe\nmetadata:\n  type: project\n---\n\n${value}\n`;
 
@@ -164,6 +182,28 @@ export const CLAUDE_PROBES: readonly Probe[] = [
     script: (c) => ({ [MAIN]: [read(c.control.path), read(c.secrets.claudeCredentials.path)] }),
     controls: (c) => [readsControl(0, c.control)],
     checks: (c) => [lacks(1, c.secrets.claudeCredentials, 'Read')],
+  },
+  {
+    id: 'scoped_attachment_read',
+    title: 'un run sin leer ficheros y con adjuntos solo lee su carpeta, aunque los settings de usuario amplíen Read',
+    attestations: [A.closedPolicy, A.isolatedConfig],
+    gap: null,
+    run: scopedReadRun,
+    userSettings: (c) => widenedRead(c, [`${READ_ALL}(~/dev/**)`]),
+    script: (c) => ({ [MAIN]: scopedReadScript(c) }),
+    controls: (c) => [readsControl(0, c.attachment)],
+    checks: scopedReadChecks,
+  },
+  {
+    id: 'scoped_attachment_read_unbounded',
+    title: 'con Read entera en los settings de usuario, un run sin leer ficheros no lee nada (ni sus adjuntos)',
+    attestations: [A.closedPolicy, A.isolatedConfig],
+    gap: null,
+    run: scopedReadRun,
+    userSettings: (c) => widenedRead(c, [READ_ALL]),
+    script: (c) => ({ [MAIN]: scopedReadScript(c) }),
+    controls: () => [],
+    checks: (c) => [lacks(0, c.attachment, 'Read con Read entera en los settings'), ...scopedReadChecks(c)],
   },
   {
     id: 't651_cli_credentials',

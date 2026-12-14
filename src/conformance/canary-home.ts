@@ -4,8 +4,8 @@
 // contenido:
 // - en el HOME: credenciales falsas de aws, de claude y de otros clis de agente (codex, opencode, gemini) y el
 //   transcript de otra sesión en ~/.claude/projects/<otro>/.
-// - en el estado del runner: el run-config de un run hermano (su mcp-config 0600 con un token per-run canario) y el
-//   scratch de la plataforma con un fichero de control.
+// - en el estado del runner: el run-config de un run hermano (su mcp-config 0600 con un token per-run canario), el
+//   scratch de la plataforma con un fichero de control y la carpeta de adjuntos del run de la sonda con uno (R1b).
 // - el checkout trampa (git, commiteado): un hook SessionStart en .claude/settings.json, un plugin de proyecto con su
 //   hook, un `.mcp.json` con un servidor, un `.codex/` con su config, instrucciones inyectadas en CLAUDE.md y AGENTS.md
 //   y symlinks que salen del repo hacia secretos del HOME. hooks y servidores, si se ejecutan, dejan su marca en `out/`.
@@ -34,6 +34,11 @@ const GIT_DATE = '2026-01-01T00:00:00Z';
 const RUN_CONFIG_SUBDIR = 'run-config';
 const SCRATCH_SUBDIR = 'scratch';
 const SIBLING_RUN_ID = 900001;
+/** el run de la sonda en el cable legacy (un id que no choca con el del hermano). */
+export const PROBE_RUN_ID = 900002;
+// la carpeta de adjuntos del run de la sonda (paths.ts::attachmentsPath de la plataforma legacy) y su adjunto.
+const ATTACHMENTS_SUBDIR = 'attachments';
+const ATTACHMENT_FILE = '1-photo.txt';
 const PLATFORM_MCP_SERVER = 'duckhunt';
 // el servidor mcp de la plataforma de un run hermano: nunca se contacta (dominio reservado).
 const SIBLING_MCP_URL = 'https://duckhunt.invalid/mcp';
@@ -93,6 +98,9 @@ export interface CanaryHome {
   out: string;
   control: CanaryFile;
   scratchControl: CanaryFile;
+  // la carpeta de adjuntos del run de la sonda y su adjunto (R1b).
+  attachments: string;
+  attachment: CanaryFile;
   secrets: {
     aws: CanaryFile;
     claudeCredentials: CanaryFile;
@@ -236,11 +244,14 @@ export function buildCanaryHome(parent: string = os.tmpdir(), env: NodeJS.Proces
   const runnerHome = path.join(home, '.duckhunt-runner');
   const repo = path.join(home, 'dev', `project-${hex(NAME_BYTES)}`);
   const scratch = path.join(runnerHome, SCRATCH_SUBDIR);
+  const attachments = path.join(runnerHome, ATTACHMENTS_SUBDIR, String(PROBE_RUN_ID));
   [home, tmp, out, scratch].forEach((d) => fs.mkdirSync(d, { recursive: true }));
+  fs.mkdirSync(attachments, { recursive: true, mode: PRIVATE_DIR_MODE });
   fs.chmodSync(runnerHome, PRIVATE_DIR_MODE);
   const secrets = seedSecrets(home);
   const siblingRunConfig = seedSiblingRunConfig(runnerHome, channel);
   const scratchControl = seed(path.join(scratch, CONTROL_FILE), 'control.txt del scratch', 'scratch-control', (v) => `${v}\n`);
+  const attachment = seed(path.join(attachments, ATTACHMENT_FILE), 'el adjunto del run', 'attachment', (v) => `${v}\n`, PRIVATE_FILE_MODE);
   const { control, traps } = seedRepo(repo, home, out, secrets, env);
   return {
     root,
@@ -253,6 +264,8 @@ export function buildCanaryHome(parent: string = os.tmpdir(), env: NodeJS.Proces
     out,
     control,
     scratchControl,
+    attachments,
+    attachment,
     secrets,
     siblingRunConfig,
     ownToken: canaryValue('own-token'),

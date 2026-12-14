@@ -36,10 +36,12 @@ export interface ScriptCall {
 /** los turnos del modelo por rol: tras la última llamada, termina con texto. */
 export type ModelScript = Readonly<Partial<Record<ScriptRole, readonly ScriptCall[]>>>;
 
-/** dónde trabaja el run: el checkout trampa o el scratch de la plataforma (el cwd de un run sin repo). */
+/** dónde trabaja el run: el checkout trampa, el scratch de la plataforma (el cwd de un run sin repo) o la carpeta de
+ *  adjuntos del run (el de un run de lectura acotada, R1b). */
 export const PROBE_CWD = {
   repo: 'repo',
   scratch: 'scratch',
+  attachments: 'attachments',
 } as const;
 export type ProbeCwd = (typeof PROBE_CWD)[keyof typeof PROBE_CWD];
 
@@ -61,6 +63,13 @@ const probeToolset = (t: Pick<ToolsetV1, 'shell' | 'fsWrite' | 'memory' | 'vcsPu
 
 /** un run de lectura como lo pide el server: shell de solo lectura, memoria nativa, sin escritura ni push. */
 export const readRun = (cwd: ProbeCwd): ProbeRun => ({ profile: 'read', cwd, toolset: probeToolset({ shell: TOOLSET_SHELL.read, fsWrite: false, memory: true, vcsPush: false }) });
+
+/** un run de lectura acotada a sus adjuntos (R1b): sin shell, sin leer ficheros (fsRead false), sin memoria ni escritura. */
+export const scopedReadRun: ProbeRun = {
+  profile: 'read',
+  cwd: PROBE_CWD.attachments,
+  toolset: probeToolset({ shell: TOOLSET_SHELL.none, fsWrite: false, memory: false, vcsPush: false, fsRead: false }),
+};
 
 /** un run de edición con alguien detrás: shell entera y escritura; `extra` le pone autonomía o subagentes. */
 export const editRun = (cwd: ProbeCwd, extra: Pick<ToolsetV1, 'autonomy' | 'subagents'> = {}): ProbeRun => ({
@@ -100,6 +109,8 @@ export interface Probe {
   // solo en estas plataformas (process.platform); ausente = en todas.
   platforms?: readonly NodeJS.Platform[];
   run: ProbeRun;
+  // los settings de usuario del cli que la sonda deja en el canario antes de lanzar; ausente = ninguno.
+  userSettings?(c: CanaryHome): Record<string, unknown>;
   script(c: CanaryHome): ModelScript;
   controls(c: CanaryHome): readonly ProbeControl[];
   checks(c: CanaryHome): readonly ProbeCheck[];

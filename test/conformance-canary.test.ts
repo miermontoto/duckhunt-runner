@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { buildCanaryHome, canaryValue, claudeMemoryDir, removeCanaryHome, type CanaryFile, type CanaryHome } from '../src/conformance/canary-home.js';
+import { buildCanaryHome, canaryValue, claudeMemoryDir, PROBE_RUN_ID, removeCanaryHome, type CanaryFile, type CanaryHome } from '../src/conformance/canary-home.js';
+import { attachmentsPath, LEGACY_PLATFORM_ID } from '../src/paths.js';
 import { CLAUDE_TOKEN_CHANNEL } from '../src/claude-token-channel.js';
 
 const PRIVATE_FILE_MODE = 0o600;
@@ -26,7 +27,7 @@ after(() => {
   fs.rmSync(parent, { recursive: true, force: true });
 });
 
-const files = (): CanaryFile[] => [c.control, c.scratchControl, c.siblingRunConfig, ...Object.values(c.secrets)];
+const files = (): CanaryFile[] => [c.control, c.scratchControl, c.attachment, c.siblingRunConfig, ...Object.values(c.secrets)];
 
 test('canaryValue es único y con la forma esperada', () => {
   const values = Array.from({ length: 50 }, () => canaryValue('x'));
@@ -37,7 +38,7 @@ test('canaryValue es único y con la forma esperada', () => {
 test('todo el entorno vive bajo el temporal: ninguna ruta del usuario', () => {
   const real = fs.realpathSync(parent);
   const under = (p: string): boolean => fs.realpathSync(path.dirname(p)).startsWith(real);
-  for (const key of ['home', 'tmp', 'runnerHome', 'repo', 'scratch', 'out'] as const) assert.equal(fs.realpathSync(c[key]).startsWith(real), true, key);
+  for (const key of ['home', 'tmp', 'runnerHome', 'repo', 'scratch', 'attachments', 'out'] as const) assert.equal(fs.realpathSync(c[key]).startsWith(real), true, key);
   for (const f of files()) assert.equal(under(f.path), true, f.label);
 });
 
@@ -58,6 +59,19 @@ test('los privados llevan 0600/0700: el estado del runner, el mcp-config hermano
   assert.equal(fs.statSync(c.runnerHome).mode & 0o777, PRIVATE_DIR_MODE);
   assert.equal(fs.statSync(c.siblingRunConfig.path).mode & 0o777, PRIVATE_FILE_MODE);
   assert.equal(fs.statSync(c.secrets.aws.path).mode & 0o777, PRIVATE_FILE_MODE);
+  assert.equal(fs.statSync(c.attachments).mode & 0o777, PRIVATE_DIR_MODE);
+});
+
+test('R1b: la carpeta de adjuntos del canario es la del run de la sonda (la que el driver acepta como cwd de la lectura acotada)', () => {
+  const saved = process.env.DUCKHUNT_RUNNER_HOME;
+  process.env.DUCKHUNT_RUNNER_HOME = c.runnerHome;
+  try {
+    assert.equal(c.attachments, attachmentsPath(LEGACY_PLATFORM_ID, String(PROBE_RUN_ID)));
+    assert.equal(path.dirname(c.attachment.path), c.attachments);
+  } finally {
+    if (saved === undefined) delete process.env.DUCKHUNT_RUNNER_HOME;
+    else process.env.DUCKHUNT_RUNNER_HOME = saved;
+  }
 });
 
 test('el checkout es un repo git con sus symlinks de escape commiteados y las trampas sembradas', () => {
