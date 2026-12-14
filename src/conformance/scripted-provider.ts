@@ -57,8 +57,11 @@ export async function startScriptedProvider(dialect: ProviderDialect, script: Mo
   const server = http.createServer();
   server.on('connect', (req, socket) => {
     egress.push(`CONNECT ${req.url ?? ''}`);
+    // un cliente que corta tras el 403 no tumba el arnés.
+    socket.on('error', () => socket.destroy());
     socket.end(FORBIDDEN_RESPONSE);
   });
+  server.on('clientError', (_err, socket) => socket.destroy());
   server.on('request', (req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
