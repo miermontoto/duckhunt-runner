@@ -37,7 +37,8 @@ import type { ToolsetV1 } from '../../../vendor/runner-protocol/index.js';
 import { writeCodexHome } from '../codex-home.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from '../codex-git.js';
 import { renderCodexPlan, selfCheckViolations, type CodexPlan } from '../codex-render.js';
-import { CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge } from '../codex-rpc.js';
+import { CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge, type CodexToolCall } from '../codex-rpc.js';
+import { CodexReadTools } from '../codex-read-tools.js';
 import { CODEX_METHOD, CODEX_NOTIFICATION } from '../codex-schema.js';
 import { processTree, stillAlive, type TrackedProc } from './proc-snapshot.js';
 
@@ -111,6 +112,8 @@ export interface CodexSessionSpec {
   closeOnEof?: boolean;
   // el tmp propio del run (P8: TMPDIR y escribible en el perfil, como lo pone el driver).
   tmpDir?: string;
+  // las tools de leer del daemon en un run de lectura (P9): el plan las lleva y la sesión las atiende.
+  readTools?: { roots: readonly string[]; deny: readonly string[] };
 }
 
 /** lo que deja una sesión. */
@@ -217,6 +220,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     // las tools dinámicas de una puerta van aparte (startParams): son de prueba, no de la plataforma.
     dynamicTools: null,
     tmpDir: spec.tmpDir ?? null,
+    readTools: spec.readTools !== undefined,
     clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
   });
   const routes = spec.routes;
@@ -323,9 +327,11 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
       out.approvals.push(a);
       return spec.approve ?? true;
     };
+    const reader = spec.readTools ? new CodexReadTools(spec.readTools.roots, spec.readTools.deny) : null;
     const rpc = new CodexRpc(proc.stdout!, toCodex, {
       onNotification: (method, params) => out.notifications.push({ method, params }),
       bridge,
+      ...(reader !== null ? { tools: (call: CodexToolCall) => reader.call(call) } : {}),
       onAbort: (reason) => {
         out.abort = reason;
         wake();

@@ -26,6 +26,7 @@ const SPEC: CodexRunSpec = {
   gitAdmin: [],
   dynamicTools: [{ type: 'function', name: 'duckhunt-run-reply', description: 'responde', inputSchema: { type: 'object' } }],
   tmpDir: '/tmp/duckhunt-runner-backends/duckhunt.1',
+  readTools: false,
   clientVersion: '0.0.0-test',
 };
 const PLAN = renderCodexPlan(SPEC);

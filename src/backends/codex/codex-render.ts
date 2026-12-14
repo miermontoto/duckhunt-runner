@@ -15,8 +15,9 @@
 // edición con push (vcsPush). en edición, el tmp propio del run (`tmpDir`, TMPDIR de codex y de sus comandos) en escritura:
 // con `/` en lectura, /tmp no lo es. git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
 // objects, refs y logs del dir común en escritura, y commondir, gitdir y modules del dir de admin en lectura.
-// huecos (bloquean): sin toolset, autonomía auto, lectura con shell (ejecutaría código del repo: P9 sirve Read/Grep/Glob
-// desde el daemon), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
+// lectura (P9): sin shell (shell_tool off: ejecutaría código del repo) y con Read, Grep y Glob como dynamicTools que sirve
+// el daemon (codex-read-tools.ts, `readTools` del spec); la shell de lectura del toolset (git log…) se recorta.
+// huecos (bloquean): sin toolset, autonomía auto, lectura sin quien sirva sus tools (sombra), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
 // tools de la plataforma sin quien las sirva (P8: `dynamicTools` del spec, que el daemon atiende con el token en su
 // memoria, G1; null = nadie, como en sombra) y grants que no son repos (aws y navegador: P12).
 // reanudar (P8): thread/resume con el mismo perfil, cwd y aprobaciones que thread/start; sus `dynamicTools` no se reenvían
@@ -29,6 +30,7 @@
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 import { CODEX_FS_ACCESS, CODEX_PINNED_FEATURES_OFF, CODEX_WORKSPACE_ROOTS, codexConfigSha256, readCodexProfile, renderCodexConfig, type CodexFsAccess, type CodexPermissionProfile } from './codex-home.js';
 import { codexGitEntries, type CodexGitAdmin } from './codex-git.js';
+import { CODEX_READ_TOOLS } from './codex-read-tools.js';
 import { CODEX_METHOD, paramsSchema, schemaErrors, vendoredSubset } from './codex-schema.js';
 
 /** el ejecutable y cómo se arranca: stdio sin listener y config estricta. */
@@ -85,6 +87,8 @@ export interface CodexRunSpec {
   dynamicTools: readonly CodexDynamicTool[] | null;
   // el tmp propio del run (home-gc.ts::backendTmpDir); null = ninguno (sombra, verify).
   tmpDir: string | null;
+  // el daemon sirve Read, Grep y Glob a un run de lectura (P9); false = nadie (sombra).
+  readTools: boolean;
   // la versión del runner que se presenta en initialize.
   clientVersion: string;
 }
@@ -130,12 +134,12 @@ export class CodexPlanRefused extends Error {
 const NO_TOOLSET: ToolsetV1 = { v: TOOLSET_V1, shell: TOOLSET_SHELL.none, fsWrite: false, memory: false, web: false, vcsPush: false, grants: [], platformTools: [] };
 
 /** lo que el plan no puede cumplir del toolset con esas rutas que negar y esas tools servidas (ver cabecera). [] = nada. */
-export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dynamicTools: readonly CodexDynamicTool[] | null): string[] {
+export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dynamicTools: readonly CodexDynamicTool[] | null, readTools = false): string[] {
   if (t === null) return [CODEX_GAP.noToolset];
   const reads = t.fsRead !== false;
   return [
     ...(t.autonomy === AGENT_AUTONOMY.auto ? [CODEX_GAP.autonomyAuto] : []),
-    ...(reads && t.shell !== TOOLSET_SHELL.full ? [CODEX_GAP.readTools] : []),
+    ...(reads && t.shell !== TOOLSET_SHELL.full && !(readTools && !t.fsWrite) ? [CODEX_GAP.readTools] : []),
     ...(!reads && t.shell !== TOOLSET_SHELL.none ? [CODEX_GAP.fsReadOff] : []),
     ...(t.shell !== TOOLSET_SHELL.none && denyPaths.length === 0 ? [CODEX_GAP.denyRead] : []),
     ...(t.platformTools.length > 0 && dynamicTools === null ? [CODEX_GAP.platformTools] : []),
@@ -145,6 +149,7 @@ export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dyn
 
 // lo que se concede y codex no tendrá (`asks`: la autonomía pregunta).
 const droppedOf = (t: ToolsetV1, spec: CodexRunSpec, asks: boolean): string[] => [
+  ...(t.shell === TOOLSET_SHELL.read ? ['read_shell'] : []),
   ...(t.web && asks ? ['web'] : []),
   ...(t.memory ? ['memory'] : []),
   ...(t.subagents ? ['subagents'] : []),
@@ -193,10 +198,12 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   const model = spec.model !== null && CODEX_MODEL_RE.test(spec.model) ? { model: spec.model } : {};
   const effort = spec.effort !== null && CODEX_EFFORTS.has(spec.effort) ? { effort: spec.effort } : {};
   const profile = profileOf(t, spec);
-  // solo las tools de la plataforma que concede el toolset, en su orden.
-  const tools = (spec.dynamicTools ?? []).filter((d) => t.platformTools.includes(d.name));
+  // solo las tools de la plataforma que concede el toolset, en su orden; en lectura, delante, las de leer del daemon.
+  const reading = !t.fsWrite && t.fsRead !== false && spec.readTools;
+  const tools = [...(reading ? CODEX_READ_TOOLS : []), ...(spec.dynamicTools ?? []).filter((d) => t.platformTools.includes(d.name))];
   const session = { cwd: spec.cwd, permissions: profile.id, approvalPolicy, approvalsReviewer: REVIEWER_USER, ...model };
-  const config = renderCodexConfig({ web: t.web && !asks, shell: t.shell !== TOOLSET_SHELL.none, projectDocs: t.fsWrite, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)], permissions: profile });
+  // la shell de codex solo con la shell entera: en lectura nunca (ver cabecera).
+  const config = renderCodexConfig({ web: t.web && !asks, shell: t.shell === TOOLSET_SHELL.full, projectDocs: t.fsWrite, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)], permissions: profile });
   return {
     command: CODEX_COMMAND,
     argv: [...CODEX_APP_SERVER_ARGS],
@@ -268,6 +275,8 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     // git (G13): las entradas de cada worktree tal cual, y nada más escribible en su dir común (hooks, config, info).
     ['git_admin', plan.gitAdmin.some((a) => codexGitEntries(a).some(([p, w]) => accessOf(p) !== (w ? CODEX_FS_ACCESS.write : CODEX_FS_ACCESS.read))) || writes.some((w) => plan.gitAdmin.some((a) => within(a.commonDir, w) || (within(w, a.commonDir) && !codexGitEntries(a).some(([p, ok]) => ok && p === w))))],
     ['env', Object.keys(plan.env.set).some((k) => !ALLOWED_ENV.has(k) || FORBIDDEN_ENV_RE.test(k))],
+    // un plan sin escritura (lectura) nunca lleva shell.
+    ['read_shell', writes.length === 0 && shell],
     // el TMPDIR es el tmp escribible del perfil, nunca otra ruta.
     ['tmpdir', plan.env.set.TMPDIR !== undefined && accessOf(plan.env.set.TMPDIR) !== CODEX_FS_ACCESS.write],
     ['token', secrets.some((s) => s.length > 0 && text.includes(s))],
@@ -287,7 +296,7 @@ export function assertCodexPlan(plan: CodexPlan, secrets: readonly string[]): vo
 
 /** el plan de un run listo para lanzar: sin huecos y con el auto-chequeo limpio; si no, lanza CodexPlanRefused. */
 export function planCodex(spec: CodexRunSpec, secrets: readonly string[]): CodexPlan {
-  const gaps = codexGaps(spec.toolset, spec.denyPaths, spec.dynamicTools);
+  const gaps = codexGaps(spec.toolset, spec.denyPaths, spec.dynamicTools, spec.readTools);
   if (gaps.length > 0) throw new CodexPlanRefused(gaps);
   const plan = renderCodexPlan(spec);
   assertCodexPlan(plan, secrets);

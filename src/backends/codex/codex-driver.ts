@@ -44,7 +44,8 @@ import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
 import { codexHomePath, writeCodexHome } from './codex-home.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
-import type { CodexApprovalBridge } from './codex-rpc.js';
+import { codexToolError, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
+import { CodexReadTools } from './codex-read-tools.js';
 import { codexSchemaGuard, type CodexGuard } from './codex-schema-guard.js';
 import { CODEX_TURN_STATUS, CodexSegment, type CodexSegmentResult } from './codex-session.js';
 import { CodexPlatformTools } from './codex-tools.js';
@@ -81,6 +82,8 @@ interface CodexPrepared extends PreparedSegment {
   plan: CodexPlan;
   // las tools de la plataforma que sirve el daemon (el reintento desde cero usa las mismas).
   tools: CodexPlatformTools | null;
+  // las de leer de un run de lectura (P9).
+  readTools: CodexReadTools | null;
 }
 
 // la clave de un binario (ver cabecera); null sin codex en el PATH.
@@ -180,7 +183,7 @@ export class CodexDriver implements AgentDriver {
     if (toolset === null) throw new CodexPlanRefused(['no_toolset']);
     const platformTools = toolset.platformTools.length > 0 ? await CodexPlatformTools.open([claim.mcp, ...(claim.extraMcp ?? [])], toolset.platformTools) : null;
     const tmpDir = toolset.fsWrite ? makeBackendTmpDir(spec.platform.id, claim.run.id) : null;
-    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? [], tmpDir);
+    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? [], tmpDir, true);
     const dispose = (): void => {
       if (tmpDir !== null) fs.rmSync(backendTmpDir(spec.platform.id, claim.run.id), { recursive: true, force: true });
     };
@@ -189,7 +192,9 @@ export class CodexDriver implements AgentDriver {
       writeCodexHome(plan.home.dir, plan.home.config);
       linkAuth(plan.home.dir);
       plan.gitAdmin.forEach(ensureCodexGitAdmin);
-      return { plan, tools: platformTools, dispose };
+      // en lectura, las tools de leer del daemon, con las mismas rutas negadas que el perfil (P9).
+      const readTools = toolset.fsWrite ? null : new CodexReadTools([res.cwd.dir, ...res.addDirs.map((a) => a.dir)], runSpec.denyPaths);
+      return { plan, tools: platformTools, readTools, dispose };
     } catch (err) {
       dispose();
       throw err;
@@ -226,7 +231,7 @@ export class CodexDriver implements AgentDriver {
       prompt,
       resumeThreadId,
       bridge: this.bridgeOf(spec),
-      tools: prepared.tools?.handler,
+      tools: toolsHandler(prepared),
       ctx: io.ctx,
       feed: io.feed,
       log: `${io.log} run ${claim.run.id}:`,
@@ -273,6 +278,7 @@ export class CodexDriver implements AgentDriver {
     toolset: ToolsetV1 | null,
     dynamicTools: readonly CodexDynamicTool[] | null,
     tmpDir: string | null,
+    readTools: boolean,
   ): CodexRunSpec {
     return {
       toolset,
@@ -285,6 +291,7 @@ export class CodexDriver implements AgentDriver {
       gitAdmin: codexGitAdmins([cwd, ...addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
       dynamicTools,
       tmpDir,
+      readTools,
       clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
     };
   }
@@ -297,7 +304,7 @@ export class CodexDriver implements AgentDriver {
       if (!guard.ok) return this.verdict(guard.version, `${CODEX_SHADOW_OUTCOME.unsupported}:${guard.reason}`, null, []);
       const { run } = input.claim;
       // en sombra nadie sirve las tools de la plataforma (no hay sesión que las pida).
-      const spec = this.specOf(input.platform, run.id, run.model, run.effort, input.cwd, input.addDirs, input.toolset, null, null);
+      const spec = this.specOf(input.platform, run.id, run.model, run.effort, input.cwd, input.addDirs, input.toolset, null, null, false);
       const secrets = [input.claim.mcp, ...(input.claim.extraMcp ?? [])].map((m) => m.token).filter((t) => t.length > 0);
       const leaks = Object.values(input.env).some((v) => typeof v === 'string' && secrets.some((s) => v.includes(s))) ? [TOKEN_IN_ENV] : [];
       try {
@@ -323,6 +330,13 @@ export class CodexDriver implements AgentDriver {
     this.warned.add(text);
     console.warn(`[runner] ${text}`);
   }
+}
+
+// item/tool/call: las de leer al daemon, las demás a la plataforma.
+function toolsHandler(prepared: CodexPrepared): CodexToolHandler | undefined {
+  const { tools, readTools } = prepared;
+  if (tools === null && readTools === null) return undefined;
+  return async (call) => (readTools !== null && CodexReadTools.has(call.tool) ? readTools.call(call) : tools !== null ? tools.handler(call) : codexToolError(`tool desconocida: ${call.tool}`));
 }
 
 /** un intento de codex: cómo salió el proceso y lo que dejó la sesión. */
