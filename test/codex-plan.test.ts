@@ -55,6 +55,7 @@ const spec = (t: ToolsetV1 | null, over: Partial<CodexRunSpec> = {}): CodexRunSp
   denyPaths: DENY,
   gitAdmin: [],
   dynamicTools: null,
+  tmpDir: null,
   clientVersion: '0.0.0-test',
   ...over,
 });
@@ -92,6 +93,8 @@ const CASES: Record<string, CodexRunSpec> = {
   'codex model and effort': spec(toolset(PLANNABLE), { model: 'gpt-5.5-codex', effort: 'high' }),
   'no toolset': spec(null),
   'edit in a linked worktree': spec(toolset(), { gitAdmin: [GIT] }),
+  'edit with its own tmp': spec(toolset(), { tmpDir: '/tmp/duckhunt-runner-backends/duckhunt.1' }),
+  'read with its own tmp': spec(toolset(READ), { tmpDir: '/tmp/duckhunt-runner-backends/duckhunt.1' }),
   'read in a linked worktree': spec(toolset(READ), { gitAdmin: [GIT] }),
 };
 
@@ -161,6 +164,13 @@ test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval
       ['/w/api-main/.git/worktrees/conv-1/modules', 'read'],
     ],
   );
+  // el tmp propio: TMPDIR y escribible en edición; en lectura, ni uno ni otro.
+  const tmp = renderCodexPlan(CASES['edit with its own tmp']!);
+  assert.equal(tmp.env.set.TMPDIR, '/tmp/duckhunt-runner-backends/duckhunt.1');
+  assert.ok(tmp.profile.filesystem.some(([w, a]) => w === '/tmp/duckhunt-runner-backends/duckhunt.1' && a === 'write'));
+  const readTmp = renderCodexPlan(CASES['read with its own tmp']!);
+  assert.equal(readTmp.env.set.TMPDIR, undefined);
+  assert.ok(!readTmp.profile.filesystem.some(([w]) => w.startsWith('/tmp/')));
   const readWt = renderCodexPlan(CASES['read in a linked worktree']!);
   assert.deepEqual([readWt.gitAdmin, readWt.profile.filesystem.filter(([w]) => w.startsWith('/w/api-main/'))], [[], []]);
   // las tools servidas: solo las que concede el toolset, y sin ellas no hay hueco.
@@ -201,6 +211,7 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
   '--yolo': ['forbidden_arg', (p) => ({ ...p, argv: [...p.argv, '--yolo'] })],
   'approvalsReviewer auto_review': ['auto_review', (p) => ({ ...p, threadStart: { ...p.threadStart, approvalsReviewer: 'auto_review' } })],
   'approval policy on-request': ['approval_policy', (p) => ({ ...p, turnStart: { ...p.turnStart, approvalPolicy: 'on-request' } })],
+  'TMPDIR fuera del perfil': ['tmpdir', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, TMPDIR: '/tmp' } } })],
   'el token en el env': ['token', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, CODEX_HOME: `/x/${TOKEN}` } } })],
   'el token en el argv': ['token', (p) => ({ ...p, argv: [...p.argv, '-c', `mcp_servers.x.bearer=${TOKEN}`] })],
   'GOOSE_MODE en el env': ['env', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, GOOSE_MODE: 'auto' } } })],

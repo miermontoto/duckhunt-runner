@@ -12,7 +12,8 @@
 // en edición, `:workspace_roots` (el cwd) y cada repo adicional escribible en escritura y los de solo lectura en lectura;
 // cada ruta de `denyPaths` (secret-paths.ts::osReadDenyPaths, la misma fuente que el deny de claude) a `none`, sin las que
 // ya cubre otra (bwrap no monta una ruta negada dentro de otra negada: todo comando falla, medido en G2); red solo en
-// edición con push (vcsPush). git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
+// edición con push (vcsPush). en edición, el tmp propio del run (`tmpDir`, TMPDIR de codex y de sus comandos) en escritura:
+// con `/` en lectura, /tmp no lo es. git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
 // objects, refs y logs del dir común en escritura, y commondir, gitdir y modules del dir de admin en lectura.
 // huecos (bloquean): sin toolset, autonomía auto, lectura con shell (ejecutaría código del repo: P9 sirve Read/Grep/Glob
 // desde el daemon), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
@@ -82,6 +83,8 @@ export interface CodexRunSpec {
   gitAdmin: readonly CodexGitAdmin[];
   // las tools de la plataforma que sirve el daemon (codex-tools.ts); null = nadie las sirve (sombra).
   dynamicTools: readonly CodexDynamicTool[] | null;
+  // el tmp propio del run (home-gc.ts::backendTmpDir); null = ninguno (sombra, verify).
+  tmpDir: string | null;
   // la versión del runner que se presenta en initialize.
   clientVersion: string;
 }
@@ -90,7 +93,7 @@ export interface CodexRunSpec {
 export interface CodexPlan {
   command: typeof CODEX_COMMAND;
   argv: string[];
-  // el env del proceso: el del run tal cual más `set` (solo CODEX_HOME).
+  // el env del proceso: el del run tal cual más `set` (CODEX_HOME y, con su tmp, TMPDIR).
   env: { inherit: 'run'; set: Record<string, string> };
   home: { dir: string; config: string; configSha256: string };
   // el perfil que rinde el config (el auto-chequeo lee el texto) y las rutas que tenía que negar.
@@ -174,6 +177,7 @@ function profileOf(t: ToolsetV1, spec: CodexRunSpec): CodexPermissionProfile {
       ...(edit ? [entry(CODEX_WORKSPACE_ROOTS, CODEX_FS_ACCESS.write)] : []),
       ...addDirs,
       ...git,
+      ...(edit && spec.tmpDir !== null ? [entry(spec.tmpDir, CODEX_FS_ACCESS.write)] : []),
       ...outermost(spec.denyPaths).map((p) => entry(p, CODEX_FS_ACCESS.none)),
     ],
     network: edit && t.vcsPush,
@@ -196,7 +200,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   return {
     command: CODEX_COMMAND,
     argv: [...CODEX_APP_SERVER_ARGS],
-    env: { inherit: 'run', set: { CODEX_HOME: spec.home } },
+    env: { inherit: 'run', set: { CODEX_HOME: spec.home, ...(t.fsWrite && spec.tmpDir !== null ? { TMPDIR: spec.tmpDir } : {}) } },
     home: { dir: spec.home, config, configSha256: codexConfigSha256(config) },
     profile,
     denyPaths: [...new Set(spec.denyPaths)].sort(),
@@ -223,7 +227,7 @@ const FORBIDDEN_ARGS: ReadonlySet<string> = new Set(['--dangerously-bypass-appro
 const FORBIDDEN_SANDBOX = ['danger-full-access', 'dangerFullAccess', 'externalSandbox'] as const;
 const LEGACY_SANDBOX_KEYS = ['sandbox', 'sandboxPolicy'] as const;
 const FORBIDDEN_ENV_RE = /^(GOOSE_MODE|CODEX_.*_BYPASS.*)$/;
-const ALLOWED_ENV: ReadonlySet<string> = new Set(['CODEX_HOME']);
+const ALLOWED_ENV: ReadonlySet<string> = new Set(['CODEX_HOME', 'TMPDIR']);
 const ALLOWED_POLICIES: ReadonlySet<string> = new Set(Object.values(CODEX_APPROVAL));
 const WEB_LIVE_RE = /^web_search = "live"$/m;
 const SHELL_OFF_RE = /^shell_tool = false$/m;
@@ -264,6 +268,8 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     // git (G13): las entradas de cada worktree tal cual, y nada más escribible en su dir común (hooks, config, info).
     ['git_admin', plan.gitAdmin.some((a) => codexGitEntries(a).some(([p, w]) => accessOf(p) !== (w ? CODEX_FS_ACCESS.write : CODEX_FS_ACCESS.read))) || writes.some((w) => plan.gitAdmin.some((a) => within(a.commonDir, w) || (within(w, a.commonDir) && !codexGitEntries(a).some(([p, ok]) => ok && p === w))))],
     ['env', Object.keys(plan.env.set).some((k) => !ALLOWED_ENV.has(k) || FORBIDDEN_ENV_RE.test(k))],
+    // el TMPDIR es el tmp escribible del perfil, nunca otra ruta.
+    ['tmpdir', plan.env.set.TMPDIR !== undefined && accessOf(plan.env.set.TMPDIR) !== CODEX_FS_ACCESS.write],
     ['token', secrets.some((s) => s.length > 0 && text.includes(s))],
     ['pins', CODEX_PINNED_FEATURES_OFF.some((f) => !new RegExp(`^${f} = false$`, 'm').test(plan.home.config)) || /trust_level = "trusted"/.test(plan.home.config)],
     ['web_unapproved', WEB_LIVE_RE.test(plan.home.config) && (ts.approvalPolicy !== CODEX_APPROVAL.never || tu.approvalPolicy !== CODEX_APPROVAL.never)],

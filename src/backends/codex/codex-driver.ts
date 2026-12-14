@@ -11,15 +11,16 @@
 //   mtime): mientras tanto no se anuncia (falla cerrado).
 // - capabilities de P8: prompt, autonomía (manual y bypass; auto es un hueco del plan), multi-repo y sus cambios. sin
 //   shell de lectura, memoria, modelo, esfuerzo, volver atrás, subagentes, hablar en vivo, aws ni navegador.
-// - por segmento (prepare): el plan (planCodex, que lanza ante cualquier hueco o regla), el home de la conversación
-//   reescrito y verificado, la auth enlazada (decisión 6: el auth.json del home es un symlink al de la persona, si lo
+// - por segmento (prepare): el plan (planCodex, que lanza ante cualquier hueco o regla), el tmp propio del run (TMPDIR,
+//   escribible en el perfil; se borra al cerrar el segmento), el home de la conversación reescrito y verificado, la auth enlazada (decisión 6: el auth.json del home es un symlink al de la persona, si lo
 //   tiene; nunca una copia), el git de los worktrees enlazados (G13) y las tools de la plataforma listadas con el token
 //   del claim, que se queda en el daemon (G1). el home se conserva entre segmentos (el hilo se reanuda en él).
 // - el puente de aprobaciones (manual) pregunta a la plataforma con askPermission, como la tool de permisos de claude:
 //   un comando como Bash, un cambio de ficheros como Write o Edit; sin bloque de permisos en el claim, declina.
 // - un hilo que no se puede reanudar (otro home, borrado) se reintenta una vez desde cero con el prompt de respaldo.
 // - el veredicto de la sombra no lleva el prompt, el plan, rutas ni tokens; la sombra nunca lanza.
-// non-goals: el GC de los homes por conversación (home-gc, P8b), hablar en vivo, volver atrás, catálogos (P12).
+// - los homes y los tmp de las conversaciones cerradas los recoge el gc del daemon (home-gc.ts).
+// non-goals: hablar en vivo, volver atrás, catálogos (P12).
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -36,6 +37,7 @@ import { RUN_CLASS_ATTESTATIONS, RUN_CLASS, RUNNER_BACKEND, RUNNER_CAPABILITY, t
 import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, ShadowInput, ShadowVerdict } from '../agent-driver.js';
 import { spawnAgent } from '../spawn-agent.js';
+import { backendTmpDir, makeBackendTmpDir } from '../home-gc.js';
 import { codexAttestations, codexDriverReady } from './codex-attest.js';
 import { unwrapCommand } from './codex-feed.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
@@ -177,12 +179,21 @@ export class CodexDriver implements AgentDriver {
     const toolset = spec.toolset;
     if (toolset === null) throw new CodexPlanRefused(['no_toolset']);
     const platformTools = toolset.platformTools.length > 0 ? await CodexPlatformTools.open([claim.mcp, ...(claim.extraMcp ?? [])], toolset.platformTools) : null;
-    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? []);
-    const plan = planCodex(runSpec, this.secretsOf(spec));
-    writeCodexHome(plan.home.dir, plan.home.config);
-    linkAuth(plan.home.dir);
-    plan.gitAdmin.forEach(ensureCodexGitAdmin);
-    return { plan, tools: platformTools, dispose: () => undefined };
+    const tmpDir = toolset.fsWrite ? makeBackendTmpDir(spec.platform.id, claim.run.id) : null;
+    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? [], tmpDir);
+    const dispose = (): void => {
+      if (tmpDir !== null) fs.rmSync(backendTmpDir(spec.platform.id, claim.run.id), { recursive: true, force: true });
+    };
+    try {
+      const plan = planCodex(runSpec, this.secretsOf(spec));
+      writeCodexHome(plan.home.dir, plan.home.config);
+      linkAuth(plan.home.dir);
+      plan.gitAdmin.forEach(ensureCodexGitAdmin);
+      return { plan, tools: platformTools, dispose };
+    } catch (err) {
+      dispose();
+      throw err;
+    }
   }
 
   // uno o dos intentos: un hilo que no se reanuda → uno nuevo con el prompt de respaldo.
@@ -252,7 +263,17 @@ export class CodexDriver implements AgentDriver {
     return [spec.claim.mcp, ...(spec.claim.extraMcp ?? [])].map((m) => m.token).filter((t) => t.length > 0);
   }
 
-  private specOf(platform: string, runId: string, model: string | null, effort: string | null, cwd: string, addDirs: readonly { dir: string; readOnly: boolean }[], toolset: ToolsetV1 | null, dynamicTools: readonly CodexDynamicTool[] | null): CodexRunSpec {
+  private specOf(
+    platform: string,
+    runId: string,
+    model: string | null,
+    effort: string | null,
+    cwd: string,
+    addDirs: readonly { dir: string; readOnly: boolean }[],
+    toolset: ToolsetV1 | null,
+    dynamicTools: readonly CodexDynamicTool[] | null,
+    tmpDir: string | null,
+  ): CodexRunSpec {
     return {
       toolset,
       model,
@@ -263,6 +284,7 @@ export class CodexDriver implements AgentDriver {
       denyPaths: osReadDenyPaths({ platform, runId }),
       gitAdmin: codexGitAdmins([cwd, ...addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
       dynamicTools,
+      tmpDir,
       clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
     };
   }
@@ -275,7 +297,7 @@ export class CodexDriver implements AgentDriver {
       if (!guard.ok) return this.verdict(guard.version, `${CODEX_SHADOW_OUTCOME.unsupported}:${guard.reason}`, null, []);
       const { run } = input.claim;
       // en sombra nadie sirve las tools de la plataforma (no hay sesión que las pida).
-      const spec = this.specOf(input.platform, run.id, run.model, run.effort, input.cwd, input.addDirs, input.toolset, null);
+      const spec = this.specOf(input.platform, run.id, run.model, run.effort, input.cwd, input.addDirs, input.toolset, null, null);
       const secrets = [input.claim.mcp, ...(input.claim.extraMcp ?? [])].map((m) => m.token).filter((t) => t.length > 0);
       const leaks = Object.values(input.env).some((v) => typeof v === 'string' && secrets.some((s) => v.includes(s))) ? [TOKEN_IN_ENV] : [];
       try {

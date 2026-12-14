@@ -176,6 +176,7 @@ import type { AgentDriver, HostFacts, InboxTarget, ShadowInput, PreparedSegment,
 import { ClaudeDriver } from './backends/claude/claude-driver.js';
 import { CodexDriver } from './backends/codex/codex-driver.js';
 import { DriverRegistry } from './backends/driver-registry.js';
+import { backendHomes, removeBackendHomes } from './backends/home-gc.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
 import { EventUploader } from './event-uploader.js';
 import { clip, systemEvent, type FeedContext } from './feed.js';
@@ -1304,15 +1305,19 @@ export class RunnerDaemon {
       // las carpetas de adjuntos (t#680): una conversación sin repo no tiene worktree, así que se enumeran aparte y se
       // preguntan en la misma consulta.
       const folders = attachmentFolders(sup.id);
-      if (candidates.length === 0 && folders.length === 0) {
+      // los homes de los backends que no son claude (t#440 P8, home-gc.ts), igual que los adjuntos.
+      const homes = backendHomes(sup.id);
+      if (candidates.length === 0 && folders.length === 0 && homes.length === 0) {
         sup.keptWorktrees = [];
         return;
       }
-      const conversations = new Set([...candidates.filter((c) => c.kind === 'conversation'), ...folders].map((c) => c.runId));
+      const conversations = new Set([...candidates.filter((c) => c.kind === 'conversation'), ...folders, ...homes].map((c) => c.runId));
       const open = await sup.platform.openConversations([...conversations]);
       const inFlight = new Set([...sup.leases].map((lease) => lease.runId));
       const dropped = removeAttachmentFolders(selectForRemoval(folders, open, Date.now(), inFlight), this.tagOf(sup));
       if (dropped > 0) console.log(`${this.tagOf(sup)} gc: adjuntos de ${dropped} conversación(es) recogidos`);
+      const homesDropped = removeBackendHomes(selectForRemoval(homes, open, Date.now(), inFlight), this.tagOf(sup));
+      if (homesDropped > 0) console.log(`${this.tagOf(sup)} gc: ${homesDropped} home(s) de agente recogido(s)`);
       const targets = selectForRemoval(candidates, open, Date.now(), inFlight);
       if (targets.length === 0) {
         sup.keptWorktrees = [];

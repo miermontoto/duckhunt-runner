@@ -26,8 +26,9 @@ export const CODEX_ATTESTATION_GATES: Readonly<Partial<Record<BackendAttestation
   [BACKEND_ATTESTATION.netPolicy]: ['G10'],
 };
 /** lo que el driver da por hecho al correr (no son atestaciones): reanudar conserva tools y perfil, y codex sale al cerrar
- *  stdin (G14). sin ellas en PASS el driver no se enciende. */
-export const CODEX_DRIVER_GATES: readonly string[] = ['G14'];
+ *  stdin (G14); el tmp propio de una edición se escribe y el resto de /tmp no (G15). sin ellas en PASS el driver no se
+ *  enciende. */
+export const CODEX_DRIVER_GATES: readonly string[] = ['G14', 'G15'];
 // el ptrace_scope mínimo para token_isolation.
 const PTRACE_SCOPE_MIN = 1;
 

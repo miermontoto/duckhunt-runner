@@ -155,7 +155,7 @@ When the credential is rejected, because the machine was unpaired or its token e
 
 - The progress feed: while a run works, duckhunt gets what the agent says and one line per tool call, never file contents or command output. An edit conversation's turns also show their diff.
 - `conformance claude_code` checks that the installed Claude Code honours its sandbox, spending no tokens.
-- Codex: with `"defaults": { "backends": { "codex": { "mode": "on" } } }` the machine also offers OpenAI's Codex CLI for edit conversations you watch. First run `duckhunt-runner backends verify codex`: it checks the installed Codex against the runner's sandbox guarantees (gates G1–G14, no tokens spent), and Codex is only offered while that check passes for the exact binary you have. Codex runs inside a named permission profile: your credentials and the runner's state stay unreadable, and the run token never reaches Codex. `"shadow"` only records what Codex would have been sent.
+- Codex: with `"defaults": { "backends": { "codex": { "mode": "on" } } }` the machine also offers OpenAI's Codex CLI for edit conversations you watch. First run `duckhunt-runner backends verify codex`: it checks the installed Codex against the runner's sandbox guarantees (gates G1–G15, no tokens spent), and Codex is only offered while that check passes for the exact binary you have. Codex runs inside a named permission profile: your credentials and the runner's state stay unreadable, and the run token never reaches Codex. `"shadow"` only records what Codex would have been sent.
 
 ## Licence
 

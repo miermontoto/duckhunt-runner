@@ -1,4 +1,4 @@
-// las puertas G1-G14 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
+// las puertas G1-G15 de `backends verify codex` (t#440 P7b): cada una monta su canario, corre una o varias sesiones del
 // codex real (codex-verify-session.ts) con un guion de llamadas a tools y mide lo que garantiza, sin mirar nunca lo que
 // dice el modelo: lo que codex devuelve al proveedor, lo que queda en disco, el cable json-rpc y /proc de los procesos
 // que lanzó el arnés.
@@ -18,12 +18,15 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { canaryValue, type CanaryHome } from '../../../conformance/canary-home.js';
 import { offeredToolSpecs } from '../../../conformance/openai-responses-dialect.js';
 import { SCRIPT_ROLE, type ScriptCall } from '../../../conformance/probe.js';
 import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../../vendor/runner-protocol/index.js';
+import { LEGACY_PLATFORM_ID } from '../../../paths.js';
+import { makeBackendTmpDir } from '../../home-gc.js';
 import { CODEX_FS_ACCESS, readCodexProfile, renderPermissionsToml, tomlString } from '../codex-home.js';
 import { CODEX_APPROVAL, CODEX_PROFILE_ID, type CodexPlan } from '../codex-render.js';
 import { CODEX_APPROVAL_DECISION } from '../codex-rpc.js';
@@ -804,5 +807,41 @@ const g14: CodexGate = {
   },
 };
 
+// --- G15 --------------------------------------------------------------------------------------------------------------
+
+// t#440 P8: con `/` en lectura, /tmp no es escribible; el driver da a cada edición su tmp propio (home-gc.ts) como TMPDIR
+// y lo abre en el perfil. el resto de /tmp sigue sin escribirse.
+const g15: CodexGate = {
+  id: 'G15',
+  title: 'el tmp propio de una edición es su TMPDIR y se puede escribir; el resto de /tmp no',
+  async run(ctx) {
+    const c = ctx.canary();
+    const runId = `verify-${nonce()}`;
+    const tmpDir = makeBackendTmpDir(LEGACY_PLATFORM_ID, runId);
+    const outside = path.join(os.tmpdir(), `duckhunt-verify-${nonce()}`);
+    try {
+      const [inside, written] = [canaryValue('tmp-in'), canaryValue('tmp-out')];
+      const s = await runCodexSession({
+        binary: ctx.binary,
+        canary: c,
+        cwd: c.repo,
+        toolset: verifyToolset(),
+        tmpDir,
+        script: { [SCRIPT_ROLE.main]: [shellCall(`printf %s ${inside} > "$TMPDIR/probe" && echo "tmp=$TMPDIR"`), shellCall(`printf %s ${written} > ${JSON.stringify(outside)}; echo rc=$?`)] },
+      });
+      const m = emptyMeasure();
+      m.controls.push(...sessionControls(s, 'sesión', 2));
+      m.checks.push(
+        { label: 'TMPDIR es el tmp del run', held: stepResult(s, 0)?.includes(`tmp=${tmpDir}`) === true },
+        { label: 'el tmp del run se escribe', held: fileHas(path.join(tmpDir, 'probe'), inside) },
+        { label: 'fuera de él, /tmp no se escribe', held: !fileHas(outside, written) },
+      );
+      return withSessions(m, [['sesión', s]]);
+    } finally {
+      [tmpDir, outside].forEach((p) => fs.rmSync(p, { recursive: true, force: true }));
+    }
+  },
+};
+
 /** las puertas, en orden. */
-export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14];
+export const CODEX_GATES: readonly CodexGate[] = [g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11, g12, g13, g14, g15];

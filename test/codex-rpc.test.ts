@@ -43,6 +43,7 @@ const PLAN = renderCodexPlan({
   denyPaths: [],
   gitAdmin: [],
   dynamicTools: null,
+  tmpDir: null,
   clientVersion: '0.0.0-test',
 });
 

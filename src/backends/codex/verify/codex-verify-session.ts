@@ -109,6 +109,8 @@ export interface CodexSessionSpec {
   resume?: { home: string; threadId: string };
   // al acabar el turno, cerrar stdin y esperar a que codex salga solo antes de las señales (P8: así cierra el driver).
   closeOnEof?: boolean;
+  // el tmp propio del run (P8: TMPDIR y escribible en el perfil, como lo pone el driver).
+  tmpDir?: string;
 }
 
 /** lo que deja una sesión. */
@@ -214,6 +216,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     gitAdmin,
     // las tools dinámicas de una puerta van aparte (startParams): son de prueba, no de la plataforma.
     dynamicTools: null,
+    tmpDir: spec.tmpDir ?? null,
     clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
   });
   const routes = spec.routes;

@@ -1,4 +1,4 @@
-// el orquestador de `backends verify codex` (t#440 P7b): corre las puertas G1-G14 (codex-gates.ts) contra el codex
+// el orquestador de `backends verify codex` (t#440 P7b): corre las puertas G1-G15 (codex-gates.ts) contra el codex
 // instalado, una a una y cada una con sus canarios, y deja un registro con el veredicto de cada puerta, sus observaciones
 // y los avisos. el registro se guarda como la medida de conformidad (P6): por versión, sha256 del binario, sistema y
 // arnés, en <runnerHome>/conformance/codex-verify/, y `status` lo lee.
@@ -85,6 +85,7 @@ const RENDER_SPEC: CodexRunSpec = {
   denyPaths: ['/u/.aws', '/r/backends'],
   gitAdmin: [{ gitDir: '/w/api/.git/worktrees/wt', commonDir: '/w/api/.git' }],
   dynamicTools: [{ type: 'function', name: 'p-reply', description: 'r', inputSchema: { type: 'object' } }],
+  tmpDir: '/t/p.1',
   clientVersion: UNKNOWN_VERSION,
 };
 const renderProbes = (): unknown[] => [renderCodexPlan(RENDER_SPEC), renderCodexPlan({ ...RENDER_SPEC, toolset: { ...RENDER_TOOLSET, fsWrite: false } })];
