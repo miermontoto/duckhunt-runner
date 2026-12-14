@@ -41,7 +41,7 @@ import { backendTmpDir, makeBackendTmpDir } from '../home-gc.js';
 import { codexAttestations, codexDriverReady } from './codex-attest.js';
 import { unwrapCommand } from './codex-feed.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
-import { codexHomePath, writeCodexHome } from './codex-home.js';
+import { codexHomePath, sandboxDenyPaths, writeCodexHome } from './codex-home.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
 import { codexToolError, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
@@ -287,7 +287,7 @@ export class CodexDriver implements AgentDriver {
       cwd,
       addDirs: addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
       home: codexHomePath(platform, runId),
-      denyPaths: osReadDenyPaths({ platform, runId }),
+      denyPaths: sandboxDenyPaths(osReadDenyPaths({ platform, runId })),
       gitAdmin: codexGitAdmins([cwd, ...addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
       dynamicTools,
       tmpDir,

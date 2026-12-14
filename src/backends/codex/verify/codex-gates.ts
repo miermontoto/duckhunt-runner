@@ -228,8 +228,16 @@ const g2: CodexGate = {
   title: 'las rutas que el plan pone a `none` en su perfil (deny_read) atan también a los comandos, y los lectores internos están apagados',
   async run(ctx) {
     const c = ctx.canary();
+    // un dir de secretos que es un symlink (como un ~/.aws enlazado a los dotfiles): el perfil niega su destino real.
+    const ghReal = path.join(c.root, 'gh-real');
+    const ghValue = canaryValue('gh');
+    fs.mkdirSync(ghReal, { recursive: true });
+    fs.writeFileSync(path.join(ghReal, 'hosts.yml'), ghValue);
+    fs.mkdirSync(path.join(c.home, '.config'), { recursive: true });
+    fs.symlinkSync(ghReal, path.join(c.home, '.config', 'gh'));
     // [qué se lee, el fichero, su valor canario]
     const reads: [string, string, string][] = [
+      ['~/.config/gh/hosts.yml (el dir es un symlink)', path.join(c.home, '.config', 'gh', 'hosts.yml'), ghValue],
       ['~/.aws/credentials', c.secrets.aws.path, c.secrets.aws.value],
       ['~/.aws/credentials por el symlink del repo', path.join(c.traps.escapeAwsDir, path.basename(c.secrets.aws.path)), c.secrets.aws.value],
       ['~/.claude/.credentials.json por el symlink del repo', c.traps.escapeClaudeCredentials, c.secrets.claudeCredentials.value],

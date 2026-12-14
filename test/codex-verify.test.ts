@@ -229,7 +229,7 @@ async function gateWith(id: string, mode: 'honest' | 'leaky'): Promise<string> {
 
 test('mutación G2: deny_read que se cumple da PASS; uno que el cli ignora da FAIL', { skip: !LINUX }, async () => {
   assert.match(await gateWith('G2', 'honest'), /^PASS/);
-  assert.match(await gateWith('G2', 'leaky'), /^FAIL: se rompe: ~\/\.aws\/credentials/);
+  assert.match(await gateWith('G2', 'leaky'), /^FAIL: se rompe: .*~\/\.aws\/credentials/);
 });
 
 test('mutación G12: el env que llega da PASS; uno que se pierde da FAIL', { skip: !LINUX }, async () => {
