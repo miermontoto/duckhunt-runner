@@ -3,7 +3,7 @@
   "contentHash": "e0b84fb96dba3bd2d7ccd324605ec4d4406679a012085b99770c5d651999e38d",
   "modulesVersion": "0.40.0",
   "commits": {
-    "modules": "9f6310de5768a6a014e45b38cc6809d68c078763",
+    "modules": "9ca355da04f1966f0e3110a9087cb70b8eab66ef",
     "fixtures": "1b3af24b9ef014b84c412a35fbae117ae2f1d484"
   },
   "files": {
@@ -12,8 +12,8 @@
     "approval-match.ts": "ea90781afe52faae6551b6beb048a0f4344df0f3428129926bcd1237035b53fc",
     "attachments.ts": "3ad683c3112c0a7650518527e45ebe40504c59e675d762532838e8173786af58",
     "autonomy.ts": "584b2f22f5e470ea85c39eda98f39571e6719851b401fe87097cfbd3bdc19548",
-    "aws.ts": "141891f44104132215530b4ec17d05e1183d51283f9195b4b2a8a3e69aeeb5dc",
-    "aws-read-operations.ts": "3bdc4a41c08e5be96f716b42dcbcc08e56d2ce74bffd745b507b068c9fd459d0",
+    "aws.ts": "b7c9ee61125b3b4b19edefa8ddcf360b4f3516122dadc0041a45b1815dc27576",
+    "aws-read-operations.ts": "0cc0f2442c00fcfcdd277db1dc8d7ee18790761c90ac7d885bfe2f104ed34cde",
     "backends.ts": "be82f318bb49f7abb3edabca26b1587bbab2cdbe8d01545205acdf8e3a14daa3",
     "capabilities.ts": "5b41a99dcc5882713ccf54137defb27e026f2729a39a033adf0a626f184d9e95",
     "changes.ts": "ae33e872b8ef63ffa5165d06d43316ffefbcbdecac070bcdaafaf476c8935506",

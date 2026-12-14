@@ -162,10 +162,13 @@ export const AGENT_AWS_READ_DENIED_COMMANDS = [
   'cognito-identity get-open-id-token',
   'redshift-serverless get-credentials',
   'lightsail get-instance-access-details',
-  // R1b: credenciales, claves y tokens (los valores de las api keys de un plan, los secretos de un proveedor de
-  // identidad, de un trust provider o de una conexión de eventbridge, las claves precompartidas de la vpn, la firma de
-  // subida de un bundle, urls prefirmadas de importación, licencias, el token del hec de splunk) y lo que los acuña.
+  // R1b: credenciales, claves y tokens (los valores de las api keys de un plan o de la integración de captcha de waf,
+  // los secretos de un proveedor de identidad, de un trust provider o de una conexión de eventbridge, las claves
+  // precompartidas de la vpn, la firma de subida de un bundle, urls prefirmadas de importación, licencias, el token del
+  // hec de splunk) y lo que los acuña.
   'apigateway get-usage-plan-key',
+  'wafv2 get-decrypted-api-key',
+  'wafv2 list-api-keys',
   'cognito-idp describe-identity-provider',
   'cognito-idp get-identity-provider-by-identifier',
   'ec2 describe-verified-access-trust-providers',
@@ -281,7 +284,9 @@ export const AGENT_AWS_READ_DENIED_COMMANDS = [
   'wafv2 get-regex-pattern-set',
   // datos de usuario: las peticiones de muestra de waf (sus cabeceras, Authorization incluida), los atributos de los
   // usuarios de cognito y la url prefirmada de su importación, los endpoints de sns (tokens de dispositivo y datos del
-  // usuario), un contacto de ses, el inventario de ssm (valores del registro) y los datos de un opsitem o de una app.
+  // usuario) y los atributos de sus aplicaciones también en su lista, los teléfonos que se dieron de baja, los contactos
+  // de ses, sus destinatarios suprimidos y los de un mensaje, el inventario de ssm (valores del registro) y los datos de
+  // un opsitem o de una app.
   'wafv2 get-sampled-requests',
   'cognito-idp list-users',
   'cognito-idp describe-user-import-job',
@@ -289,7 +294,13 @@ export const AGENT_AWS_READ_DENIED_COMMANDS = [
   'sns get-endpoint-attributes',
   'sns get-platform-application-attributes',
   'sns list-endpoints-by-platform-application',
+  'sns list-platform-applications',
+  'sns list-phone-numbers-opted-out',
   'sesv2 get-contact',
+  'sesv2 list-contacts',
+  'sesv2 list-suppressed-destinations',
+  'sesv2 get-suppressed-destination',
+  'sesv2 get-message-insights',
   'ssm get-inventory',
   'ssm list-inventory-entries',
   'ssm get-ops-item',

@@ -320,15 +320,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -479,15 +479,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -649,8 +649,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "6543ee1e850c98ac",
-            "count": 264,
+            "disallowed": "18f8251f57d57b6f",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -808,8 +808,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "849953197266fab5",
-            "count": 266,
+            "disallowed": "3faf07a5e163af03",
+            "count": 274,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -960,15 +960,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -1128,8 +1128,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -1287,8 +1287,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -1439,15 +1439,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -1596,15 +1596,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "4ea27031260d211e",
-            "count": 1964,
+            "allowed": "fd3663d413529782",
+            "count": 1956,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -2550,15 +2550,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -2709,15 +2709,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -2870,15 +2870,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -3029,15 +3029,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -3190,15 +3190,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -3349,15 +3349,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -3517,8 +3517,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -3667,15 +3667,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -4581,15 +4581,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -5631,15 +5631,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -5790,15 +5790,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -6100,15 +6100,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -6259,15 +6259,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7177,15 +7177,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7338,15 +7338,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7499,15 +7499,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7660,15 +7660,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7821,15 +7821,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -7982,15 +7982,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8143,15 +8143,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8304,15 +8304,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8461,15 +8461,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8620,15 +8620,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8779,15 +8779,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -8938,15 +8938,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9097,15 +9097,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9239,15 +9239,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9398,15 +9398,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9566,8 +9566,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "d54e316702fd6f8b",
-            "count": 264,
+            "disallowed": "471ec33d9822cd40",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9702,15 +9702,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "5a709c1297742cb0",
-            "count": 1963,
+            "allowed": "fc1d586b47a5cc34",
+            "count": 1955,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "190a4da6732dfb54",
-            "count": 270,
+            "disallowed": "b81536c1d1f246fc",
+            "count": 278,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -9868,8 +9868,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10020,15 +10020,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10162,15 +10162,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "20c90b89578cc766",
-            "count": 263,
+            "disallowed": "4cbdfd9bd5c01e79",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10328,8 +10328,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "d54e316702fd6f8b",
-            "count": 264,
+            "disallowed": "471ec33d9822cd40",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10480,15 +10480,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10637,15 +10637,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10796,15 +10796,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -10955,15 +10955,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11114,15 +11114,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11273,15 +11273,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11434,15 +11434,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "5a709c1297742cb0",
-            "count": 1963,
+            "allowed": "fc1d586b47a5cc34",
+            "count": 1955,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "bf4f216eaf9c13d3",
-            "count": 263,
+            "disallowed": "d70eafb47677bd8d",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11593,15 +11593,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11752,15 +11752,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "7dc5c9718d57f683",
-            "count": 1968,
+            "allowed": "7e639ec7ce3407cd",
+            "count": 1960,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -11913,15 +11913,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "7dc5c9718d57f683",
-            "count": 1968,
+            "allowed": "7e639ec7ce3407cd",
+            "count": 1960,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -12074,15 +12074,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -12234,15 +12234,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -12850,15 +12850,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "0da71a28d28a5354",
-            "count": 1935,
+            "allowed": "06fd7c041a236fe1",
+            "count": 1927,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13005,15 +13005,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "4ea27031260d211e",
-            "count": 1964,
+            "allowed": "fd3663d413529782",
+            "count": 1956,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13166,15 +13166,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "0da71a28d28a5354",
-            "count": 1935,
+            "allowed": "06fd7c041a236fe1",
+            "count": 1927,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13325,15 +13325,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "0da71a28d28a5354",
-            "count": 1935,
+            "allowed": "06fd7c041a236fe1",
+            "count": 1927,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13631,15 +13631,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13794,15 +13794,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -13957,15 +13957,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14120,15 +14120,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14290,8 +14290,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "6543ee1e850c98ac",
-            "count": 264,
+            "disallowed": "18f8251f57d57b6f",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14451,8 +14451,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "849953197266fab5",
-            "count": 266,
+            "disallowed": "3faf07a5e163af03",
+            "count": 274,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14610,8 +14610,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "6543ee1e850c98ac",
-            "count": 264,
+            "disallowed": "18f8251f57d57b6f",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14764,15 +14764,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -14925,15 +14925,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15086,15 +15086,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15230,15 +15230,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15398,8 +15398,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15557,8 +15557,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15709,15 +15709,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -15877,8 +15877,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "849953197266fab5",
-            "count": 266,
+            "disallowed": "3faf07a5e163af03",
+            "count": 274,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16012,15 +16012,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "15c0dc2ec9dd554f",
-            "count": 1883,
+            "allowed": "c513250fc8f9f7fc",
+            "count": 1875,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "ba33603a1bc4d144",
-            "count": 273,
+            "disallowed": "4735f67e98bcb2a0",
+            "count": 281,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16180,8 +16180,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16332,15 +16332,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "ef9f89c06b64a7be",
-            "count": 265,
+            "disallowed": "e8daf60890008edc",
+            "count": 273,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16500,8 +16500,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "849953197266fab5",
-            "count": 266,
+            "disallowed": "3faf07a5e163af03",
+            "count": 274,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16652,15 +16652,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16809,15 +16809,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -16970,15 +16970,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "b0bc741af63d318c",
-            "count": 1879,
+            "allowed": "7309046ba934f165",
+            "count": 1871,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17131,15 +17131,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17292,15 +17292,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "3659b1d4f320f984",
-            "count": 1955,
+            "allowed": "e8938558684f3cdb",
+            "count": 1947,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17453,15 +17453,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17614,15 +17614,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17775,15 +17775,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -17937,15 +17937,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18100,15 +18100,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "ef9f89c06b64a7be",
-            "count": 265,
+            "disallowed": "e8daf60890008edc",
+            "count": 273,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18268,8 +18268,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18420,15 +18420,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "15c0dc2ec9dd554f",
-            "count": 1883,
+            "allowed": "c513250fc8f9f7fc",
+            "count": 1875,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "9c39f287f0e3d9c2",
-            "count": 266,
+            "disallowed": "74e6bf2f174e1e14",
+            "count": 274,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18588,8 +18588,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18740,15 +18740,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -18901,15 +18901,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "4ea27031260d211e",
-            "count": 1964,
+            "allowed": "fd3663d413529782",
+            "count": 1956,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -19064,15 +19064,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "4ea27031260d211e",
-            "count": 1964,
+            "allowed": "fd3663d413529782",
+            "count": 1956,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -19234,8 +19234,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "6543ee1e850c98ac",
-            "count": 264,
+            "disallowed": "18f8251f57d57b6f",
+            "count": 272,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -19388,15 +19388,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "4ea27031260d211e",
-            "count": 1964,
+            "allowed": "fd3663d413529782",
+            "count": 1956,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -20025,15 +20025,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -20195,15 +20195,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -20355,15 +20355,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -20516,15 +20516,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -20972,15 +20972,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -21030,15 +21030,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -23232,14 +23232,11 @@
               "Bash(aws sesv2 get-email-template*)",
               "Bash(aws sesv2 get-export-job*)",
               "Bash(aws sesv2 get-import-job*)",
-              "Bash(aws sesv2 get-message-insights*)",
               "Bash(aws sesv2 get-multi-region-endpoint*)",
               "Bash(aws sesv2 get-reputation-entity*)",
-              "Bash(aws sesv2 get-suppressed-destination*)",
               "Bash(aws sesv2 get-tenant*)",
               "Bash(aws sesv2 list-configuration-sets*)",
               "Bash(aws sesv2 list-contact-lists*)",
-              "Bash(aws sesv2 list-contacts*)",
               "Bash(aws sesv2 list-custom-verification-email-templates*)",
               "Bash(aws sesv2 list-dedicated-ip-pools*)",
               "Bash(aws sesv2 list-deliverability-test-reports*)",
@@ -23252,7 +23249,6 @@
               "Bash(aws sesv2 list-recommendations*)",
               "Bash(aws sesv2 list-reputation-entities*)",
               "Bash(aws sesv2 list-resource-tenants*)",
-              "Bash(aws sesv2 list-suppressed-destinations*)",
               "Bash(aws sesv2 list-tags-for-resource*)",
               "Bash(aws sesv2 list-tenant-resources*)",
               "Bash(aws sesv2 list-tenants*)",
@@ -23261,8 +23257,6 @@
               "Bash(aws sns get-sms-sandbox-account-status*)",
               "Bash(aws sns get-topic-attributes*)",
               "Bash(aws sns list-origination-numbers*)",
-              "Bash(aws sns list-phone-numbers-opted-out*)",
-              "Bash(aws sns list-platform-applications*)",
               "Bash(aws sns list-sms-sandbox-phone-numbers*)",
               "Bash(aws sns list-tags-for-resource*)",
               "Bash(aws sns list-topics*)",
@@ -23362,14 +23356,12 @@
               "Bash(aws wafv2 describe-all-managed-products*)",
               "Bash(aws wafv2 describe-managed-products-by-vendor*)",
               "Bash(aws wafv2 describe-managed-rule-group*)",
-              "Bash(aws wafv2 get-decrypted-api-key*)",
               "Bash(aws wafv2 get-ip-set*)",
               "Bash(aws wafv2 get-logging-configuration*)",
               "Bash(aws wafv2 get-managed-rule-set*)",
               "Bash(aws wafv2 get-mobile-sdk-release*)",
               "Bash(aws wafv2 get-permission-policy*)",
               "Bash(aws wafv2 get-rate-based-statement-managed-keys*)",
-              "Bash(aws wafv2 list-api-keys*)",
               "Bash(aws wafv2 list-available-managed-rule-group-versions*)",
               "Bash(aws wafv2 list-available-managed-rule-groups*)",
               "Bash(aws wafv2 list-ip-sets*)",
@@ -23406,8 +23398,8 @@
           },
           "--disallowedTools",
           {
-            "disallowed": "de4c888942d3465d",
-            "count": 262,
+            "disallowed": "7d856fbf52dfbc0f",
+            "count": 270,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -23564,15 +23556,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "72b35b2ed52372c6",
-            "count": 1880,
+            "allowed": "151fac1d5e0018be",
+            "count": 1872,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "b87b7d0e3fff3a2c",
-            "count": 263,
+            "disallowed": "933c323317ca5e67",
+            "count": 271,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -24032,15 +24024,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -24093,15 +24085,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
@@ -25354,15 +25346,15 @@
           "user",
           "--allowedTools",
           {
-            "allowed": "c7130f863e48097b",
-            "count": 1959,
+            "allowed": "d1f5951c52768170",
+            "count": 1951,
             "notFromClaim": [],
             "dropped": []
           },
           "--disallowedTools",
           {
-            "disallowed": "372c67014b46a82d",
-            "count": 261,
+            "disallowed": "593329c5e1921e00",
+            "count": 269,
             "notFromClaim": [
               "Bash(npm test:*)",
               "Edit(src/**)",
