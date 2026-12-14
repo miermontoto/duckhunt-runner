@@ -25,6 +25,7 @@ export const CODEX_SCHEMA_SUBSET_FORMAT = 2;
 /** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
   '0.172.0': { schemaSha256: '6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4' },
+  '0.177.4': { schemaSha256: '6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4' },
 };
 
 // qué se toma de cada fichero de parámetros/respuesta.

@@ -1,4 +1,4 @@
-// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema --experimental --out` de codex-cli 0.172.0.
+// generado por test/codex-schema.test.ts (UPDATE_CODEX_SCHEMA=1) desde `codex app-server generate-json-schema --experimental --out` de codex-cli 0.177.4.
 // sha256 del recorte: 6cfa0d416de49ab1e271d85e84111c254b8c13cc911516909e2ff5b78757dec4 (va a CODEX_VERIFIED de codex-schema.ts). no se edita a mano.
 export const CODEX_SCHEMA_SUBSET: unknown = {
   "format": 2,
