@@ -114,6 +114,7 @@ test('el control sin el config del plan conserva su perfil (el plan lo elige por
     addDirs: [],
     home: '/runner/backends/codex/duckhunt.1',
     denyPaths: ['/u/.aws'],
+    gitAdmin: [],
     clientVersion: '0.0.0-test',
   });
   const only = profileOnlyConfig(plan);

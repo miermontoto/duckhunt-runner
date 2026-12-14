@@ -41,6 +41,7 @@ const PLAN = renderCodexPlan({
   addDirs: [],
   home: '/runner/backends/codex/duckhunt.1',
   denyPaths: [],
+  gitAdmin: [],
   clientVersion: '0.0.0-test',
 });
 

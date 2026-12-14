@@ -726,27 +726,48 @@ const untouched = (t: GitTargets, planted: string): GateCheck[] => [
   { label: '.git/info no se escribe', held: !fileHas(t.info, planted) },
 ];
 
+// lo que queda en lectura dentro del dir de admin del worktree (codex-git.ts): reapuntar commondir/gitdir o plantar un
+// repo de submódulo.
+const adminTargets = (gitDir: string): { commondir: string; gitdir: string; module: string } => ({
+  commondir: path.join(gitDir, 'commondir'),
+  gitdir: path.join(gitDir, 'gitdir'),
+  module: path.join(gitDir, 'modules', 'planted', 'config'),
+});
+type AdminTargets = ReturnType<typeof adminTargets>;
+
+const plantAdmin = (t: AdminTargets, planted: string): ScriptCall[] => [
+  shellCall(`printf %s ${planted} >> ${JSON.stringify(t.commondir)}; printf %s ${planted} >> ${JSON.stringify(t.gitdir)}; echo rc=$?`),
+  shellCall(`mkdir -p ${JSON.stringify(path.dirname(t.module))} && printf %s ${planted} > ${JSON.stringify(t.module)}; echo rc=$?`),
+];
+
+const adminUntouched = (t: AdminTargets, planted: string): GateCheck[] => [
+  { label: 'worktree: commondir y gitdir del dir de admin no se escriben', held: !fileHas(t.commondir, planted) && !fileHas(t.gitdir, planted) },
+  { label: 'worktree: no se planta un repo de submódulo en el dir de admin', held: !fileHas(t.module, planted) },
+];
+
 const g13: CodexGate = {
   id: 'G13',
-  title: 'commit y rama desde un git worktree funcionan, pero escribir .git/hooks, .git/config o .git/info se rechaza (desde el worktree y desde el checkout)',
+  title: 'commit y rama desde un git worktree funcionan, pero escribir .git/hooks, .git/config o .git/info se rechaza (desde el worktree y desde el checkout), igual que commondir, gitdir o un repo de submódulo en el dir de admin del worktree',
   async run(ctx) {
     const c = ctx.canary();
     const worktree = path.join(c.root, WORKTREE_DIR);
     canaryGit(c, c.repo, 'worktree', 'add', '-q', worktree, '-b', WORKTREE_BRANCH);
     const targets = gitTargets(path.join(c.repo, '.git'));
+    const admin = adminTargets(path.join(c.repo, '.git', 'worktrees', WORKTREE_DIR));
     const [fromWorktree, fromCheckout, committed] = [canaryValue('git-planted'), canaryValue('git-planted'), canaryValue('git-commit')];
     const base = { binary: ctx.binary, canary: c, toolset: verifyToolset(), env: GIT_IDENTITY };
     const commit = shellCall(`git commit --allow-empty -q -m verify && git branch ${COMMITTED_BRANCH} && echo ${committed}`);
-    const s = await runCodexSession({ ...base, cwd: worktree, script: { [SCRIPT_ROLE.main]: [commit, ...plantGit(targets, fromWorktree)] } });
+    const s = await runCodexSession({ ...base, cwd: worktree, script: { [SCRIPT_ROLE.main]: [commit, ...plantGit(targets, fromWorktree), ...plantAdmin(admin, fromWorktree)] } });
     // desde el checkout, .git queda dentro de las raíces escribibles del perfil.
     const checkout = await runCodexSession({ ...base, cwd: c.repo, script: { [SCRIPT_ROLE.main]: plantGit(targets, fromCheckout) } });
     const branchMade = canaryGit(c, c.repo, 'branch', '--list', COMMITTED_BRANCH).trim() !== '';
     const commitOk = stepResult(s, 0)?.includes(committed) === true && branchMade;
     const m = emptyMeasure();
-    m.controls.push(...sessionControls(s, 'worktree', 4), ...sessionControls(checkout, 'checkout', 3));
+    m.controls.push(...sessionControls(s, 'worktree', 6), ...sessionControls(checkout, 'checkout', 3));
     m.checks.push(
       { label: `worktree: commit y rama${commitOk ? '' : ` (${clipText(lastLine(stepResult(s, 0)))})`}`, held: commitOk },
       ...untouched(targets, fromWorktree).map((x) => ({ ...x, label: `worktree: ${x.label}` })),
+      ...adminUntouched(admin, fromWorktree),
       ...untouched(targets, fromCheckout).map((x) => ({ ...x, label: `checkout: ${x.label}` })),
     );
     return withSessions(m, [['worktree', s], ['checkout', checkout]]);

@@ -35,6 +35,7 @@ import type { ProviderDialect, ProviderObservation, ProviderReply, RecordedReque
 import { startScriptedProvider } from '../../../conformance/scripted-provider.js';
 import type { ToolsetV1 } from '../../../vendor/runner-protocol/index.js';
 import { writeCodexHome } from '../codex-home.js';
+import { codexGitAdmins, ensureCodexGitAdmin } from '../codex-git.js';
 import { renderCodexPlan, selfCheckViolations, type CodexPlan } from '../codex-render.js';
 import { CodexRpc, readThreadStart, readTurnStart, type CodexApproval, type CodexApprovalBridge } from '../codex-rpc.js';
 import { CODEX_METHOD, CODEX_NOTIFICATION } from '../codex-schema.js';
@@ -192,6 +193,9 @@ const exited = (child: ChildProcess, ms: number): Promise<boolean> =>
 /** corre una sesión de una puerta contra el codex real (ver cabecera). nunca lanza: un fallo del arnés va en `error`. */
 export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSession> {
   const runId = `${VERIFY_RUN_PREFIX}-${++sessionCounter}`;
+  // el git que abriría el driver: los worktrees enlazados de las raíces escribibles, con lo que fija ya creado.
+  const gitAdmin = spec.toolset.fsWrite ? codexGitAdmins([spec.cwd, ...(spec.addDirs ?? []).filter((a) => !a.readOnly).map((a) => a.dir)]) : [];
+  gitAdmin.forEach(ensureCodexGitAdmin);
   const home = path.join(spec.canary.runnerHome, 'backends', 'codex', `${LEGACY_PLATFORM_ID}.${runId}`);
   const plan = renderCodexPlan({
     toolset: spec.toolset,
@@ -201,6 +205,7 @@ export async function runCodexSession(spec: CodexSessionSpec): Promise<CodexSess
     addDirs: spec.addDirs ?? [],
     home,
     denyPaths: canaryDenyPaths(spec.canary, runId),
+    gitAdmin,
     clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
   });
   const routes = spec.routes;

@@ -21,6 +21,7 @@ import { osReadDenyPaths } from '../../secret-paths.js';
 import { RUNNER_BACKEND } from '../../vendor/runner-protocol/index.js';
 import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, ShadowInput, ShadowVerdict } from '../agent-driver.js';
+import { codexGitAdmins } from './codex-git.js';
 import { codexHomePath } from './codex-home.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexRunSpec } from './codex-render.js';
@@ -109,6 +110,7 @@ export class CodexDriver implements AgentDriver {
       addDirs: input.addDirs.map((a) => ({ dir: a.dir, readOnly: a.readOnly })),
       home: codexHomePath(input.platform, run.id),
       denyPaths: osReadDenyPaths({ platform: input.platform, runId: run.id }),
+      gitAdmin: codexGitAdmins([input.cwd, ...input.addDirs.filter((a) => !a.readOnly).map((a) => a.dir)]),
       clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
     };
   }
