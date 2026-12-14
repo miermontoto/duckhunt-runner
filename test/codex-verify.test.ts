@@ -52,10 +52,10 @@ test('SKIP solo con motivo, manda sobre todo y no cuenta como problema; las obse
   assert.equal(gatesHaveProblems([skip, judgeGate('G0', 't', measure({ checks: [broken('a')] }))]), true);
 });
 
-test('las puertas son G1-G16, en orden', () => {
+test('las puertas son G1-G17, en orden', () => {
   assert.deepEqual(
     CODEX_GATES.map((g) => g.id),
-    Array.from({ length: 16 }, (_, i) => `G${i + 1}`),
+    Array.from({ length: 17 }, (_, i) => `G${i + 1}`),
   );
 });
 
