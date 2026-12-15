@@ -1808,11 +1808,11 @@
         "cwd": "/w/api",
         "permissions": "duckhunt",
         "approvalPolicy": "never",
-        "approvalsReviewer": "user"
+        "approvalsReviewer": "user",
+        "effort": "max"
       },
       "dropped": [
-        "model",
-        "effort"
+        "model"
       ]
     }
   },

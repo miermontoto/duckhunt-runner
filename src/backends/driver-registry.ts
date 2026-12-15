@@ -2,7 +2,7 @@
 // el principal: el que anuncia las capabilities planas del cable legacy y ejecuta todo run hasta que el claim diga su
 // backend (P4). en producción es claude code; las pruebas inyectan los suyos (DaemonOptions.drivers).
 // P4a: el anuncio de `backends` (y su capability) solo sale con algún driver activo además del principal; sin ninguno el
-// cable es el de siempre byte a byte.
+// cable es el de siempre byte a byte. P12: con su catálogo, los modelos de cada uno (ya acotados por backend-catalog.ts).
 
 import { BACKEND_SCOPED_CAPABILITIES, RUNNER_BACKENDS_MAX, RUNNER_CLAUDE_VERSION_MAX_CHARS, type BackendAnnounce } from '../vendor/runner-protocol/index.js';
 import type { AgentDriver, HostFacts } from './agent-driver.js';
@@ -42,12 +42,16 @@ export class DriverRegistry {
   announce(facts: HostFacts): BackendAnnounce[] | null {
     const active = this.drivers.filter((d) => this.active(d));
     if (active.length < 2) return null;
-    return active.slice(0, RUNNER_BACKENDS_MAX).map((d) => ({
-      id: d.id,
-      version: d.version?.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) ?? null,
-      capabilities: d.capabilities(facts).filter((c) => SCOPED.has(c)),
-      attestations: d.attestations?.(facts) ?? [],
-    }));
+    return active.slice(0, RUNNER_BACKENDS_MAX).map((d) => {
+      const models = d.models?.() ?? [];
+      return {
+        id: d.id,
+        version: d.version?.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) ?? null,
+        capabilities: d.capabilities(facts).filter((c) => SCOPED.has(c)),
+        attestations: d.attestations?.(facts) ?? [],
+        ...(models.length > 0 ? { models: [...models] } : {}),
+      };
+    });
   }
 
   private active(driver: AgentDriver): boolean {

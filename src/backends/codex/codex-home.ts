@@ -22,6 +22,8 @@ import path from 'node:path';
 import { backendsRoot, PLATFORM_ID_RE } from '../../paths.js';
 
 const CODEX_DIR = 'codex';
+// el home con el que se lee el catálogo de modelos (t#440 P12).
+const CODEX_CATALOG_DIR = 'codex-catalog';
 export const CODEX_CONFIG_FILE = 'config.toml';
 const HOME_DIR_MODE = 0o700;
 const CONFIG_FILE_MODE = 0o600;
@@ -143,6 +145,14 @@ function ownedDir(dir: string): void {
   if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`home de codex no es un directorio: ${dir}`);
   if (process.getuid !== undefined && st.uid !== process.getuid()) throw new Error(`home de codex de otro usuario: ${dir}`);
   if ((st.mode & MODE_BITS) !== HOME_DIR_MODE) fs.chmodSync(dir, HOME_DIR_MODE);
+}
+
+/** el home del catálogo de modelos (codex-catalog.ts): 0700, sin config propio (el cli por defecto) y fuera de los de
+ *  las conversaciones (el gc no lo mira). */
+export function codexCatalogHome(): string {
+  const dir = path.join(backendsRoot(), CODEX_CATALOG_DIR);
+  [path.dirname(dir), dir].forEach(ownedDir);
+  return dir;
 }
 
 /** comprueba que el home sigue como lo dejó el driver: 0700, su config con ese hash y sin instrucciones plantadas. */

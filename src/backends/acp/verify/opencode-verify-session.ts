@@ -123,6 +123,8 @@ export async function runOpencodeSession(spec: OpencodeSessionSpec): Promise<Ope
     cwd: spec.cwd,
     addDirs: [],
     resumeSessionId: spec.resume ?? null,
+    model: null,
+    effort: null,
     mcpServers: [{ name: runServer, url: relay.url, headers: relay.headers }],
     runServer,
     bridge: async (a) => {

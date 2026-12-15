@@ -56,7 +56,7 @@ export const CODEX_APPROVAL = { never: 'never', untrusted: 'untrusted' } as cons
 const REVIEWER_USER = 'user';
 // modelos de openai que codex acepta por nombre; uno de otro proveedor no se le pasa.
 const CODEX_MODEL_RE = /^(gpt-\d[\w.-]*|o\d[\w.-]*|codex-[\w.-]+)$/;
-const CODEX_EFFORTS: ReadonlySet<string> = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
+const CODEX_EFFORTS: ReadonlySet<string> = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 /** los huecos que bloquean un plan (ver cabecera). */
 export const CODEX_GAP = {
