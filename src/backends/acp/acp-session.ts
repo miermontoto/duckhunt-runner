@@ -13,19 +13,21 @@
 //   usage_update (en usd, de la sesión entera); el contexto, sus `used` y `size`.
 // - un stopReason `cancelled` tras un permiso denegado es un turno que acabó (la persona dijo que no), no un fallo.
 // - nunca lanza: lo que falla queda en el resultado.
-// non-goals: el proceso, hablar a mitad de turno (steering), volver atrás y el modelo (el de la persona).
+// - el modelo y el esfuerzo que pide el claim se ponen en la sesión antes del prompt (acp-config.ts, best-effort).
+// non-goals: el proceso, hablar a mitad de turno (steering) y volver atrás.
 
 import { PassThrough, type Writable } from 'node:stream';
 import { feedEventsFromStream, type FeedContext } from '../../feed.js';
 import type { StreamContent } from '../../claude.js';
 import type { EventUploader } from '../../event-uploader.js';
-import type { RunContextUsage } from '../../vendor/runner-protocol/index.js';
+import type { RunContextUsage, RunEffort } from '../../vendor/runner-protocol/index.js';
 import type { ProcessSession } from '../spawn-agent.js';
 import { AcpError, AcpRpc } from './acp-rpc.js';
+import { applyAcpConfig } from './acp-config.js';
 
 /** la versión del protocolo acp que habla el cliente. */
 export const ACP_PROTOCOL_VERSION = 1;
-const CLIENT_NAME = 'duckhunt-runner';
+export const ACP_CLIENT_NAME = 'duckhunt-runner';
 const TEXT_MAX_CHARS = 2_000;
 const USD = 'USD';
 /** cómo acaba un prompt (stopReason de acp). */
@@ -59,6 +61,9 @@ export interface AcpSegmentInput {
   cwd: string;
   addDirs: readonly string[];
   resumeSessionId: string | null;
+  // el modelo y el esfuerzo del claim (t#440 P12, ya contra el catálogo); null = los de la sesión.
+  model: string | null;
+  effort: RunEffort | null;
   mcpServers: readonly AcpMcpServer[];
   // el servidor mcp del run (sus tools salen en el feed como las de la plataforma) y el de la plataforma.
   runServer: string;
@@ -166,7 +171,7 @@ export class AcpSegment {
       const init = await rpc.request('initialize', {
         protocolVersion: ACP_PROTOCOL_VERSION,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: CLIENT_NAME, version: input.clientVersion },
+        clientInfo: { name: ACP_CLIENT_NAME, version: input.clientVersion },
       });
       const caps = isObj(init) && isObj(init.agentCapabilities) ? init.agentCapabilities : {};
       if (!(isObj(caps.mcpCapabilities) && caps.mcpCapabilities.http === true)) throw new Error('el agente no carga servidores mcp por http');
@@ -187,7 +192,9 @@ export class AcpSegment {
         this.out.sessionId = isObj(opened) ? str(opened.sessionId) : null;
         if (this.out.sessionId === null) throw new Error('el agente no dio sesión');
       }
-      this.out.model = modelOf(opened);
+      const applied = await applyAcpConfig(rpc, this.out.sessionId!, opened, { model: input.model, effort: input.effort });
+      if (applied.failed.length > 0) console.log(`${input.log} opencode no tomó ${applied.failed.join('; ')}: el turno corre con lo de la sesión`);
+      this.out.model = modelOf(applied.config) ?? modelOf(opened);
       const done = await rpc.request('session/prompt', { sessionId: this.out.sessionId, prompt: [{ type: 'text', text: input.prompt }] });
       this.flushText();
       this.out.stopReason = isObj(done) ? str(done.stopReason) : null;

@@ -34,6 +34,7 @@ class FakeDriver implements AgentDriver {
   readonly calls: string[] = [];
   facts: HostFacts | null = null;
   on = true;
+  catalog: string[] = [];
 
   constructor(
     private readonly broken = false,
@@ -46,6 +47,10 @@ class FakeDriver implements AgentDriver {
 
   attestations(): readonly BackendAttestationClaim[] {
     return this.id === RUNNER_BACKEND.codex ? CODEX_ATTESTATIONS : [];
+  }
+
+  models(): readonly string[] {
+    return this.catalog;
   }
 
   async detect(): Promise<void> {
@@ -186,6 +191,9 @@ test('backends: con otro driver activo se anuncian (capability al final y la lis
   );
   assert.deepEqual(backends?.[1], { id: RUNNER_BACKEND.codex, version: '0.9.0', capabilities: [RUNNER_CAPABILITY.prompt], attestations: CODEX_ATTESTATIONS }, 'solo sus capabilities de backend');
   assert.ok(backends?.[0]?.capabilities.every((c) => caps.includes(c)), 'las de claude, las planas de su driver');
+  codex.catalog = ['gpt-6.3-astra', 'gpt-6-luna'];
+  assert.deepEqual(d.announce(legacyOf(d)).backends?.[1]?.models, ['gpt-6.3-astra', 'gpt-6-luna'], 'con catálogo, sus modelos (P12)');
+  assert.equal(d.announce(legacyOf(d)).backends?.[0]?.models, undefined, 'sin catálogo, sin la clave');
   codex.on = false;
   assert.equal(d.capabilities().includes(RUNNER_CAPABILITY.backends), false);
   assert.deepEqual(d.capabilities(), caps.slice(0, -1), 'apagado: exactamente las de antes');

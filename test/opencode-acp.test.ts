@@ -17,7 +17,8 @@ import { opencodeConfigContent, opencodeGaps, opencodePermissions, opencodePolic
 import { backendModeOf } from '../src/backends/backend-mode.js';
 import { guardArgv, guardMasks } from '../src/backends/guard/bwrap-guard.js';
 import type { FeedEvent } from '../src/feed.js';
-import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../src/vendor/runner-protocol/index.js';
+import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1, type RunEffort, type ToolsetV1 } from '../src/vendor/runner-protocol/index.js';
+import { acpOption, applyAcpConfig } from '../src/backends/acp/acp-config.js';
 
 const T = (over: Partial<ToolsetV1> = {}): ToolsetV1 => ({ v: TOOLSET_V1, shell: TOOLSET_SHELL.full, fsWrite: true, memory: false, web: false, vcsPush: false, grants: [], platformTools: ['duckhunt-run-reply'], ...over });
 const effectOf = (rules: { action: string; resource: string; effect: string }[], action: string): string | undefined => [...rules].reverse().find((r) => r.action === action || r.action === '*')?.effect;
@@ -127,8 +128,21 @@ class FakeAgent {
   private next = 1000;
   private readonly waiting = new Map<number, (v: unknown) => void>();
 
-  constructor(private readonly opts: { resumable?: string[]; turn: (agent: FakeAgent, sessionId: string) => Promise<string> }) {
+  private model = 'anthropic/claude-x';
+  private effort = 'default';
+
+  constructor(private readonly opts: { resumable?: string[]; models?: Record<string, string[]>; turn: (agent: FakeAgent, sessionId: string) => Promise<string> }) {
     readline.createInterface({ input: this.toAgent }).on('line', (l) => void this.onLine(JSON.parse(l) as Record<string, unknown>));
+  }
+
+  // las opciones de la sesión: el modelo vigente entre los del catálogo y los esfuerzos de ese modelo.
+  private config(): Record<string, unknown>[] {
+    const models = this.opts.models ?? { [this.model]: [] };
+    const efforts = models[this.model] ?? [];
+    return [
+      { id: 'model', type: 'select', currentValue: this.model, options: Object.keys(models).map((value) => ({ value, name: value })) },
+      ...(efforts.length > 0 ? [{ id: 'effort', type: 'select', currentValue: this.effort, options: [...efforts, 'default'].map((value) => ({ value, name: value })) }] : []),
+    ];
   }
 
   send(m: Record<string, unknown>): void {
@@ -154,7 +168,15 @@ class FakeAgent {
     const p = (m.params ?? {}) as Record<string, unknown>;
     const reply = (result: unknown): void => this.send({ id: m.id, result });
     if (m.method === 'initialize') return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } } });
-    if (m.method === 'session/new') return reply({ sessionId: 'ses_1', configOptions: [{ id: 'model', currentValue: 'anthropic/claude-x' }] });
+    if (m.method === 'session/new') return reply({ sessionId: 'ses_1', configOptions: this.config() });
+    if (m.method === 'session/set_config_option') {
+      const models = this.opts.models ?? {};
+      if (p.configId === 'model' && !(p.value as string in models)) return this.send({ id: m.id, error: { code: -32602, message: `model not found: ${String(p.value)}` } });
+      if (p.configId === 'model') [this.model, this.effort] = [p.value as string, 'default'];
+      if (p.configId === 'effort') this.effort = p.value as string;
+      return reply({ configOptions: this.config() });
+    }
+    if (m.method === 'session/delete') return reply({});
     if (m.method === 'session/resume') {
       if (!(this.opts.resumable ?? []).includes(p.sessionId as string)) return this.send({ id: m.id, error: { code: -32602, message: 'session not found' } });
       return reply({ configOptions: [] });
@@ -163,7 +185,10 @@ class FakeAgent {
   }
 }
 
-async function runSegment(agent: FakeAgent, over: { resume?: string; approve?: boolean } = {}): Promise<{ seg: AcpSegment; feed: FeedEvent[]; approvals: AcpApproval[] }> {
+async function runSegment(
+  agent: FakeAgent,
+  over: { resume?: string; approve?: boolean; model?: string; effort?: RunEffort } = {},
+): Promise<{ seg: AcpSegment; feed: FeedEvent[]; approvals: AcpApproval[] }> {
   const feed: FeedEvent[] = [];
   const approvals: AcpApproval[] = [];
   const seg = new AcpSegment({
@@ -171,6 +196,8 @@ async function runSegment(agent: FakeAgent, over: { resume?: string; approve?: b
     cwd: '/w/api',
     addDirs: ['/w/lib'],
     resumeSessionId: over.resume ?? null,
+    model: over.model ?? null,
+    effort: over.effort ?? null,
     mcpServers: [{ name: 'duckhunt_run', url: 'http://127.0.0.1:1/mcp', headers: [{ name: 'Authorization', value: 'Bearer s' }] }],
     runServer: 'duckhunt_run',
     bridge: async (a) => {
@@ -245,4 +272,33 @@ test('sesión acp: un no elige reject_once y el turno cancelado acaba en done; r
   const gone = await runSegment(new FakeAgent({ resumable: [], turn: async () => 'end_turn' }), { resume: 'ses_x' });
   assert.equal(gone.seg.result.resumeFailed, true);
   assert.equal(opencodeReport({ exitCode: 0, killedBy: null, stderrTail: '', result: gone.seg.result }, undefined).status, 'failed');
+});
+
+test('sesión acp: el modelo y el esfuerzo del claim van a la sesión antes del prompt, el esfuerzo ajustado a los del modelo', async () => {
+  const models = { 'anthropic/claude-x': ['low', 'high', 'max'], 'anthropic/claude-haiku': ['none', 'high', 'max'], 'local/qwen': [] };
+  const agent = new FakeAgent({ models, turn: async () => 'end_turn' });
+  const { seg } = await runSegment(agent, { model: 'anthropic/claude-haiku', effort: 'medium' });
+  const sets = agent.received.filter((m) => m.method === 'session/set_config_option').map((m) => [(m.params as { configId: string }).configId, (m.params as { value: string }).value]);
+  assert.deepEqual(sets, [['model', 'anthropic/claude-haiku'], ['effort', 'high']], 'medium no está en haiku: el más cercano');
+  const methods = agent.received.map((m) => m.method);
+  assert.ok(methods.indexOf('session/prompt') > methods.lastIndexOf('session/set_config_option'), 'antes del prompt');
+  assert.equal(seg.result.model, 'anthropic/claude-haiku');
+  // un modelo que el agente no tiene: el turno corre igual con el suyo.
+  const other = new FakeAgent({ models, turn: async () => 'end_turn' });
+  const { seg: kept } = await runSegment(other, { model: 'nope/x', effort: 'low' });
+  assert.deepEqual([kept.result.error, kept.result.model], [null, 'anthropic/claude-x']);
+});
+
+test('config de acp: opciones select y lo que no se aplica', async () => {
+  const result = { configOptions: [{ id: 'model', currentValue: 'a/x', options: [{ value: 'a/x' }, { value: 'b/y' }, { nope: 1 }] }] };
+  assert.deepEqual(acpOption(result, 'model'), { current: 'a/x', values: ['a/x', 'b/y'] });
+  assert.equal(acpOption(result, 'effort'), null);
+  assert.equal(acpOption(null, 'model'), null);
+  const calls: unknown[] = [];
+  const rpc = { request: async (_m: string, p: unknown) => (calls.push(p), { configOptions: [{ id: 'model', currentValue: 'local/qwen', options: [] }] }) };
+  const applied = await applyAcpConfig(rpc, 's', result, { model: 'local/qwen', effort: 'high' });
+  assert.deepEqual(applied.failed, ['effort high: el modelo no lo tiene']);
+  assert.equal(calls.length, 1, 'sin opción de esfuerzo, no se pide');
+  assert.deepEqual((await applyAcpConfig(rpc, 's', result, { model: 'a/x', effort: null })).failed, []);
+  assert.equal(calls.length, 1, 'el vigente no se vuelve a poner');
 });

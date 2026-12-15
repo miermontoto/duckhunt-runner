@@ -20,7 +20,9 @@
 // - un hilo que no se puede reanudar (otro home, borrado) se reintenta una vez desde cero con el prompt de respaldo.
 // - el veredicto de la sombra no lleva el prompt, el plan, rutas ni tokens; la sombra nunca lanza.
 // - los homes y los tmp de las conversaciones cerradas los recoge el gc del daemon (home-gc.ts).
-// non-goals: hablar en vivo, volver atrás, catálogos (P12).
+// - el catálogo de modelos (P12, backend-catalog.ts): model/list con la cuenta de la persona; se anuncia con el modelo y
+//   el esfuerzo, y lo que pide el claim fuera de él corre con lo de la máquina.
+// non-goals: hablar en vivo, volver atrás, el catálogo de slash.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -41,7 +43,9 @@ import { backendTmpDir, makeBackendTmpDir } from '../home-gc.js';
 import { codexAttestations, codexDriverReady } from './codex-attest.js';
 import { unwrapCommand } from './codex-feed.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
-import { codexHomePath, sandboxDenyPaths, writeCodexHome } from './codex-home.js';
+import { codexCatalogHome, codexHomePath, sandboxDenyPaths, writeCodexHome } from './codex-home.js';
+import { readCodexCatalog } from './codex-catalog.js';
+import { BackendCatalog } from '../backend-catalog.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
 import { codexToolError, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
@@ -102,6 +106,8 @@ export class CodexDriver implements AgentDriver {
   private state: CodexBinaryState | null = null;
   private refreshing: Promise<void> | null = null;
   private readonly warned = new Set<string>();
+  // los modelos de la cuenta de la persona (P12): se leen con el driver activo.
+  private readonly catalog = new BackendCatalog(CODEX_COMMAND, () => readCodexCatalog(this.command, linkedCatalogHome(), runnerVersion() ?? UNKNOWN_CLIENT_VERSION));
 
   constructor(private readonly backends: () => unknown = () => undefined) {}
 
@@ -120,6 +126,7 @@ export class CodexDriver implements AgentDriver {
   // sin modo no se busca el binario: un daemon sin codex no lo ejecuta nunca.
   async detect(): Promise<void> {
     if (this.mode() !== CODEX_MODE.off) await this.refresh();
+    if (this.enabled()) void this.catalog.refresh();
   }
 
   start(): void {}
@@ -173,8 +180,15 @@ export class CodexDriver implements AgentDriver {
     return RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].every((a) => attested.has(a));
   }
 
+  // con catálogo, también el modelo y el esfuerzo (P12).
   capabilities(_facts: HostFacts): string[] {
-    return this.enabled() ? [...CODEX_CAPABILITIES] : [];
+    if (!this.enabled()) return [];
+    const models = this.catalog.list();
+    return [...CODEX_CAPABILITIES, ...(models.length > 0 ? [RUNNER_CAPABILITY.model] : []), ...(this.catalog.hasEfforts() ? [RUNNER_CAPABILITY.effort] : [])];
+  }
+
+  models(): readonly string[] {
+    return this.enabled() ? this.catalog.list().map((m) => m.id) : [];
   }
 
   async prepare(spec: SegmentSpec): Promise<CodexPrepared> {
@@ -183,7 +197,10 @@ export class CodexDriver implements AgentDriver {
     if (toolset === null) throw new CodexPlanRefused(['no_toolset']);
     const platformTools = toolset.platformTools.length > 0 ? await CodexPlatformTools.open([claim.mcp, ...(claim.extraMcp ?? [])], toolset.platformTools) : null;
     const tmpDir = toolset.fsWrite ? makeBackendTmpDir(spec.platform.id, claim.run.id) : null;
-    const runSpec = this.specOf(spec.platform.id, claim.run.id, claim.run.model, claim.run.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? [], tmpDir, true);
+    // el modelo y el esfuerzo del claim, con el catálogo: fuera de él, los de la máquina.
+    const asked = this.catalog.resolve(claim.run.model, claim.run.effort);
+    if (asked.dropped.length > 0) console.log(`[runner] codex run ${claim.run.id}: fuera del catálogo, los de la máquina (${asked.dropped.join(', ')})`);
+    const runSpec = this.specOf(spec.platform.id, claim.run.id, asked.model, asked.effort, res.cwd.dir, res.addDirs, toolset, platformTools?.tools ?? [], tmpDir, true);
     const dispose = (): void => {
       if (tmpDir !== null) fs.rmSync(backendTmpDir(spec.platform.id, claim.run.id), { recursive: true, force: true });
     };
@@ -357,6 +374,13 @@ function linkAuth(home: string): void {
   if (current?.isSymbolicLink() && fs.readlinkSync(link) === target) return;
   if (current !== undefined) fs.rmSync(link, { force: true });
   fs.symlinkSync(target, link);
+}
+
+// el home del catálogo con la auth de la persona enlazada, como el de un run.
+function linkedCatalogHome(): string {
+  const home = codexCatalogHome();
+  linkAuth(home);
+  return home;
 }
 
 /** el body de /status de un intento de codex (ver cabecera): sin coste (desconocido, nunca 0). */

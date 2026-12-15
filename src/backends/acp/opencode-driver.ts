@@ -10,10 +10,13 @@
 //   con la tool en el vocabulario canónico; sin bloque de permisos en el claim, dice que no.
 // - una sesión que no se reanuda (borrada, de otra máquina) se reintenta una vez desde cero con el prompt de respaldo.
 // - el coste es el que dice opencode (usd, de la sesión entera).
-// non-goals: lectura (P9), modelos (P12: el de la persona), hablar en vivo y volver atrás.
+// - el catálogo de modelos (P12, acp-config.ts): los de la config de la persona, con sus esfuerzos; se anuncia con el
+//   modelo y el esfuerzo, y lo que pide el claim se pone en la sesión antes del prompt.
+// non-goals: lectura (P9), hablar en vivo y volver atrás.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
 import type { AttemptFacts } from '../../audit.js';
 import { binarySha256, resolveOnPath } from '../../conformance/cli-binary.js';
@@ -27,16 +30,22 @@ import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome
 import { BACKEND_MODE, backendModeOf } from '../backend-mode.js';
 import { BWRAP_COMMAND, guardArgv, guardUnavailable } from '../guard/bwrap-guard.js';
 import { spawnAgent } from '../spawn-agent.js';
-import { ACP_STOP, AcpSegment, type AcpApprovalBridge, type AcpSegmentResult } from './acp-session.js';
+import { ACP_CLIENT_NAME, ACP_PROTOCOL_VERSION, ACP_STOP, AcpSegment, type AcpApprovalBridge, type AcpSegmentResult } from './acp-session.js';
+import { readAcpCatalog } from './acp-config.js';
+import { BackendCatalog } from '../backend-catalog.js';
+import { backendsRoot } from '../../paths.js';
 import { openMcpRelay, type McpRelay } from './mcp-relay.js';
 import { opencodeAttestations, opencodeDriverReady } from './opencode-attest.js';
-import { OPENCODE_ACP_ARGS, OPENCODE_COMMAND, opencodeConfigContent, opencodeEnv, opencodeGaps, opencodeOwnPaths, opencodeRunServer } from './opencode-profile.js';
+import { OPENCODE_ACP_ARGS, OPENCODE_COMMAND, OPENCODE_FIXED_ENV, opencodeConfigContent, opencodeEnv, opencodeGaps, opencodeOwnPaths, opencodeRunServer } from './opencode-profile.js';
 import { opencodeVerifyHarnessId, readOpencodeVerify, type OpencodeVerifyRecord } from './verify/opencode-verify.js';
 
 const execFileP = promisify(execFile);
 const VERSION_RE = /(\d+\.\d+\.\d+(?:[-+][\w.]+)?)/;
 const VERSION_TIMEOUT_MS = 15_000;
 const UNKNOWN_CLIENT_VERSION = '0.0.0';
+// el dir (vacío) en el que se abre la sesión del catálogo.
+const CATALOG_DIR = 'opencode-catalog';
+const CATALOG_DIR_MODE = 0o700;
 const OPENCODE_CAPABILITIES = [RUNNER_CAPABILITY.prompt, RUNNER_CAPABILITY.autonomy, RUNNER_CAPABILITY.autonomyBypass, RUNNER_CAPABILITY.multiRepo, RUNNER_CAPABILITY.extraRepoChanges] as const;
 
 /** el run no se puede lanzar en opencode: sus motivos. */
@@ -94,6 +103,18 @@ export class OpencodeDriver implements AgentDriver {
   private state: OpencodeState | null = null;
   private refreshing: Promise<void> | null = null;
   private readonly warned = new Set<string>();
+  // los modelos de la config de la persona (P12): se leen con el driver activo.
+  private readonly catalog = new BackendCatalog(OPENCODE_COMMAND, () =>
+    readAcpCatalog({
+      command: this.command,
+      args: OPENCODE_ACP_ARGS,
+      env: { ...process.env, ...OPENCODE_FIXED_ENV },
+      cwd: catalogDir(),
+      clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
+      protocolVersion: ACP_PROTOCOL_VERSION,
+      clientName: ACP_CLIENT_NAME,
+    }),
+  );
 
   constructor(private readonly backends: () => unknown = () => undefined) {}
 
@@ -112,6 +133,7 @@ export class OpencodeDriver implements AgentDriver {
 
   async detect(): Promise<void> {
     if (this.mode() !== BACKEND_MODE.off) await this.refresh();
+    if (this.enabled()) void this.catalog.refresh();
   }
 
   start(): void {}
@@ -162,8 +184,15 @@ export class OpencodeDriver implements AgentDriver {
     return RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].every((a) => attested.has(a));
   }
 
+  // con catálogo, también el modelo y el esfuerzo (P12).
   capabilities(_facts: HostFacts): string[] {
-    return this.enabled() ? [...OPENCODE_CAPABILITIES] : [];
+    if (!this.enabled()) return [];
+    const models = this.catalog.list();
+    return [...OPENCODE_CAPABILITIES, ...(models.length > 0 ? [RUNNER_CAPABILITY.model] : []), ...(this.catalog.hasEfforts() ? [RUNNER_CAPABILITY.effort] : [])];
+  }
+
+  models(): readonly string[] {
+    return this.enabled() ? this.catalog.list().map((m) => m.id) : [];
   }
 
   async prepare(spec: SegmentSpec): Promise<OpencodePrepared> {
@@ -195,11 +224,16 @@ export class OpencodeDriver implements AgentDriver {
 
   private async attempt(spec: SegmentSpec, prepared: OpencodePrepared, io: SegmentIo, prompt: string, resumeSessionId: string | null): Promise<OpencodeAttempt> {
     const { claim, res } = spec;
+    // el modelo y el esfuerzo del claim, con el catálogo: fuera de él, los de la sesión.
+    const asked = this.catalog.resolve(claim.run.model, claim.run.effort);
+    if (asked.dropped.length > 0) console.log(`[runner] opencode run ${claim.run.id}: fuera del catálogo, los de la sesión (${asked.dropped.join(', ')})`);
     const session = new AcpSegment({
       prompt,
       cwd: res.cwd.dir,
       addDirs: res.addDirs.map((a) => a.dir),
       resumeSessionId,
+      model: asked.model,
+      effort: asked.effort,
       mcpServers: [{ name: prepared.runServer, url: prepared.relay.url, headers: prepared.relay.headers }],
       runServer: prepared.runServer,
       bridge: this.bridgeOf(spec),
@@ -234,6 +268,13 @@ export class OpencodeDriver implements AgentDriver {
     void spec.lease.killed.then(() => killed.abort());
     return async (a) => (await askPermission({ tool_name: a.tool, input: a.input, tool_use_id: a.toolCallId }, cfg, PERMISSION_TIMING, killed.signal)).behavior === 'allow';
   }
+}
+
+// el dir vacío de la sesión del catálogo (0700, bajo el estado del runner).
+function catalogDir(): string {
+  const dir = path.join(backendsRoot(), CATALOG_DIR);
+  fs.mkdirSync(dir, { recursive: true, mode: CATALOG_DIR_MODE });
+  return dir;
 }
 
 /** el body de /status de un intento de opencode. */

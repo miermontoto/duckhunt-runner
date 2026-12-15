@@ -165,6 +165,8 @@ export interface AgentDriver {
   /** la cuenta del cli para `backend.info` (0.39): solo método de auth y proveedor; null = no se sabe. ausente = no la
    *  da. nunca lanza. */
   backendInfo?(): Promise<V0BackendInfo | null>;
+  /** los modelos que acepta en `run.model` (t#440 P12, backend-catalog.ts); vacío o ausente = solo el suyo. */
+  models?(): readonly string[];
   /** las atestaciones que demuestra su versión (backends.ts del protocolo); ausente = ninguna. */
   attestations?(facts: HostFacts): readonly BackendAttestationClaim[];
   /** lo de un segmento que vive en disco mientras corre (y que `dispose` borra); lanza si no se puede preparar. */
