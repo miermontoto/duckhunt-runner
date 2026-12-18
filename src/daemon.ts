@@ -31,7 +31,7 @@
 //   la foto de turn-changes, ya con el turno del cwd tomado; si no puede, el segmento falla con REWIND_RESTORE_ERROR y
 //   claude no se lanza. el status lleva la foto del inicio (startTree, la de turn-changes) con su HEAD, y el uuid del
 //   último mensaje del asistente; con `run.resumeAt`, la reanudación va en una sesión nueva desde ese mensaje.
-// - despertador (0.59.0, t#934, platforms/wake-listener.ts): junto a su poll, cada plataforma que lo ofrece escucha un
+// - despertador (0.59.1, t#934, platforms/wake-listener.ts): junto a su poll, cada plataforma que lo ofrece escucha un
 //   long-poll que avisa de trabajo en cola (reclama ya, en vez de en hasta CLAIM_POLL_MS) y de un run cancelado (sus runs
 //   laten ya, en vez de en hasta heartbeatMs). solo adelanta: el poll y el latido siguen a su ritmo, con un server anterior
 //   o con la escucha caída.
