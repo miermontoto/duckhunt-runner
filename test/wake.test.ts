@@ -16,11 +16,13 @@ import { listenForWakes, type WakeTimers } from '../src/platforms/wake-listener.
 import { RunLease } from '../src/run-lease.js';
 import { legacyOf, type DaemonInternals } from './daemon-harness.js';
 import { FakePlatform, fakeFactories, IDLE } from './fake-platform.js';
+import { replayBody, writeFakeClaude } from './fakes/fake-claude.js';
 
 const FAST: WakeTimers = { waitMs: 100, retryMs: 10, unsupportedMs: 10 };
 const credential = { baseUrl: 'https://duckhunt.test', clientId: 'c1', refreshToken: 'r1' };
 const cfg: RunnerConfig = { ...credential, label: 'fa', repos: {}, aws: {}, defaults: { maxConcurrent: 1 } };
 const realFetch = globalThis.fetch;
+const realPath = process.env.PATH;
 let root = '';
 
 before(() => {
@@ -28,11 +30,17 @@ before(() => {
   process.env.DUCKHUNT_RUNNER_CONFIG = path.join(root, 'runner.json');
   process.env.DUCKHUNT_RUNNER_HOME = path.join(root, 'home');
   fs.writeFileSync(configPath(), JSON.stringify(cfg), { mode: 0o600 });
+  // el daemon no arranca sin el cli: uno falso, que en ci no hay otro.
+  writeFakeClaude(root, replayBody([]));
+  process.env.PATH = `${root}${path.delimiter}${realPath ?? ''}`;
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+after(() => {
+  process.env.PATH = realPath;
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 const until = async (ok: () => boolean): Promise<void> => {
   const deadline = Date.now() + 3_000;
