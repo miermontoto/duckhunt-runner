@@ -120,6 +120,13 @@ export type AttachmentFetch = { ok: true; body: AsyncIterable<Uint8Array> } | { 
 /** latido de un run: seguir, o pararlo con el motivo (para el log). */
 export type HeartbeatVerdict = { stop: false } | { stop: true; reason: string };
 
+/** el despertador (t#934, wake-listener.ts): hay algo que reclamar o un run que parar, y el cursor para volver a esperar. */
+export interface WakeSignal {
+  cursor: number;
+  work: boolean;
+  stop: boolean;
+}
+
 /** qué dijo la plataforma al desvincular: desvinculada (con los runs que canceló), sin el endpoint, o la
  *  credencial ya no valía. */
 export type UnpairOutcome = { kind: 'unpaired'; canceled: number } | { kind: 'unsupported' } | { kind: 'gone' };
@@ -133,6 +140,9 @@ export interface Platform {
   observe(credential: RunnerCredential): void;
   claim(a: ClaimAnnounce): Promise<ClaimResult>;
   heartbeat(runId: string, seg: RunSegment): Promise<HeartbeatVerdict>;
+  /** long-poll del despertador desde el cursor `after` (t#934). null = este server no lo tiene. solo las plataformas que lo
+   *  ofrecen (hoy duckhunt-42); lanza en error de red o una respuesta que no es la suya. */
+  wake?(after: number, waitMs: number, signal: AbortSignal): Promise<WakeSignal | null>;
   /** lanza si no llegó (el daemon lo loguea: fuego y olvido). */
   progress(runId: string, toolCalls: number, seg: RunSegment, extra?: RunProgressExtra): Promise<void>;
   /** status http del lote (EventUploader decide reintentar o parar). lanza en error de red. */

@@ -31,6 +31,10 @@
 //   la foto de turn-changes, ya con el turno del cwd tomado; si no puede, el segmento falla con REWIND_RESTORE_ERROR y
 //   claude no se lanza. el status lleva la foto del inicio (startTree, la de turn-changes) con su HEAD, y el uuid del
 //   último mensaje del asistente; con `run.resumeAt`, la reanudación va en una sesión nueva desde ese mensaje.
+// - despertador (0.59.0, t#934, platforms/wake-listener.ts): junto a su poll, cada plataforma que lo ofrece escucha un
+//   long-poll que avisa de trabajo en cola (reclama ya, en vez de en hasta CLAIM_POLL_MS) y de un run cancelado (sus runs
+//   laten ya, en vez de en hasta heartbeatMs). solo adelanta: el poll y el latido siguen a su ritmo, con un server anterior
+//   o con la escucha caída.
 // - el segmento del claim viaja en heartbeat/progress/events/status: es lo que distingue a ESTE
 //   proceso del siguiente turno de la misma fila. el latido mata claude en cuanto el run deja de ser
 //   suyo (cancelado, re-encolado tras detenerlo, dado por fallido, borrado → 404, reclamado por otro
@@ -217,6 +221,7 @@ import { DEFAULT_CEILING, EXPOSE_ALL, isExposed, LOCAL_PLATFORM_DEFAULTS, PLATFO
 import { credentialStore } from './platforms/credentials.js';
 import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { Scheduler } from './platforms/scheduler.js';
+import { listenForWakes } from './platforms/wake-listener.js';
 import { PLATFORM_STATE, PlatformSupervisor, type SupervisorHooks } from './platforms/supervisor.js';
 import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type ToolsetV1, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
 import { shadowOf } from './toolset/shadow.js';
@@ -427,6 +432,8 @@ export class RunnerDaemon {
   ]);
   private stopping = false;
   private exitCode = 0;
+  // corta las escuchas del despertador al parar (t#934).
+  private readonly listening = new AbortController();
   // espera del loop principal (la parada y el cierre de los runs en vuelo).
   private wake: (() => void) | null = null;
   // última foto de la salud de los repos (lo que anuncia el claim; null = aún sin chequeo que haya
@@ -497,7 +504,7 @@ export class RunnerDaemon {
   private addSupervisor(platform: Platform, paused = false): PlatformSupervisor {
     const sup = new PlatformSupervisor(platform.id, platform, paused ? PLATFORM_STATE.paused : PLATFORM_STATE.active, this.hooks);
     this.supervisors.set(sup.id, sup);
-    if (this.running) this.polls.push(this.poll(sup));
+    if (this.running) this.serve(sup);
     return sup;
   }
 
@@ -704,7 +711,7 @@ export class RunnerDaemon {
     await this.refreshBrowserHealth();
     await this.hostLocal();
     this.running = true;
-    this.supervisors.forEach((sup) => this.polls.push(this.poll(sup)));
+    this.supervisors.forEach((sup) => this.serve(sup));
     while (!this.stopping) {
       await this.idle(CLAIM_POLL_MS);
       if (Date.now() - this.lastAuditPruneAt >= DAY_MS) this.pruneAudit();
@@ -724,6 +731,30 @@ export class RunnerDaemon {
     if (legacy) return legacy.platform.identity().baseUrl;
     const others = [...this.supervisors.values()].filter((sup) => sup.id !== LOCAL_PLATFORM_ID).map((sup) => `${sup.id} ${sup.platform.identity().baseUrl}`);
     return others.join(', ') || '(ninguna plataforma)';
+  }
+
+  // arranca el poll de una plataforma y su escucha.
+  private serve(sup: PlatformSupervisor): void {
+    this.polls.push(this.poll(sup), this.listen(sup));
+  }
+
+  // la escucha del despertador (t#934). en pausa sigue: no reclama, pero sus runs se pueden parar.
+  private async listen(sup: PlatformSupervisor): Promise<void> {
+    const wake = sup.platform.wake?.bind(sup.platform);
+    if (!wake) return;
+    await listenForWakes(
+      {
+        wake,
+        alive: () => !this.stopping && this.supervisors.get(sup.id) === sup && sup.state !== PLATFORM_STATE.unpaired,
+        notify: (signal) => {
+          if (signal.stop) sup.leases.forEach((lease) => lease.beat?.());
+          if (signal.work) sup.nudge();
+        },
+        rejected: (err) => this.platformRejected(sup, err),
+        failed: (message) => console.warn(`${this.tagOf(sup)} despertador: ${message}; sigo con el poll`),
+      },
+      this.listening.signal,
+    );
   }
 
   // poll de una plataforma: recargar la config → reservar un slot → gc → claim → ejecutar → repetir, hasta la
@@ -916,6 +947,7 @@ export class RunnerDaemon {
 
   // despierta todos los polls y el loop principal (parada).
   private wakeAll(): void {
+    this.listening.abort();
     this.supervisors.forEach((sup) => sup.wake());
     this.wake?.();
   }
@@ -1363,7 +1395,7 @@ export class RunnerDaemon {
   // la presencia del runner). el run muere si ya no es suyo (platforms/platform.ts::heartbeat).
   private startHeartbeat(sup: PlatformSupervisor, lease: RunLease, heartbeatMs: number, seg: RunSegment): NodeJS.Timeout {
     const runId = lease.runId;
-    return setInterval(() => {
+    lease.beat = () => {
       void sup.platform
         .heartbeat(runId, seg)
         .then((verdict) => {
@@ -1376,7 +1408,8 @@ export class RunnerDaemon {
           if (err instanceof PlatformRejectedError) this.platformRejected(sup, err);
           else console.error(`${this.tagOf(sup)} heartbeat del run ${runId} falló: ${err.message}`);
         });
-    }, Math.max(MIN_HEARTBEAT_MS, heartbeatMs));
+    };
+    return setInterval(lease.beat, Math.max(MIN_HEARTBEAT_MS, heartbeatMs));
   }
 
   // --- ejecución ---
@@ -1398,6 +1431,10 @@ export class RunnerDaemon {
     // lo leen en cada llamada.
     const seg: RunSegment = run.segment !== null ? { segment: run.segment } : {};
     const heartbeat = this.startHeartbeat(sup, lease, claim.heartbeatMs, seg);
+    const endHeartbeat = (): void => {
+      clearInterval(heartbeat);
+      lease.beat = null;
+    };
     const feed = claim.events?.enabled ? new EventUploader((events) => sup.platform.events(run.id, events, seg), claim.events, tag) : null;
     // toolset_v1 en sombra: viaja en todo status de este segmento (nada si el claim no lo trajo).
     const shadow = this.toolsetShadow(sup, claim, tag);
@@ -1414,7 +1451,7 @@ export class RunnerDaemon {
     // segmento antes de preparar nada y sin caer en otro.
     const driver = run.backend === null ? this.drivers.primary : this.drivers.find(run.backend);
     if (driver === null) {
-      clearInterval(heartbeat);
+      endHeartbeat();
       await feed?.close();
       const failed: StatusReport = { status: 'failed', error: RUN_BACKEND_UNAVAILABLE_ERROR };
       audited({ lockWaitMs: 0, materialized: [], report: failed, toolsByName: {}, code: AUDIT_OUTCOME.backendUnavailable });
@@ -1438,7 +1475,7 @@ export class RunnerDaemon {
         { dir: () => (claim.scopedRead ? attachmentsDir(sup.id, run.id) : scratchDir(sup.id)), exclusive: legacyScratchExclusive(run) },
       );
     } catch (err) {
-      clearInterval(heartbeat);
+      endHeartbeat();
       await feed?.close();
       const failed: StatusReport = { status: 'failed', error: legacyResourceError(err) };
       audited({ lockWaitMs: 0, materialized: [], report: failed, toolsByName: {}, code: err instanceof ResourceUnavailableError ? AUDIT_OUTCOME.resourceUnavailable : AUDIT_OUTCOME.runnerError });
@@ -1574,7 +1611,7 @@ export class RunnerDaemon {
       report = { status: 'failed', error: err === restoreError || resourceMcp !== null ? (err as Error).message : legacyResourceError(err) };
     } finally {
       prepared?.dispose();
-      clearInterval(heartbeat);
+      endHeartbeat();
     }
     // los slash commands que cargó el segmento (t#555), con el cwd aún en pie: sus ficheros dan las descripciones. los del
     // proyecto solo cuentan en edición (lectura va con --setting-sources user). una reparación del entorno (t#784) no
