@@ -23,6 +23,8 @@ export class RunLease {
   killedBy: KillReason | null = null;
   // se resuelve con el primer kill: corta la espera de un lock.
   readonly killed: Promise<KillReason>;
+  // late ya, sin esperar a su intervalo (t#934); null fuera del tramo en que late.
+  beat: (() => void) | null = null;
   private resolveKilled!: (reason: KillReason) => void;
   // claude en curso y su kill (null antes de lanzarlo y entre intentos).
   private child: ChildProcess | null = null;

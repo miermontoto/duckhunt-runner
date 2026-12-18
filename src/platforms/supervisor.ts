@@ -59,6 +59,8 @@ export class PlatformSupervisor {
   // ficheros solo sube esos). null = ninguno aún o el último no la tuvo (con el server caído no se le manda nada).
   claimedRepos: readonly string[] | null = null;
   private wakeUp: (() => void) | null = null;
+  // avisaron de trabajo con el poll a media vuelta (t#934): su siguiente espera no espera.
+  private nudged = false;
 
   constructor(
     readonly id: string,
@@ -132,6 +134,10 @@ export class PlatformSupervisor {
 
   /** espera del poll, interrumpible (un slot libre, una parada, comandos aplicados). */
   idle(ms: number): Promise<void> {
+    if (this.nudged) {
+      this.nudged = false;
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.wakeUp = null;
@@ -147,5 +153,12 @@ export class PlatformSupervisor {
 
   wake(): void {
     this.wakeUp?.();
+  }
+
+  /** su server tiene trabajo (t#934): como wake, pero no se pierde si el poll está a media vuelta (el claim en vuelo pudo
+   *  mirar antes de que llegara). vale una sola vuelta: con los slots llenos no puede quedarse girando. */
+  nudge(): void {
+    if (this.wakeUp) this.wakeUp();
+    else this.nudged = true;
   }
 }

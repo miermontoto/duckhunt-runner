@@ -55,6 +55,7 @@ import {
   type RunProgressExtra,
   type RunSegment,
   type UnpairOutcome,
+  type WakeSignal,
 } from './platform.js';
 
 // cabecera de la respuesta del claim con los comandos de repos pendientes para esta máquina.
@@ -76,8 +77,8 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_TIMEOUT = 408;
 const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
-// margen del GET del buzón sobre la espera que pide (la respuesta llega justo al vencer).
-const INBOX_SLACK_MS = 10_000;
+// margen de un long-poll (el buzón, el despertador) sobre la espera que pide (la respuesta llega justo al vencer).
+const LONG_POLL_SLACK_MS = 10_000;
 // id de una orden del buzón (también el request_id del control_request): opaco y acotado.
 const INBOX_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 // un mensaje (fase 3) viaja con un uuid (el cli lo exige) y su texto acotado.
@@ -193,6 +194,16 @@ export class Duckhunt42Platform implements Platform {
     return KEEP;
   }
 
+  // el despertador (t#934, wake-listener.ts): 404 = un server anterior a la ruta.
+  async wake(after: number, waitMs: number, signal: AbortSignal): Promise<WakeSignal | null> {
+    const res = await this.transport.get(`/wake?after=${after}&wait=${waitMs}`, waitMs + LONG_POLL_SLACK_MS, signal);
+    if (res.status === HTTP_NOT_FOUND) return null;
+    if (!res.ok) throw new Error(await failureReason(res));
+    const body = (await res.json().catch(() => null)) as Partial<Record<keyof WakeSignal, unknown>> | null;
+    if (!Number.isSafeInteger(body?.cursor)) throw new Error('respuesta ilegible');
+    return { cursor: body!.cursor as number, work: body!.work === true, stop: body!.stop === true };
+  }
+
   // el contexto (t#682) el server lo guarda solo junto al segmento; los límites, por máquina y backend.
   async progress(runId: string, toolCalls: number, seg: RunSegment, extra: RunProgressExtra = {}): Promise<void> {
     const { workdir, context, limits } = extra;
@@ -208,7 +219,7 @@ export class Duckhunt42Platform implements Platform {
   // respuesta no ok, vacío (el daemon vuelve a pedir). solo órdenes con su forma: un id de tarea con la de los del cli.
   async inbox(runId: string, seg: RunSegment, waitMs: number, signal: AbortSignal): Promise<RunInboxCommand[] | null> {
     if (seg.segment === undefined) return null;
-    const res = await this.transport.get(`/runs/${runId}/inbox?segment=${seg.segment}&wait=${waitMs}`, waitMs + INBOX_SLACK_MS, signal);
+    const res = await this.transport.get(`/runs/${runId}/inbox?segment=${seg.segment}&wait=${waitMs}`, waitMs + LONG_POLL_SLACK_MS, signal);
     if (res.status === HTTP_NOT_FOUND || res.status === HTTP_CONFLICT) return null;
     if (!res.ok) return [];
     const body = (await res.json().catch(() => null)) as { commands?: unknown } | null;
