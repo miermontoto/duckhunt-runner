@@ -139,6 +139,7 @@ export class V0Platform implements Platform {
     const duckhuntExt = doc.extensions.has(DUCKHUNT_EXT_NS);
     const ext = {
       ...(a.repoCandidates ? { repoCandidates: a.repoCandidates } : {}),
+      ...(a.repoProofs ? { repoProofs: a.repoProofs } : {}),
       ...(a.kept ? { keptWorktrees: a.kept } : {}),
     };
     const repoHealth = (a.repoIssues ?? []).flatMap((i) => (i.repo === null ? [] : [{ type: RESOURCE_TYPE.repo, key: i.repo, kind: i.kind, ...(i.count !== undefined ? { count: i.count } : {}) }]));

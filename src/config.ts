@@ -35,8 +35,9 @@ import { messages } from './messages.js';
 import { LEGACY_PLATFORM_ID, LOCAL_PLATFORM_ID } from './paths.js';
 import { PROTOCOL } from './platforms/platform.js';
 import type { PlatformConfig } from './platforms/types.js';
+import type { ProveConfig } from './proof-lab.js';
 import type { ProvidersConfig } from './resources/browser/config.js';
-import { RUNNER_DAEMON_SLOTS_MAX } from './vendor/runner-protocol/index.js';
+import { RUNNER_DAEMON_SLOTS_MAX, type RepoProofFailure } from './vendor/runner-protocol/index.js';
 import type { VendorKeyScrub } from './vendor-keys.js';
 
 // permisos del fichero de config: lleva el refresh token.
@@ -59,6 +60,30 @@ export interface RepoConfig {
   // checkout. mismo alcance que el anterior: un prompt run usa siempre el worktree de su conversación
   // (o el checkout si el usuario lo eligió al abrirla).
   worktree?: boolean;
+  // la prueba de arreglos de este repo (fix-proof.ts), encendida desde duckhunt o con `prove on`; sin ella, apagada.
+  prove?: RepoProve;
+}
+
+/** la prueba de arreglos de un repo en esta máquina. */
+export interface RepoProve {
+  on: boolean;
+  // los comandos que puso la persona (`prove on --config`); sin ellos, los reconoce proof-recipes.ts en cada medida.
+  config?: ProveConfig;
+  // lo que dio probarla al encenderla; sin él, aún no se ha probado.
+  checked?: ProofCheck;
+}
+
+/** cómo salió probar los tests de un repo sin tocar nada. */
+export interface ProofCheck {
+  at: string;
+  tools: string[];
+  tests: number;
+  failed: number;
+  seconds: number;
+  // ausente = sirve.
+  failure?: RepoProofFailure;
+  // el final de lo que dijo el comando que falló, enmascarado: solo en la máquina.
+  detail?: string;
 }
 
 // aviso de los flags de repo que ya no aplica nada (se retiran en una versión posterior).

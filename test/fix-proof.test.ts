@@ -12,7 +12,8 @@ import { after, test } from 'node:test';
 import type { AgentDriver, PreparedSegment, SegmentOutcome, SegmentSpec } from '../src/backends/agent-driver.js';
 import { parseClaim } from '../src/claim.js';
 import { loadConfig } from '../src/config.js';
-import { FixProver, measureFix, parseProveConfig, proofAllowed, ReportReader, type ProofJob } from '../src/fix-proof.js';
+import { FixProver, measureFix, parseProveConfig, proofAllowed, type ProofJob } from '../src/fix-proof.js';
+import { ReportReader } from '../src/proof-lab.js';
 import { proofsRoot } from '../src/paths.js';
 import { createDuckhunt42Platform } from '../src/platforms/duckhunt42.js';
 import { RunLease } from '../src/run-lease.js';
@@ -104,7 +105,7 @@ test('lo que no se puede medir se dice y no deja nada', async () => {
   const r = repo();
   await assert.rejects(measure({ ...r, fix: r.base }), /no dejó ningún commit/);
   await assert.rejects(measure(r, {}, { base: 'f'.repeat(40), test: TEST }), /no está en esta máquina/);
-  await assert.rejects(measure(repo(null)), /no tiene \.prove-fix\.json/);
+  await assert.rejects(measure(repo(null)), /apagada en este repo/);
   // i/o secuencial: cada ruta se rechaza antes de crear nada.
   for (const file of ['../fuera.mjs', '/etc/passwd', '-x.mjs', 'pkg/../pkg/tax.test.mjs']) await assert.rejects(measure(r, {}, { base: r.base, test: { file, name: 'x' } }), /no es una ruta del repo/, file);
   await assert.rejects(measure(r, {}, { base: r.base, test: { file: 'pkg/no-existe.mjs', name: 'x' } }), /no está en el commit/);

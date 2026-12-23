@@ -1,4 +1,4 @@
-// lo que la cli le dice a la persona en `setup`, `login`, `status` y `logout` (0.49.0): en inglés por defecto y en
+// lo que la cli le dice a la persona en `setup`, `login`, `status`, `logout` y `prove` (0.49.0): en inglés por defecto y en
 // español si el locale lo pide (el primero que haya de LC_ALL, LC_MESSAGES y LANG, como en posix, empezando por `es`).
 // sin dependencias: una tabla por idioma con la misma forma (el tipo lo exige), con textos o funciones de sus valores.
 // decisiones:
@@ -55,6 +55,7 @@ const en = {
     nothingNew: 'nothing new to map',
     mapRepos: (n: number) => `  map ${n} repo(s)?`,
     reposDone: (n: number) => `${n} repo(s) mapped: only their key (workspace/slug) reaches duckhunt, never the path`,
+    proveHint: 'agents fixing errors: `duckhunt-runner prove` checks their fixes with each repo\'s own tests',
     stepAws: 'aws accounts',
     awsLater: 'map them later with `duckhunt-runner aws discover`',
     skipped: (later: string) => `  skipped: ${later}`,
@@ -140,6 +141,30 @@ const en = {
     legacyGone: 'the credential was no longer valid (unpaired from duckhunt, revoked or expired)',
     legacyUnpaired: (base: string, canceled: number) => `unpaired from ${base}${canceled > 0 ? `: ${canceled} run(s) in progress canceled` : ''}`,
     legacyDeleted: (file: string) => `credential deleted from ${file} (maps and defaults stay). \`duckhunt-runner login\` to pair it again.`,
+  },
+  prove: {
+    usage: 'usage: duckhunt-runner prove [on [workspace/slug] [--config <file.json>] | off [workspace/slug]]',
+    noRepos: 'no mapped repos: map them with `duckhunt-runner repos discover <dir>`',
+    noRepoHere: 'this folder is not a git checkout: name the repo (`prove on <workspace/slug>`)',
+    notMapped: (repo: string) => `${repo} is not mapped on this machine (\`duckhunt-runner repos list\`)`,
+    on: 'on ',
+    off: 'off',
+    unknown: 'no tests recognised',
+    ownCommands: 'your own commands',
+    file: (name: string) => `set by the repo itself (${name})`,
+    hint: 'turn it on with `duckhunt-runner prove on <workspace/slug>`: it runs the tests once, here, and changes nothing in the repo',
+    nothingFound: (repo: string, command: string) => `no tests recognised in ${repo}. give the commands yourself: \`${command}\``,
+    running: (repo: string) => `running the tests of ${repo} once, in a clean copy:`,
+    works: (tests: number, failed: number, seconds: number) => `works: ${tests} test(s) in ${seconds}s${failed > 0 ? `, ${failed} already failing` : ''}`,
+    stopped: 'stopped: nothing saved',
+    turnedOff: (repo: string) => `${repo}: agents' fixes are no longer checked`,
+    failure: {
+      install: 'the dependencies could not be installed',
+      no_tests: 'no test ran',
+      failing: 'most tests fail without touching anything (a missing service or .env?)',
+      slow: 'the tests take too long (over 20 minutes)',
+      other: 'the tests could not be run',
+    },
   },
   status: {
     label: {
@@ -268,6 +293,7 @@ const es: Messages = {
     nothingNew: 'nada nuevo que mapear',
     mapRepos: (n) => `  ¿mapear ${n} repo(s)?`,
     reposDone: (n) => `${n} repo(s) mapeados: solo su clave (workspace/slug) llega a duckhunt, nunca la ruta`,
+    proveHint: 'agentes que arreglan errores: `duckhunt-runner prove` comprueba sus arreglos con los tests de cada repo',
     stepAws: 'cuentas aws',
     awsLater: 'mapea luego con `duckhunt-runner aws discover`',
     skipped: (later) => `  saltado: ${later}`,
@@ -353,6 +379,30 @@ const es: Messages = {
     legacyGone: 'la credencial ya no valía (desvinculada desde duckhunt, revocada o caducada)',
     legacyUnpaired: (base, canceled) => `desvinculada de ${base}${canceled > 0 ? `: ${canceled} run(s) en marcha cancelado(s)` : ''}`,
     legacyDeleted: (file) => `credencial borrada de ${file} (mapas y defaults se quedan). \`duckhunt-runner login\` para volver a vincularla.`,
+  },
+  prove: {
+    usage: 'uso: duckhunt-runner prove [on [workspace/slug] [--config <fichero.json>] | off [workspace/slug]]',
+    noRepos: 'sin repos mapeados: mapéalos con `duckhunt-runner repos discover <dir>`',
+    noRepoHere: 'esta carpeta no es un checkout git: di el repo (`prove on <workspace/slug>`)',
+    notMapped: (repo) => `${repo} no está mapeado en esta máquina (\`duckhunt-runner repos list\`)`,
+    on: 'encendida',
+    off: 'apagada  ',
+    unknown: 'no se reconocen sus tests',
+    ownCommands: 'tus propios comandos',
+    file: (name) => `la pone el propio repo (${name})`,
+    hint: 'enciéndela con `duckhunt-runner prove on <workspace/slug>`: corre los tests una vez, aquí, y no cambia nada en el repo',
+    nothingFound: (repo, command) => `no se reconocen los tests de ${repo}. pon tú los comandos: \`${command}\``,
+    running: (repo) => `corriendo los tests de ${repo} una vez, en una copia limpia:`,
+    works: (tests, failed, seconds) => `sirve: ${tests} test(s) en ${seconds}s${failed > 0 ? `, ${failed} ya fallaban` : ''}`,
+    stopped: 'cortado: no se guarda nada',
+    turnedOff: (repo) => `${repo}: ya no se comprueban los arreglos de los agentes`,
+    failure: {
+      install: 'no se pudieron instalar las dependencias',
+      no_tests: 'no corrió ningún test',
+      failing: 'la mayoría de los tests falla sin tocar nada (¿falta un servicio o un .env?)',
+      slow: 'los tests tardan demasiado (más de 20 minutos)',
+      other: 'no se pudieron correr los tests',
+    },
   },
   status: {
     label: {

@@ -171,6 +171,7 @@ import {
   saveConfig,
   splitConfig,
   type LocalConfig,
+  type ProofCheck,
   type RepoConfig,
   type RunnerConfigV2,
   type RunnerCredential,
@@ -188,6 +189,7 @@ import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, t
 import { EventUploader } from './event-uploader.js';
 import { clip, systemEvent, type FeedContext } from './feed.js';
 import { FixProver, proofAllowed } from './fix-proof.js';
+import { checkProof, hasProveFile, interruptedCheck, repoProofs } from './proof-setup.js';
 import { scrubEnv } from './scrub-env.js';
 import type { StatusReport } from './status-report.js';
 import { combineChanges, headOf, remainingLimits, runChanges, startSnapshot, turnChanges, type TurnStartSnapshot } from './turn-changes.js';
@@ -226,7 +228,7 @@ import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { Scheduler } from './platforms/scheduler.js';
 import { listenForWakes } from './platforms/wake-listener.js';
 import { PLATFORM_STATE, PlatformSupervisor, type SupervisorHooks } from './platforms/supervisor.js';
-import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RunChangesReport, type ToolsetShadow, type ToolsetV1, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
+import { isNewerRunnerVersion, REWIND_RESTORE_ERROR, RUN_BACKEND_UNAVAILABLE_ERROR, RUN_CHANGES_SCOPE, RUNNER_CAPABILITY, RUNNER_LABEL_MAX_CHARS, RUNNER_UPDATE_ERROR_MAX_CHARS, type LegacyClaimChanges, type RepoProofAnnounce, type RunChangesReport, type ToolsetShadow, type ToolsetV1, type RunContextUsage, type RunInboxCommand, V0_BACKEND } from './vendor/runner-protocol/index.js';
 import { shadowOf } from './toolset/shadow.js';
 import { intersectToolset } from './toolset/intersect.js';
 import { v0Announce } from './platforms/v0.js';
@@ -329,6 +331,8 @@ export interface DaemonOptions {
 
 // la conversación en la cola de medidas (fix-proof.ts): el id de un run solo es único en su plataforma.
 const proofKey = (platform: string, runId: string): string => `${platform}:${runId}`;
+// la prueba de los tests de un repo, en la misma cola.
+const proofCheckKey = (repo: string): string => `check:${repo}`;
 
 // la foto y el HEAD de cada repo adicional del run (t#597) al empezar el turno; uno que no se puede fotografiar se queda
 // fuera (su diff y su vuelta atrás no estarán). i/o secuencial: git, uno tras otro.
@@ -447,6 +451,8 @@ export class RunnerDaemon {
   private repoHealth: RepoIssue[] | null = null;
   // repos con carpeta que elegir (lo que se anuncia) y el path local de cada id (lo que se acepta).
   private repoChoices: RepoChoice[] | null = null;
+  // la prueba de arreglos de cada repo (proof-setup.ts), de la misma foto.
+  private repoProofs: RepoProofAnnounce[] | null = null;
   private candidatePaths: ReadonlyMap<string, { repo: string; path: string }> = new Map();
   private repoCommandsInFlight = false;
   private repoHealthPrint: string | null = null;
@@ -1033,6 +1039,7 @@ export class RunnerDaemon {
       repos,
       repoIssues: allRepos ? this.repoHealth : (this.repoHealth?.filter((i) => i.repo !== null && repos.includes(i.repo)) ?? null),
       repoCandidates: !legacy ? null : allRepos ? this.repoChoices : (this.repoChoices?.filter((c) => repos.includes(c.repo)) ?? null),
+      repoProofs: !legacy ? null : allRepos ? this.repoProofs : (this.repoProofs?.filter((p) => repos.includes(p.repo)) ?? null),
       // solo ids de cuenta: `default` (y cualquier otra clave) no es una cuenta que duckhunt conozca.
       awsAccounts: Object.keys(this.cfg.aws).filter((key) => AWS_ACCOUNT_ID_RE.test(key) && seen(RESOURCE_TYPE.aws)(key)),
       // el cable v0 anuncia recursos por clave: también `default` si el usuario la expone.
@@ -1128,6 +1135,8 @@ export class RunnerDaemon {
       this.repoHealth = repoIssues(findings);
       this.repoChoices = choices;
       this.candidatePaths = paths;
+      this.queueProofChecks(env);
+      this.repoProofs = await repoProofs(this.cfg.repos, (repo) => this.prover.has(proofCheckKey(repo)), env);
       const lines = findings.map((f) => describeFinding(f));
       const print = lines.join('\n');
       if (print !== this.repoHealthPrint) {
@@ -1138,6 +1147,41 @@ export class RunnerDaemon {
     } catch (err) {
       console.error(`[runner] chequeo de repos falló: ${(err as Error).message}`);
     }
+  }
+
+  // prueba los tests de cada repo recién encendido (proof-setup.ts), uno a uno tras lo que mida la máquina.
+  private queueProofChecks(env: NodeJS.ProcessEnv): void {
+    Object.entries(this.cfg.repos).forEach(([repo, cfg]) => {
+      const key = proofCheckKey(repo);
+      if (!cfg.prove?.on) return this.prover.drop(key);
+      if (cfg.prove.checked || this.prover.has(key) || this.stopping) return;
+      const tag = `[runner] prueba de arreglos de ${repo}:`;
+      this.prover.enqueue(
+        key,
+        env,
+        async (signal) => {
+          if (await hasProveFile(cfg.path, env)) return;
+          // si el daemon muere a medias, al volver no la repite sola: podría ser ella quien lo tumbó.
+          this.saveProofCheck(repo, interruptedCheck());
+          console.log(`${tag} corriendo sus tests una vez`);
+          const check = await checkProof(cfg, env, signal);
+          this.saveProofCheck(repo, check);
+          console.log(`${tag} ${check.failure ? `no sirve (${check.failure}): ${check.detail ?? ''}` : `lista, ${check.tests} tests en ${check.seconds}s`}`);
+          // el anuncio nuevo sale cuando este trabajo ya no cuenta como en curso.
+          setImmediate(() => void this.refreshRepoHealth(true).then(() => this.supervisors.get(LEGACY_PLATFORM_ID)?.wake()));
+        },
+        (err) => console.error(`${tag} ${err.message}`),
+      );
+    });
+  }
+
+  // guarda cómo salió la prueba de un repo que siga encendido, sin tocar lo demás del fichero.
+  private saveProofCheck(repo: string, checked: ProofCheck): void {
+    const repos = saveConfig((current) => {
+      const entry = current.repos[repo];
+      return entry?.prove?.on ? { repos: { ...current.repos, [repo]: { ...entry, prove: { ...entry.prove, checked } } } } : null;
+    }).repos;
+    this.cfg = { ...this.cfg, repos };
   }
 
   // comandos de repos pendientes (los avisa la cabecera del claim): pedir, aplicar en orden sobre el
@@ -1681,6 +1725,7 @@ export class RunnerDaemon {
       repo: checkout.path,
       env,
       fix,
+      ...(checkout.prove ? { prove: checkout.prove } : {}),
       allowed: proofAllowed(run.autonomy, tools),
       ask: () => sup.platform.proof!(run.id),
       send: (receipt) => sup.platform.sendProof!(run.id, receipt),

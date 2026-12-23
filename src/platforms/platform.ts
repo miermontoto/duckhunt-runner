@@ -32,6 +32,7 @@ import type {
   RunContextFields,
   UsageLimitsFields,
   V0BackendInfo,
+  RepoProofAnnounce,
 } from '../vendor/runner-protocol/index.js';
 import type { Exposure, ToolsetCeiling } from './types.js';
 
@@ -75,6 +76,8 @@ export interface ClaimAnnounce {
   // null = aún sin chequeo que haya terminado: no se manda (nunca un [] que se leería como "todo sano").
   repoIssues: readonly RepoIssue[] | null;
   repoCandidates: readonly RepoChoice[] | null;
+  // la prueba de arreglos de cada repo (t#972, proof-setup.ts), solo a la legacy; null = aún sin mirar.
+  repoProofs: readonly RepoProofAnnounce[] | null;
   // ids de cuenta aws expuestos (los que conoce el cable legacy).
   awsAccounts: readonly string[];
   // todas las claves aws expuestas, `default` incluida (las anuncia el cable v0 como recursos).
