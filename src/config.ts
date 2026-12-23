@@ -82,7 +82,7 @@ export interface ProofCheck {
   seconds: number;
   // ausente = sirve.
   failure?: RepoProofFailure;
-  // el final de lo que dijo el comando que falló, enmascarado: solo en la máquina.
+  // la línea que explica el fallo (proof-setup.ts).
   detail?: string;
 }
 

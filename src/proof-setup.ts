@@ -4,18 +4,21 @@
 // - probar = correr una vez los tests del commit actual, sin tocar nada, en un worktree limpio: es lo único que dice si el repo
 //   se puede medir (dependencias, servicios, tiempo) antes de que haga falta. basta con que sirva una de sus recetas.
 // - lo que no sirvió se queda como estaba y no mide: se vuelve a probar cuando la persona lo pida, nunca solo.
-// - al server solo va el nombre de los ejecutores, los recuentos y un código de fallo; el detalle se queda en la máquina.
+// - al server van el nombre de los ejecutores, los recuentos y, si no sirve, un código de fallo y la línea que lo explica: sin
+//   secretos ni rutas de la máquina, para que la persona sepa qué falta sin ir a ella.
 
+import os from 'node:os';
 import type { ProofCheck, RepoConfig, RepoProve } from './config.js';
 import { countReport, NotMeasurable, proofGit, ProofLab, type ProveConfig } from './proof-lab.js';
 import { detectProof, proofId } from './proof-recipes.js';
 import { gitMaybe } from './resources/repo/worktree.js';
-import { PROVE_CONFIG_FILE, REPO_PROOF_FAILURE, REPO_PROOF_STATE, type RepoProofAnnounce } from './vendor/runner-protocol/index.js';
+import { maskSecrets } from './secret-mask.js';
+import { PROVE_CONFIG_FILE, REPO_PROOF_DETAIL_MAX_CHARS, REPO_PROOF_FAILURE, REPO_PROOF_STATE, type RepoProofAnnounce } from './vendor/runner-protocol/index.js';
 
 // una medida corre la suite dos veces y su tope son 45 minutos: la mitad, con lo que tarda en instalar.
 const CHECK_TIMEOUT_MS = 20 * 60_000;
 const TIMEOUT_ERROR = 'TimeoutError';
-const DETAIL_MAX_CHARS = 300;
+const ANSI_RE = /\u001b\[[\d;]*m/g;
 
 type ToolConfig = ProveConfig & { tool: string };
 
@@ -33,16 +36,21 @@ const toolsOf = (recipes: readonly { tool: string }[]): string[] => [...new Set(
 
 type Tried = Pick<ProofCheck, 'tests' | 'failed' | 'failure' | 'detail'>;
 
+// el detalle de un fallo tal como puede salir de la máquina: su worktree de prueba y la carpeta de la persona no se nombran.
+const plain = (detail: string, dir = ''): string =>
+  maskSecrets((dir === '' ? detail : detail.replaceAll(`${dir}/`, '')).replaceAll(os.homedir(), '~').replace(ANSI_RE, '')).trim().slice(0, REPO_PROOF_DETAIL_MAX_CHARS);
+
 async function tryRecipe(lab: ProofLab, dir: string, recipe: ToolConfig): Promise<Tried> {
+  const why = (detail: string): string => plain([...lab.missing.map((name) => `git submodule ${name} not downloaded`), detail].filter(Boolean).join(' · '), dir);
   try {
     await lab.prepare(dir, recipe);
     const { text, error } = await lab.report(dir, recipe, recipe.suite);
     const { tests, failed, failing } = countReport(recipe.format, text);
     const failure = tests === 0 ? REPO_PROOF_FAILURE.noTests : failed * 2 > tests ? REPO_PROOF_FAILURE.failing : undefined;
-    return { tests, failed, ...(failure ? { failure, detail: (error || failing[0] || '').slice(0, DETAIL_MAX_CHARS) } : {}) };
+    return { tests, failed, ...(failure ? { failure, detail: why(error || failing[0] || '') } : {}) };
   } catch (err) {
     if (!(err instanceof NotMeasurable)) throw err;
-    return { tests: 0, failed: 0, failure: err.failure ?? REPO_PROOF_FAILURE.other, detail: err.message.slice(0, DETAIL_MAX_CHARS) };
+    return { tests: 0, failed: 0, failure: err.failure ?? REPO_PROOF_FAILURE.other, detail: why(err.message) };
   }
 }
 
@@ -68,7 +76,7 @@ export async function checkProof(repo: RepoConfig, env: NodeJS.ProcessEnv, stop:
   } catch (err) {
     if (stop.aborted) throw err;
     if ((err as Error).name === TIMEOUT_ERROR) return done({ tools: [], tests: 0, failed: 0, failure: REPO_PROOF_FAILURE.slow });
-    return done({ tools: [], tests: 0, failed: 0, failure: REPO_PROOF_FAILURE.other, detail: (err as Error).message.slice(0, DETAIL_MAX_CHARS) });
+    return done({ tools: [], tests: 0, failed: 0, failure: REPO_PROOF_FAILURE.other, detail: plain((err as Error).message) });
   } finally {
     await lab.close();
   }
@@ -82,7 +90,7 @@ const announceOf = (repo: string, prove: RepoProve | undefined, found: { id: str
   if (!prove?.on) return { ...seen, state: REPO_PROOF_STATE.off };
   const { checked } = prove;
   if (checking || !checked) return { ...seen, state: REPO_PROOF_STATE.checking };
-  if (checked.failure) return { ...seen, state: REPO_PROOF_STATE.failed, failure: checked.failure };
+  if (checked.failure) return { ...seen, state: REPO_PROOF_STATE.failed, failure: checked.failure, ...(checked.detail ? { detail: plain(checked.detail) } : {}) };
   return { ...seen, tools: checked.tools, state: REPO_PROOF_STATE.ready, tests: checked.tests, failed: checked.failed, seconds: checked.seconds };
 };
 

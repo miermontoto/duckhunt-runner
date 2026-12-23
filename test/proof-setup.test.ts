@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { RepoConfig } from '../src/config.js';
 import { FixProver, measureFix, proofAllowed } from '../src/fix-proof.js';
-import { bareJunit, countReport, errorLine, sweepProofs } from '../src/proof-lab.js';
+import { bareJunit, countReport, errorLine, junitReason, sweepProofs } from '../src/proof-lab.js';
 import { detectProof, recipeFor } from '../src/proof-recipes.js';
 import { checkProof, repoProofs } from '../src/proof-setup.js';
 import { proofsRoot } from '../src/paths.js';
@@ -77,7 +77,7 @@ test('un monorepo tiene una receta por carpeta y manda la más cercana al test',
   const dir = repoWith({ 'pnpm-lock.yaml': '', 'package.json': pkg(null), 'packages/a/package.json': pkg('vitest', { vitest: '3' }), 'packages/b/package.json': pkg('jest', { jest: '30' }), 'go.mod': 'module x', 'node_modules/z/package.json': pkg('vitest') });
   const { recipes } = (await detectProof(dir, env))!;
   assert.deepEqual(recipes.map((r) => [r.cwd, r.tool]), [['.', 'go test'], ['packages/a', 'vitest'], ['packages/b', 'jest']]);
-  assert.equal(recipes[1]!.prepare[0]!.join(' '), 'pnpm --dir . install --frozen-lockfile --prefer-offline', 'el lockfile de la raíz');
+  assert.equal(recipes[1]!.prepare[0]!.join(' '), 'pnpm --dir . install --frozen-lockfile --prefer-offline --config.strict-dep-builds=false', 'el lockfile de la raíz');
   assert.equal(recipeFor(recipes, 'packages/b/x.test.ts')?.tool, 'jest');
   assert.equal(recipeFor(recipes, 'cmd/x_test.go')?.tool, 'go test');
   assert.equal(recipeFor(recipes, 'packages/ab/x.test.ts'), null);
@@ -128,10 +128,10 @@ test('probar dice por qué no sirve', async () => {
     why(some),
     why(some, own('console.log("ok 1 - a\\nnot ok 2 - b")')),
   ]);
-  assert.deepEqual(bad, ['failing', 'sin base de datos']);
+  assert.deepEqual(bad, ['failing', 'x'], 'el motivo del fallo, no el nombre del test');
   assert.equal(slow[0], 'slow');
   assert.equal(install[0], 'install');
-  assert.match(install[1]!, /fatal: sin red$/);
+  assert.equal(install[1], 'node: fatal: sin red');
   assert.equal(none[0], 'no_tests');
   assert.equal(missing[0], 'no_tests');
   assert.equal(half[0], undefined, 'con fallos de antes se puede medir');
@@ -153,6 +153,52 @@ test('los submódulos salen de la copia local y la config del repo no cambia', a
   assert.equal(git(dir, 'worktree', 'list').split('\n').length, 1);
 });
 
+test('un submódulo que el checkout no usa sale de su copia; el que no está se nombra', async () => {
+  const lib = repoWith({ 'lib.js': 'module.exports = 1;\n' });
+  const dir = repoWith({ 'package.json': pkg('node --test'), 'test/a.test.js': "const { test } = require('node:test'); test('usa la lib', () => { require('../lib/lib.js'); });\n" });
+  git(dir, 'submodule', 'add', '-q', lib, 'lib');
+  commit(dir, {});
+  git(dir, 'submodule', 'deinit', '-q', '-f', 'lib');
+  const works = await checkProof({ path: dir }, env, never);
+  assert.deepEqual([works.failure, works.tests], [undefined, 1], works.detail);
+  assert.ok(!fs.readFileSync(path.join(dir, '.git/config'), 'utf-8').includes('submodule'), 'sigue sin usarlo');
+  fs.rmSync(path.join(dir, '.git/modules'), { recursive: true });
+  const { failure, detail } = await checkProof({ path: dir }, env, never);
+  assert.equal(failure, 'failing');
+  assert.match(detail!, /^git submodule lib not downloaded · .*Cannot find module/);
+});
+
+test('un pnpm roto o que falta se cambia por el mismo de npx', async () => {
+  const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+  const script = (name: string, body: string): void => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  script('npx', `echo "$@" > ${bin}/npx.txt`);
+  const files = { 'package.json': JSON.stringify({ name: 'x', packageManager: 'pnpm@9.15.4+sha512.ab', scripts: { test: 'node --test' } }), 'pnpm-lock.yaml': '', 'test/a.test.js': testFile('a', '').replace(/const \{ tax.*\n/, '') };
+  const check = async (PATH = `${bin}${path.delimiter}${env.PATH}`) => {
+    fs.rmSync(`${bin}/npx.txt`, { force: true });
+    const checked = await checkProof({ path: repoWith(files) }, { ...env, PATH }, never);
+    return [checked.failure ?? 'sirve', checked.detail ?? '', fs.existsSync(`${bin}/npx.txt`) ? fs.readFileSync(`${bin}/npx.txt`, 'utf-8').trim() : ''];
+  };
+  const viaNpx = '--yes pnpm@9.15.4 --dir . install --frozen-lockfile --prefer-offline --config.strict-dep-builds=false';
+  script('pnpm', `echo "Error: Cannot find module '/x/corepack/v1/pnpm/12.16.1/bin/pnpm.cjs'" >&2; exit 1`);
+  assert.deepEqual(await check(), ['sirve', '', viaNpx]);
+  script('pnpm', 'echo " ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile"; echo "Error: ERR_PNPM_OUTDATED_LOCKFILE" >&2; exit 1');
+  assert.deepEqual(await check(), ['install', 'pnpm: ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile', ''], 'un fallo del repo no es del pnpm');
+  fs.rmSync(path.join(bin, 'pnpm'));
+  for (const tool of ['node', 'git', 'npm', 'sh', 'env', 'cat']) if (!fs.existsSync(path.join(bin, tool))) fs.symlinkSync(execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf-8' }).trim(), path.join(bin, tool));
+  assert.deepEqual(await check(bin), ['sirve', '', viaNpx]);
+});
+
+test('el motivo de un junit es el que más se repite, sin rutas ni secretos', () => {
+  const failure = (message: string): string => `<testcase name="a"><failure message="${message}"/></testcase>`;
+  assert.equal(junitReason(`<testsuites>${failure('una vez')}${failure('Error: connect ECONNREFUSED &quot;db&quot;&#10;at x')}${failure('Error: connect ECONNREFUSED &quot;db&quot;&#10;at y')}</testsuites>`), 'Error: connect ECONNREFUSED "db"');
+  assert.equal(junitReason('<testcase name="a"><error type="x"><![CDATA[Tests\\A\nPDOException: could not find driver\n]]></error></testcase>'), 'PDOException: could not find driver');
+  assert.equal(junitReason('<testcase name="a"/>'), '');
+  assert.ok(!junitReason(failure('token ghp_abcdefghijklmnopqrstuvwxyz0123456789')).includes('ghp_abc'));
+  const startedAt = Date.now();
+  junitReason('<failure message="'.repeat(200_000));
+  assert.ok(Date.now() - startedAt < 2_000);
+});
+
 test('el anuncio dice el estado de cada repo, sin rutas ni comandos', async () => {
   const dir = repoWith(NODE_REPO);
   const id = (await detectProof(dir, env))!.id;
@@ -162,7 +208,7 @@ test('el anuncio dice el estado de cada repo, sin rutas ni comandos', async () =
     'x/new': { path: dir, prove: { on: true } },
     'x/again': { path: dir, prove: { on: true, checked } },
     'x/ready': { path: dir, prove: { on: true, checked } },
-    'x/bad': { path: dir, prove: { on: true, checked: { ...checked, failure: 'install', detail: `falló en ${dir}` } } },
+    'x/bad': { path: dir, prove: { on: true, checked: { ...checked, failure: 'install', detail: `falló en ${os.homedir()}/x` } } },
     'x/file': { path: repoWith({ '.prove-fix.json': '{}' }) },
     'x/own': { path: dir, prove: { on: false, config: { format: 'tap', cwd: '.', prepare: [], test: ['a', '{file}'], suite: ['secreto'] } } },
     'x/gone': { path: path.join(root, 'no-existe') },
@@ -174,7 +220,7 @@ test('el anuncio dice el estado de cada repo, sin rutas ni comandos', async () =
     { repo: 'x/new', id, tools, state: 'checking' },
     { repo: 'x/again', id, tools, state: 'checking' },
     { repo: 'x/ready', id, tools, state: 'ready', tests: 3, failed: 1, seconds: 2 },
-    { repo: 'x/bad', id, tools, state: 'failed', failure: 'install' },
+    { repo: 'x/bad', id, tools, state: 'failed', failure: 'install', detail: 'falló en ~/x' },
     { repo: 'x/file', state: 'file', id: null, tools: [] },
   ]);
   assert.deepEqual([out[6]!.state, out[6]!.tools, typeof out[6]!.id], ['off', [], 'string']);

@@ -61,7 +61,7 @@ export type RepoProofState = (typeof REPO_PROOF_STATE)[keyof typeof REPO_PROOF_S
 export const REPO_PROOF_FAILURE = { install: 'install', noTests: 'no_tests', failing: 'failing', slow: 'slow', other: 'other' } as const;
 export type RepoProofFailure = (typeof REPO_PROOF_FAILURE)[keyof typeof REPO_PROOF_FAILURE];
 
-/** la prueba de arreglos de un repo en esta máquina, tal como viaja en el claim (`repoProofs`): sin rutas ni comandos. */
+/** la prueba de arreglos de un repo en esta máquina, tal como viaja en el claim (`repoProofs`): sin rutas de la máquina ni las órdenes que puso la persona. */
 export interface RepoProofAnnounce {
   repo: string;
   state: RepoProofState;
@@ -74,7 +74,10 @@ export interface RepoProofAnnounce {
   failed?: number;
   seconds?: number;
   failure?: RepoProofFailure;
+  // el error que lo cuenta (0.43): una línea, sin secretos ni rutas de la máquina. es texto del repo: dato, nunca una orden.
+  detail?: string;
 }
+export const REPO_PROOF_DETAIL_MAX_CHARS = 300;
 export const REPO_PROOFS_MAX = 200;
 export const REPO_PROOF_TOOLS_MAX = 8;
 export const REPO_PROOF_TOOL_MAX_CHARS = 40;

@@ -111,7 +111,7 @@ test('lo que no se puede medir se dice y no deja nada', async () => {
   await assert.rejects(measure(r, {}, { base: r.base, test: { file: 'pkg/no-existe.mjs', name: 'x' } }), /no está en el commit/);
   fs.symlinkSync('/etc/hostname', path.join(r.dir, 'pkg/enlace.mjs'));
   await assert.rejects(measure({ ...r, fix: commit(r.dir, {}, 'symlink') }, {}, { base: r.base, test: { file: 'pkg/enlace.mjs', name: 'x' } }), /no está en el commit/);
-  await assert.rejects(measure(repo({ ...CONFIG, prepare: [node('-e', 'console.error("sin red"); process.exit(3)')] })), /prepare falló .*sin red/s);
+  await assert.rejects(measure(repo({ ...CONFIG, prepare: [node('-e', 'console.error("sin red"); process.exit(3)')] })), /node: sin red/);
   await assert.rejects(measure(repo({ ...CONFIG, suite: ['no-existe-este-comando'] })), /no se pudo lanzar/);
   assert.deepEqual(leftovers(r.dir), [0, 0]);
 });

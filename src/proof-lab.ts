@@ -4,7 +4,10 @@
 //   submódulos del commit. los binarios del propio repo (node_modules/.bin) entran en el PATH, sin shell ni npx.
 // - un informe llega por stdout o por el fichero {report}, que está fuera del worktree. del tap solo salen los puntos y del
 //   junit los casos sin su cuerpo (el detalle de cada fallo no hace falta y puede traer datos), leídos a mano: la salida la
-//   escribe código del agente y una regex sobre ella podría parar el daemon. todo informe sale enmascarado.
+//   escribe código del agente y una regex sobre ella podría parar el daemon. todo informe sale enmascarado. aparte queda el
+//   motivo que más se repite entre los fallos, en una línea: solo lo usa la prueba de los tests de un repo.
+// - instalar se arregla solo cuando se sabe cómo: un pnpm que falta o que su corepack no sabe correr se cambia por el mismo
+//   pnpm de npx. lo demás falla con la línea que lo explica.
 // - cada zona lleva el pid de su proceso: el daemon recoge al arrancar las que dejó uno muerto, nunca la de una cli en marcha.
 // non-goals: limpiar lo que un test deje fuera de su worktree, o matar lo que saque de su grupo de procesos (el agente podría lo mismo).
 
@@ -41,7 +44,13 @@ const LINE_MAX_CHARS = 10_000;
 const REPORT_FILE_MAX_BYTES = 64 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 4_000;
 const DIR_MODE = 0o700;
-const SUBMODULE_URL_KEY = '^submodule\\..*\\.url$';
+const SUBMODULE_PATH_KEY = '^submodule\\..*\\.path$';
+const REASONS_MAX = 200;
+const PNPM = 'pnpm';
+const PNPM_BROKEN_RE = /corepack|spawn pnpm ENOENT/i;
+const PNPM_PINNED_RE = /^pnpm@(\d+\.\d+\.\d+)/;
+// lee los lockfiles 9.0, los de pnpm 9 en adelante.
+const PNPM_DEFAULT_VERSION = '10';
 
 export type Argv = readonly string[];
 
@@ -65,6 +74,29 @@ export class NotMeasurable extends Error {
   }
 }
 
+// los motivos de los fallos de un informe, contados: el que más se repite suele ser la causa de todos.
+class Reasons {
+  private readonly seen = new Map<string, number>();
+  // la línea siguiente trae el motivo de un `error: |-`.
+  private pending = false;
+
+  add(text: string): void {
+    const reason = errorLine(text);
+    if (reason !== '' && (this.seen.has(reason) || this.seen.size < REASONS_MAX)) this.seen.set(reason, (this.seen.get(reason) ?? 0) + 1);
+  }
+
+  yaml(line: string): void {
+    const text = line.trim();
+    const value = this.pending ? text : text.startsWith('error:') ? text.slice('error:'.length).trim() : null;
+    this.pending = value === '|-' || value === '>-' || value === '|';
+    if (value !== null && !this.pending) this.add(value.replace(/^(['"])(.*)\1$/, '$2'));
+  }
+
+  top(): string {
+    return maskSecrets([...this.seen].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '');
+  }
+}
+
 const TAP_POINT_RE = /^\s*(?:not ok|ok)\b/;
 const TAP_YAML_START_RE = /^(\s*)---\s*$/;
 const TAP_YAML_END_RE = /^(\s*)\.\.\.\s*$/;
@@ -76,18 +108,20 @@ export class ReportReader {
   private rest = '';
   // sangría del detalle yaml en curso.
   private yaml: string | null = null;
+  private readonly reasons = new Reasons();
 
   constructor(private readonly format: TestReportFormat) {}
 
-  /** el informe que un ejecutor dejó en un fichero; vacío si no lo escribió. */
-  static fromFile(format: TestReportFormat, file: string): string {
+  /** el informe que un ejecutor dejó en un fichero, y el motivo de sus fallos; vacío si no lo escribió. */
+  static fromFile(format: TestReportFormat, file: string): { text: string; reason: string } {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-    if (!stat?.isFile()) return '';
+    if (!stat?.isFile()) return { text: '', reason: '' };
     if (stat.size > REPORT_FILE_MAX_BYTES) throw new NotMeasurable(`el informe pasa de ${REPORT_FILE_MAX_BYTES} bytes`);
     const reader = new ReportReader(format);
     const text = fs.readFileSync(file, 'utf-8');
-    reader.push(format === TEST_REPORT_FORMAT.junit ? bareJunit(text) : text);
-    return reader.text();
+    const junit = format === TEST_REPORT_FORMAT.junit;
+    reader.push(junit ? bareJunit(text) : text);
+    return { text: reader.text(), reason: junit ? junitReason(text) : reader.reason() };
   }
 
   push(chunk: string): void {
@@ -104,9 +138,15 @@ export class ReportReader {
     return maskSecrets(this.kept.join(''));
   }
 
+  /** el motivo que más se repite entre los fallos de un tap; vacío si no lo dice. */
+  reason(): string {
+    return this.reasons.top();
+  }
+
   private line(raw: string): void {
     const line = raw.slice(0, LINE_MAX_CHARS);
     if (this.yaml !== null) {
+      this.reasons.yaml(line);
       if (TAP_YAML_END_RE.exec(line)?.[1] === this.yaml) this.yaml = null;
       return;
     }
@@ -156,6 +196,26 @@ export function bareJunit(xml: string): string {
   return `<testsuites>${out.join('')}</testsuites>`;
 }
 
+const FAILED_TAG_RE = /<(?:failure|error)(?=[\s>])/g;
+const MESSAGE_RE = /\smessage=(?:"([^"]*)"|'([^']*)')/;
+const FAILURE_BODY_MAX_CHARS = 2_000;
+const ENTITIES: Readonly<Record<string, string>> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', '#10': '\n', '#xA': '\n' };
+const decoded = (text: string): string => text.replace(/&(#?\w{1,6});/g, (whole, name: string) => ENTITIES[name] ?? whole);
+
+/** el motivo que más se repite entre los fallos de un junit: su mensaje o, sin él, la línea de error de su cuerpo. */
+export function junitReason(xml: string): string {
+  const reasons = new Reasons();
+  for (const { index } of xml.matchAll(FAILED_TAG_RE)) {
+    const end = tagEnd(xml, index + 1);
+    if (end === -1) break;
+    const tag = xml.slice(index, end);
+    const message = MESSAGE_RE.exec(tag);
+    const body = tag.endsWith('/') ? '' : xml.slice(end + 1, end + 1 + FAILURE_BODY_MAX_CHARS).split(/<\/(?:failure|error)>/)[0]!.replace(/^\s*<!\[CDATA\[|\]\]>/g, '');
+    reasons.add(decoded(message?.[1] ?? message?.[2] ?? '') || decoded(body));
+  }
+  return reasons.top();
+}
+
 const SKIPPED_POINT_RE = /(?<!\\)#\s*(?:skip|todo)\b/i;
 
 /** cuántos tests corrieron según un informe ya leído, cuántos fallaron y sus nombres. */
@@ -172,12 +232,14 @@ export function countReport(format: TestReportFormat, report: string): { tests: 
   return { tests: ran.length, failed: bad.length, failing: bad };
 }
 
-const ERROR_LINE_RE = /error|fatal|cannot|not found|denied/i;
+const ERROR_LINE_RE = /error|fatal|cannot|not found|denied|\bERR_/i;
+// un código con su explicación detrás: dice más que el código suelto.
+const CODED_LINE_RE = /\bERR_\w+\W+\w/;
 
-/** la línea de la salida de un comando que mejor dice qué pasó: la primera con pinta de error o, si ninguna, la última. */
+/** la línea de la salida de un comando que mejor dice qué pasó: un código explicado, la primera con pinta de error o la última. */
 export function errorLine(stderr: string): string {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  return lines.find((l) => ERROR_LINE_RE.test(l)) ?? lines.at(-1) ?? '';
+  return lines.find((l) => CODED_LINE_RE.test(l)) ?? lines.find((l) => ERROR_LINE_RE.test(l)) ?? lines.at(-1) ?? '';
 }
 
 /** git en un checkout, sin hooks ni objetos reemplazados. */
@@ -257,6 +319,8 @@ export async function sweepProofs(env: NodeJS.ProcessEnv): Promise<void> {
 export class ProofLab {
   private readonly area = path.join(proofsRoot(), `${process.pid}-${randomUUID()}`);
   private readonly prepared = new Set<string>();
+  // submódulos del commit que esta máquina no tiene: sin ellos, un fallo casi siempre es suyo.
+  readonly missing: string[] = [];
   private reports = 0;
 
   constructor(
@@ -275,14 +339,18 @@ export class ProofLab {
     return dir;
   }
 
-  // los submódulos que el checkout ya usa, de la copia que guarda él: sin red ni credenciales, y sin --init, que escribiría en la
-  // config del repo.
+  // los submódulos del commit de la copia que guarda el checkout, los use ahora o no: sin red ni credenciales, y sin --init, que
+  // escribiría en la config del repo.
   private async submodules(dir: string): Promise<void> {
     const common = path.resolve(this.repo, (await proofGit(this.repo, ['rev-parse', '--git-common-dir'], this.env)).trim());
-    const known = await proofGit(this.repo, ['config', '--name-only', '--get-regexp', SUBMODULE_URL_KEY], this.env).catch(() => '');
-    const local = known.split('\n').filter(Boolean).flatMap((key) => {
-      const copy = path.join(common, 'modules', key.slice('submodule.'.length, -'.url'.length));
-      return fs.existsSync(copy) ? ['-c', `${key}=${copy}`] : [];
+    const declared = await proofGit(dir, ['config', '-f', '.gitmodules', '--name-only', '--get-regexp', SUBMODULE_PATH_KEY], this.env).catch(() => '');
+    const modules = path.join(common, 'modules');
+    const local = declared.split('\n').filter(Boolean).flatMap((key) => {
+      const name = key.slice('submodule.'.length, -'.path'.length);
+      const copy = path.join(modules, name);
+      if (copy.startsWith(modules + path.sep) && fs.existsSync(copy)) return ['-c', `submodule.${name}.url=${copy}`];
+      this.missing.push(name);
+      return [];
     });
     if (local.length === 0) return;
     const { code, stderr } = await run(['git', ...NO_HOOKS, ...local, 'submodule', 'update', '--quiet'], dir, { ...this.env, GIT_ALLOW_PROTOCOL: 'file' }, this.signal, () => {});
@@ -296,20 +364,34 @@ export class ProofLab {
       const argv = fillArgv(raw, config, file);
       const key = JSON.stringify([dir, argv]);
       if (this.prepared.has(key)) continue;
-      const { code, stderr } = await run(this.expand(argv), dir, this.envOf(dir, '.'), this.signal, () => {});
-      if (code !== 0) throw new NotMeasurable(`prepare falló (${raw.join(' ')}): ${errorLine(maskSecrets(stderr))}`, REPO_PROOF_FAILURE.install);
+      const first = await this.install(argv, dir);
+      const failed = first !== null && argv[0] === PNPM && PNPM_BROKEN_RE.test(first) ? await this.install(npxPnpm(argv, dir), dir) : first;
+      if (failed !== null) throw new NotMeasurable(`${path.basename(raw[0]!)}: ${errorLine(maskSecrets(failed))}`, REPO_PROOF_FAILURE.install);
       this.prepared.add(key);
     }
   }
 
-  /** corre `argv` donde dice la receta y devuelve su informe y la línea de error que dejó. */
+  // corre un paso de instalar; lo que dijo si falló (pnpm explica sus errores por stdout), o null.
+  private async install(argv: Argv, dir: string): Promise<string | null> {
+    let out = '';
+    try {
+      const { code, stderr } = await run(this.expand(argv), dir, this.envOf(dir, '.'), this.signal, (chunk) => void (out = (out + chunk).slice(-STDERR_TAIL_CHARS)));
+      return code === 0 ? null : `${out}\n${stderr}`;
+    } catch (err) {
+      if (!(err instanceof NotMeasurable)) throw err;
+      return err.message;
+    }
+  }
+
+  /** corre `argv` donde dice la receta y devuelve su informe y la línea que mejor cuenta sus fallos. */
   async report(dir: string, config: ProveConfig, argv: Argv, file = ''): Promise<{ text: string; error: string }> {
     const out = path.join(this.area, `report-${(this.reports += 1)}`);
     const toFile = argv.some((a) => a.includes(REPORT_TOKEN)) || argv.some((a) => a.includes(RUNNER_TOKEN) && config.format === TEST_REPORT_FORMAT.junit);
     const reader = new ReportReader(config.format);
     const env = { ...this.envOf(dir, config.cwd), [REPORT_ENV]: out };
     const { stderr } = await run(this.expand(fillArgv(argv, config, file), out), path.join(dir, config.cwd), env, this.signal, toFile ? () => {} : (chunk) => reader.push(chunk));
-    return { text: toFile ? ReportReader.fromFile(config.format, out) : reader.text(), error: errorLine(maskSecrets(stderr)) };
+    const { text, reason } = toFile ? ReportReader.fromFile(config.format, out) : { text: reader.text(), reason: reader.reason() };
+    return { text, error: reason || errorLine(maskSecrets(stderr)) };
   }
 
   async close(): Promise<void> {
@@ -324,6 +406,13 @@ export class ProofLab {
     const bins = [...new Set([path.join(dir, cwd, BIN_DIR), path.join(dir, BIN_DIR)])];
     return { ...this.env, [ROOT_ENV]: this.repo, PATH: [...bins, this.env.PATH ?? ''].join(path.delimiter) };
   }
+}
+
+// la misma orden con el pnpm que fija el repo, bajado por npx.
+function npxPnpm([, ...args]: Argv, dir: string): string[] {
+  const manifest = path.join(dir, args[args.indexOf('--dir') + 1] ?? '.', 'package.json');
+  const pinned = fs.existsSync(manifest) ? PNPM_PINNED_RE.exec(/"packageManager"\s*:\s*"([^"]*)"/.exec(fs.readFileSync(manifest, 'utf-8'))?.[1] ?? '')?.[1] : undefined;
+  return ['npx', '--yes', `${PNPM}@${pinned ?? PNPM_DEFAULT_VERSION}`, ...args];
 }
 
 /** una orden de la receta con el fichero del test puesto; {report} y {runner} se quedan: son rutas de la máquina. */

@@ -156,7 +156,9 @@ duckhunt-runner prove on <workspace/slug>  # run them once, here, and turn it on
 duckhunt-runner prove off <workspace/slug>
 ```
 
-It recognises vitest, jest, mocha, `node --test`, PHPUnit, Pest, pytest and `go test`, and installs dependencies from the lockfile. Everything runs in clean copies outside your checkout, and nothing is written to the repo. While it is on, tests an agent wrote run on this machine without asking you, so duckhunt has you confirm it's you before turning it on. The commands never come from duckhunt: it only sees the name of the tool, how many tests ran and whether they worked.
+It recognises vitest, jest, mocha, `node --test`, PHPUnit, Pest, pytest and `go test`, and installs dependencies from the lockfile. Everything runs in clean copies outside your checkout, and nothing is written to the repo. While it is on, tests an agent wrote run on this machine without asking you, so duckhunt has you confirm it's you before turning it on. The commands never come from duckhunt: it only sees the name of the tool, how many tests ran and whether they worked. When they don't, it also gets the line that explains why, without secrets or paths from your machine.
+
+A missing or broken pnpm is replaced by the same version through npx, and git submodules come from the copy your checkout already has.
 
 If yours aren't recognised, or need something first (a database, a build), write the commands in a file and pass it with `prove on <workspace/slug> --config <file.json>`. The same file committed to the repo as `.prove-fix.json` turns it on for the whole team:
 

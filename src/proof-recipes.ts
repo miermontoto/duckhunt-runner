@@ -88,7 +88,8 @@ const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' &
 function nodeInstall(tree: Tree, dir: string): string[] | null {
   const root = ancestors(dir).find((d) => NODE_LOCKS.some((lock) => tree.has(d, lock)));
   if (root === undefined) return null;
-  if (tree.has(root, 'pnpm-lock.yaml')) return ['pnpm', '--dir', root, 'install', '--frozen-lockfile', '--prefer-offline'];
+  // desde pnpm 11 un paquete con scripts de build sin aprobar es un error aunque quede instalado: aquí, el aviso de siempre.
+  if (tree.has(root, 'pnpm-lock.yaml')) return ['pnpm', '--dir', root, 'install', '--frozen-lockfile', '--prefer-offline', '--config.strict-dep-builds=false'];
   if (tree.has(root, 'yarn.lock')) return ['yarn', '--cwd', root, 'install', tree.has(root, '.yarnrc.yml') ? '--immutable' : '--frozen-lockfile'];
   if (tree.has(root, 'bun.lock') || tree.has(root, 'bun.lockb')) return ['bun', 'install', '--frozen-lockfile', `--cwd=${root}`];
   return ['npm', 'ci', '--prefix', root, '--prefer-offline', '--no-audit', '--no-fund'];
