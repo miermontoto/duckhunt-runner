@@ -288,6 +288,7 @@ async function reposStep(args: SetupArgs, prompt: Prompter): Promise<void> {
   if (await prompt.confirm(m.mapRepos(plan.fresh.length), true)) {
     applyDiscover(plan.fresh);
     ok(m.reposDone(plan.fresh.length));
+    console.log(`  ${m.proveHint}`);
   }
 }
 

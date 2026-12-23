@@ -41,6 +41,7 @@ npx duckhunt-runner@latest start
 | `start` | Run the daemon in the foreground. |
 | `service install` / `remove` | Install the daemon as a service of your session, or remove it. |
 | `repos` | Map git checkouts: `discover <dir>`, `list`, `add`, `remove`. |
+| `prove` | Check agents' fixes with each repo's own tests: see [Checked fixes](#checked-fixes). |
 | `aws` | Map AWS accounts to CLI profiles: `discover`, `add`, `list`, `remove`. |
 | `resource` | The same maps by type, plus `resource check`. |
 | `browser` | Manage saved browser sessions. |
@@ -142,6 +143,34 @@ Useful flags: `--profile read|edit`, `--model`, `--json`, `--wait <duration>`, a
 duckhunt can update the machine for you: Settings → Agents offers the new version, the machine finishes its current runs and restarts on the new one. If the update fails, the old one keeps running. `"remoteUpdate": false` keeps updates manual.
 
 `ctrl-c` stops every run in progress.
+
+## Checked fixes
+
+When an agent fixes an error and writes a test for it, the daemon can check the fix itself: the test must fail on the commit the agent started from and pass on the fix, and the rest of the tests must still pass. duckhunt shows the result under Insights, Fixes.
+
+It is off until you turn it on for a repo, with one click on duckhunt or here:
+
+```bash
+duckhunt-runner prove                      # each repo, and the tests it recognises
+duckhunt-runner prove on <workspace/slug>  # run them once, here, and turn it on if they work
+duckhunt-runner prove off <workspace/slug>
+```
+
+It recognises vitest, jest, mocha, `node --test`, PHPUnit, Pest, pytest and `go test`, and installs dependencies from the lockfile. Everything runs in clean copies outside your checkout, and nothing is written to the repo. While it is on, tests an agent wrote run on this machine without asking you, so duckhunt has you confirm it's you before turning it on. The commands never come from duckhunt: it only sees the name of the tool, how many tests ran and whether they worked.
+
+If yours aren't recognised, or need something first (a database, a build), write the commands in a file and pass it with `prove on <workspace/slug> --config <file.json>`. The same file committed to the repo as `.prove-fix.json` turns it on for the whole team:
+
+```json
+{
+  "format": "junit",
+  "cwd": ".",
+  "prepare": [["npm", "ci"]],
+  "test": ["npx", "vitest", "run", "--reporter=junit", "{file}"],
+  "suite": ["npx", "vitest", "run", "--reporter=junit"]
+}
+```
+
+`format` is `tap` or `junit`. The report is read from standard output, or from the file `{report}` names if a command uses it. `{file}` is the test to run.
 
 ## Troubleshooting
 

@@ -28,6 +28,7 @@ import { logoutCommand } from './logout.js';
 import { parsePlatformLoginArgs, platformLogin } from './platform-login.js';
 import { platformsCommand } from './platforms-cli.js';
 import { RunnerDaemon } from './daemon.js';
+import { proveCommand } from './prove-cli.js';
 import { reposCommand } from './repos.js';
 import { awsCommand } from './aws.js';
 import { resourceCommand } from './resource.js';
@@ -68,6 +69,7 @@ uso:
   duckhunt-runner service install|remove     lo deja en marcha con tu sesión (systemd --user, launchd) o lo quita
   duckhunt-runner run [flags] "<prompt>"     un run en esta máquina sin server (\`run --help\`)
   duckhunt-runner repos list|add|remove|discover
+  duckhunt-runner prove [on|off] [repo]      comprueba con los tests de cada repo los arreglos de los agentes
   duckhunt-runner aws list|add|remove|discover
   duckhunt-runner resource list|add|remove|check [repo|aws|browser]   los recursos de la máquina por tipo
   duckhunt-runner browser login|list|check|remove   sesiones de navegador guardadas (odysea)
@@ -125,6 +127,10 @@ async function main(): Promise<void> {
   }
   if (cmd === 'repos') {
     await reposCommand(rest);
+    return;
+  }
+  if (cmd === 'prove') {
+    await proveCommand(rest);
     return;
   }
   if (cmd === 'aws') {

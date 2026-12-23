@@ -2,8 +2,12 @@
 // (GET /runs/<id>/proof: RunProofRequest, o 204), lo corre fuera del turno del agente sobre el commit de partida y sobre el
 // que dejó, con la suite en los dos, y manda los informes crudos (POST a la misma ruta: RunProofReceipt). juzga el server.
 // decisiones:
-// - los comandos salen de PROVE_CONFIG_FILE en el commit de PARTIDA, nunca del arreglo ni del server: el agente pudo leer
-//   texto ajeno, y el server no manda órdenes a la máquina.
+// - los comandos salen de PROVE_CONFIG_FILE en el commit de PARTIDA o, sin él, de lo que la persona encendió para ese repo en
+//   su máquina (0.42), nunca del arreglo ni del server: el agente pudo leer texto ajeno, y el server no manda órdenes a la máquina.
+// - encender un repo desde duckhunt (0.42): la máquina anuncia qué tests reconoce en cada repo (`repoProofs` del claim,
+//   RepoProofAnnounce) y el cambio del mapa de repos `prove_on` solo lleva el id opaco de ESE anuncio; ella vuelve a mirar el
+//   repo, y si ya no es lo mismo lo rechaza. encenderlo los corre una vez: `state` dice si sirven. sin capability: una máquina
+//   que no anuncia ninguno no recibe esos cambios.
 // - sin capability: el daemon pregunta y un server anterior a la ruta contesta 404.
 // - los informes son del ejecutor de tests (tap o junit), sin interpretar: lo que diga el daemon de ellos no cuenta.
 // non-goals: el cable v0.
@@ -43,3 +47,35 @@ export interface RunProofReceipt {
   format: TestReportFormat;
   reports: { before: string; after: string; suite: string; suite_base: string };
 }
+
+/** cambios del mapa de repos (`repo_edit`) que encienden y apagan la prueba de arreglos de un repo. */
+export const REPO_PROOF_ACTION = { on: 'prove_on', off: 'prove_off' } as const;
+
+/** off = apagada; checking = la máquina la está probando; ready = sirve; failed = se probó y no (`failure`): no mide nada hasta
+ *  que se vuelva a encender; file = los comandos los pone el repo (PROVE_CONFIG_FILE). */
+export const REPO_PROOF_STATE = { off: 'off', checking: 'checking', ready: 'ready', failed: 'failed', file: 'file' } as const;
+export type RepoProofState = (typeof REPO_PROOF_STATE)[keyof typeof REPO_PROOF_STATE];
+
+/** por qué no sirve: no se instalaron las dependencias; ningún test llegó al informe; falla la mayoría sin tocar nada (falta
+ *  una base de datos, un .env…); la suite no cabe en el tiempo de una medida; otro (se cortó a medias). */
+export const REPO_PROOF_FAILURE = { install: 'install', noTests: 'no_tests', failing: 'failing', slow: 'slow', other: 'other' } as const;
+export type RepoProofFailure = (typeof REPO_PROOF_FAILURE)[keyof typeof REPO_PROOF_FAILURE];
+
+/** la prueba de arreglos de un repo en esta máquina, tal como viaja en el claim (`repoProofs`): sin rutas ni comandos. */
+export interface RepoProofAnnounce {
+  repo: string;
+  state: RepoProofState;
+  // lo reconocido ahora, para encenderlo; null = nada.
+  id: string | null;
+  // los ejecutores de tests («vitest», «pytest»…).
+  tools: string[];
+  // lo que dio probarla: tests que corrieron, cuántos ya fallan y lo que tardó.
+  tests?: number;
+  failed?: number;
+  seconds?: number;
+  failure?: RepoProofFailure;
+}
+export const REPO_PROOFS_MAX = 200;
+export const REPO_PROOF_TOOLS_MAX = 8;
+export const REPO_PROOF_TOOL_MAX_CHARS = 40;
+export const REPO_PROOF_ID_MAX_CHARS = 64;

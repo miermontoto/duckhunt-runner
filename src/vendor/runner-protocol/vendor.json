@@ -1,9 +1,9 @@
 {
   "version": "0.39.0",
   "contentHash": "e0b84fb96dba3bd2d7ccd324605ec4d4406679a012085b99770c5d651999e38d",
-  "modulesVersion": "0.41.1",
+  "modulesVersion": "0.42.0",
   "commits": {
-    "modules": "614347d724eab2d512691ecccd438e693b9e4fb7",
+    "modules": "640d71457157178f4514d7134bd0c002f9762bf9",
     "fixtures": "1b3af24b9ef014b84c412a35fbae117ae2f1d484"
   },
   "files": {
@@ -23,7 +23,7 @@
     "errors.ts": "73fab88160609b14ae3f49eff51265647843a4baf1cedfc8ac573cf686599304",
     "events.ts": "1412cf310c37e65ff970dbe69ce51e9e8a220d073d2d84652e0c362effe198e3",
     "failures.ts": "70a830f66b5a4ece3bd6df71e323fa13d80809d496e2df3ae686781783c11f8b",
-    "fix-proof.ts": "5a145fb34d075c0239c465d3edf8073c72c9bbad93e915125f932d865af2d131",
+    "fix-proof.ts": "e09177b81a6728f117377bc99fa18e304e337d1f8cac36af2665bf422200465b",
     "limits.ts": "412f297046ad61b3aab8d82292d7d9fca4ae11c142813f33a82cebb38ab57705",
     "live.ts": "4e6ee341f6c46c21173f874b4d232340e74713a3ad4bcaf1e6d537afa39f0095",
     "read-git.ts": "b4deddbcbb402c91bfa0d092d45f1d4f85fbef4c18b79f4ee24484c8137ea54d",

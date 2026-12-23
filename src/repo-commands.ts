@@ -6,12 +6,17 @@
 // paths. el daemon aplica el cambio y guarda solo esas entradas del mapa sobre el fichero
 // (config.ts::mergeEntries: un `repos add` de la cli hecho mientras tanto se conserva). se apagan en la
 // máquina con `defaults.remoteRepoEdits: false`.
+// prove_on y prove_off (t#972) encienden y apagan la prueba de arreglos de un repo (proof-setup.ts) con la misma regla: el id es
+// el de los tests que esta máquina reconoció y anunció, y se vuelven a reconocer aquí; nunca llega un comando. encenderla la
+// deja sin probar: la prueba el daemon después.
 
 import type { RepoConfig } from './config.js';
+import { hasProveFile, provable } from './proof-setup.js';
 import { inspectCheckouts } from './resources/repo/health.js';
 import { sameRepoKey } from './repo-key.js';
+import { REPO_PROOF_ACTION } from './vendor/runner-protocol/index.js';
 
-export const REPO_COMMAND_ACTION = { unmap: 'unmap', remap: 'remap' } as const;
+export const REPO_COMMAND_ACTION = { unmap: 'unmap', remap: 'remap', proveOn: REPO_PROOF_ACTION.on, proveOff: REPO_PROOF_ACTION.off } as const;
 export type RepoCommandAction = (typeof REPO_COMMAND_ACTION)[keyof typeof REPO_COMMAND_ACTION];
 
 /** comando pendiente tal como lo entrega POST /api/runner/repo-commands. */
@@ -54,6 +59,11 @@ export function parseRepoCommands(raw: unknown): RepoCommand[] {
   });
 }
 
+/** el repo con su prueba de arreglos apagada; los comandos que puso la persona se conservan. */
+export function withoutProof({ prove, ...repo }: RepoConfig): RepoConfig {
+  return prove?.config ? { ...repo, prove: { on: false, config: prove.config } } : repo;
+}
+
 const failed = (repos: Record<string, RepoConfig>, id: number, error: string): AppliedRepoCommand => ({ repos, result: { id, ok: false, error }, log: null });
 
 /** aplica un comando sobre el mapa (sin mutarlo); `candidates` = ids → carpeta de la última foto. */
@@ -71,6 +81,16 @@ export async function applyRepoCommand(
     return { repos: rest, result: { id: cmd.id, ok: true }, log: `quitado ${cmd.repo} (era ${current.path}) desde duckhunt` };
   }
   if (!current) return failed(repos, cmd.id, 'el repo ya no está mapeado en este runner');
+  if (cmd.action === REPO_COMMAND_ACTION.proveOff) {
+    return { repos: { ...repos, [cmd.repo]: withoutProof(current) }, result: { id: cmd.id, ok: true }, log: `prueba de arreglos de ${cmd.repo} apagada desde duckhunt` };
+  }
+  if (cmd.action === REPO_COMMAND_ACTION.proveOn) {
+    if (await hasProveFile(current.path, env)) return failed(repos, cmd.id, 'el repo ya trae sus propios comandos');
+    const found = await provable(current, env);
+    if (found === null || found.id !== cmd.candidateId) return failed(repos, cmd.id, 'los tests de este repo han cambiado: vuelve a encenderlo');
+    const { checked: _, ...prove } = current.prove ?? { on: true };
+    return { repos: { ...repos, [cmd.repo]: { ...current, prove: { ...prove, on: true } } }, result: { id: cmd.id, ok: true }, log: `prueba de arreglos de ${cmd.repo} encendida desde duckhunt` };
+  }
   const target = cmd.candidateId ? candidates.get(cmd.candidateId) : undefined;
   if (!target || target.repo !== cmd.repo) return failed(repos, cmd.id, 'carpeta desconocida para este repo: vuelve a elegirla');
   // la foto puede tener minutos: la carpeta se vuelve a comprobar justo antes de mapearla.

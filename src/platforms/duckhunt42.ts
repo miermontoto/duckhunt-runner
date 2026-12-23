@@ -145,6 +145,7 @@ export class Duckhunt42Platform implements Platform {
         ...(a.kept ? { keptWorktrees: a.kept.filter((k) => isLegacyRunId(k.runId)).map((k) => ({ ...k, runId: legacyWireRunId(k.runId) })) } : {}),
         // al final: lo de antes no cambia de orden.
         ...(a.awsDefault !== null ? { awsDefault: a.awsDefault } : {}),
+        ...(a.repoProofs ? { repoProofs: a.repoProofs } : {}),
         // las sesiones de navegador expuestas (LegacyClaimResources del protocolo, t#495 M7): sin ninguna, nada.
         ...(a.browsers
           ? {
