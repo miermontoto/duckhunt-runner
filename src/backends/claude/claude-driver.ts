@@ -128,6 +128,7 @@ interface Launch {
 export class ClaudeDriver implements AgentDriver {
   readonly id = V0_BACKEND.claudeCode;
   readonly command = CLAUDE_COMMAND;
+  readonly hostShell = true;
   info: ClaudeInfo = { version: null, supported: new Set() };
   // las reglas de secret_paths de esta máquina (0.11.0), calculadas al arrancar.
   secretDeny: string[] = [];

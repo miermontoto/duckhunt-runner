@@ -121,6 +121,8 @@
 //   esperan uno (platforms/scheduler.ts), y una sin trabajo pasa el turno en el acto. a una plataforma que no es la
 //   legacy se le anuncia un machine id derivado (machine.ts: HMAC del secreto de la máquina y su emisor) y su
 //   etiqueta propia si la tiene. sus líneas del log van con `[runner:<id>]`; las de la legacy, como siempre.
+// - la prueba de un arreglo (t#972, fix-proof.ts): tras entregar el informe de un turno de edición, sin slot; una
+//   actualización la espera, y otro turno de edición de esa conversación o la parada la cortan.
 // - auditoría local (t#495, M6.6, audit.ts): claimed, rejected y closed de cada plataforma en
 //   <runnerHome>/audit/<id>/, sin prompts, resultados, argumentos, paths ni tokens; podada al arrancar y a diario.
 //   la cuota diaria de una plataforma (budgetUsdPerDay, runsPerDay) se cuenta ahí: agotada, no reclama hasta
@@ -185,9 +187,10 @@ import { backendHomes, removeBackendHomes } from './backends/home-gc.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
 import { EventUploader } from './event-uploader.js';
 import { clip, systemEvent, type FeedContext } from './feed.js';
+import { FixProver, proofAllowed } from './fix-proof.js';
 import { scrubEnv } from './scrub-env.js';
 import type { StatusReport } from './status-report.js';
-import { combineChanges, remainingLimits, runChanges, startSnapshot, turnChanges, type TurnStartSnapshot } from './turn-changes.js';
+import { combineChanges, headOf, remainingLimits, runChanges, startSnapshot, turnChanges, type TurnStartSnapshot } from './turn-changes.js';
 import { assertRestorable, restoreTree } from './rewind-files.js';
 import { sameRepoKey } from './repo-key.js';
 import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidnight, outcomeCode, pruneAudit, rejectedRecord, retentionDays, shadowRecord, toolsetSummary, type AuditSubject, type ClaimedRecord } from './audit.js';
@@ -323,6 +326,9 @@ export interface DaemonOptions {
   updater?: SelfUpdater;
 }
 
+
+// la conversación en la cola de medidas (fix-proof.ts): el id de un run solo es único en su plataforma.
+const proofKey = (platform: string, runId: string): string => `${platform}:${runId}`;
 
 // la foto y el HEAD de cada repo adicional del run (t#597) al empezar el turno; uno que no se puede fotografiar se queda
 // fuera (su diff y su vuelta atrás no estarán). i/o secuencial: git, uno tras otro.
@@ -463,6 +469,8 @@ export class RunnerDaemon {
   // a la que drena, si ya la está comprobando, la que no pudo (se anuncia hasta que el server la suelte) y el pool que
   // dijo el último log.
   private readonly updater: SelfUpdater;
+  // la prueba de los arreglos (fix-proof.ts): una a la vez, tras cerrar el turno y sin ocupar slot.
+  private readonly prover = new FixProver();
   private draining: string | null = null;
   private updateInFlight = false;
   private updateFailed: { version: string; error: string } | null = null;
@@ -598,6 +606,7 @@ export class RunnerDaemon {
 
   /** mata en el acto el grupo de procesos de cada run en vuelo (la segunda señal de un `runner run`). */
   forceStop(): void {
+    void this.prover.stop();
     this.leases.forEach((lease) => lease.forceKill());
   }
 
@@ -719,6 +728,7 @@ export class RunnerDaemon {
     await Promise.all(this.polls);
     // parada: cada run en vuelo recibió kill('shutdown'); se espera a que reporte su cierre.
     while (this.leases.length > 0) await this.idle(CLAIM_POLL_MS);
+    await this.prover.stop();
     await this.closeLocalSocket?.();
     await this.local?.close();
     console.log('[runner] detenido');
@@ -821,7 +831,7 @@ export class RunnerDaemon {
       else if (!this.updateInFlight) console.log(`[runner] actualización a ${this.draining} cancelada: vuelvo a reclamar`);
       this.draining = wanted;
     }
-    if (this.draining !== null && !claimed && this.leases.length === 0 && !this.updateInFlight) void this.performUpdate(this.draining);
+    if (this.draining !== null && !claimed && this.leases.length === 0 && !this.prover.busy && !this.updateInFlight) void this.performUpdate(this.draining);
   }
 
   // sin runs en vuelo: comprueba la versión y deja listo el arranque en ella (self-update.ts); luego para y sale. si algo
@@ -981,6 +991,7 @@ export class RunnerDaemon {
   private installSignalHandlers(): void {
     const onSignal = (signal: NodeJS.Signals, code: number): void => {
       const forceExit = (): never => {
+        void this.prover.stop();
         this.leases.forEach((lease) => lease.forceKill());
         process.exit(code);
       };
@@ -1078,6 +1089,8 @@ export class RunnerDaemon {
   private start(sup: PlatformSupervisor, claim: ClaimResponse): void {
     const lease = new RunLease(claim.run.id);
     sup.leases.add(lease);
+    // lo que se estuviera midiendo es del commit de antes de este turno; uno de lectura no cambia ninguno.
+    if (claim.run.profile === PROMPT_PROFILE.edit) this.prover.drop(proofKey(sup.id, claim.run.id));
     // la conversación vuelve a trabajar en su worktree («pedir commit» o cualquier mensaje): deja de
     // anunciarse como conservada, o su hilo volvería a enseñar los recuentos viejos hasta el siguiente gc.
     if (sup.keptWorktrees?.some((k) => k.runId === claim.run.id)) sup.keptWorktrees = sup.keptWorktrees.filter((k) => k.runId !== claim.run.id);
@@ -1630,6 +1643,8 @@ export class RunnerDaemon {
     const changes = claim.changes ? await withExtraChanges(primaryChanges, turn.extraFrom, claim.changes, res.env) : primaryChanges;
     // y el diff neto de la conversación (t#642), por lo mismo antes de soltar el worktree.
     const runDiff = turn.runFrom !== null && claim.changes ? await runDiffReport(res.cwd.dir, turn.runFrom, claim.changes, res.env) : null;
+    // el commit que deja el turno, por si hay un arreglo que medir (fix-proof.ts).
+    const fixHead = edit && res.cwd.checkout && driver.hostShell && sup.platform.proof && run.isolation !== RUN_ISOLATION.repair ? await headOf(res.cwd.dir, res.env) : null;
     // los recursos se sueltan (el worktree se marca o se borra) ANTES de reportar: ver cabecera. y con sus
     // turnos aún tomados: un recurso exclusivo se suelta entero antes de que lo reciba el siguiente run.
     // un recurso que no se pudo preparar: nada se lanzó, se suelta todo como aborted (sin devolver nada al vault).
@@ -1650,8 +1665,26 @@ export class RunnerDaemon {
       removeAttachmentFolders([{ kind: 'conversation', runId: run.id, dir: attachmentsPath(sup.id, run.id), lastUsedAt: Date.now() }], this.tagOf(sup));
     }
     console.log(`${log} ${tag} terminado (${report.status}${report.error ? `: ${report.error}` : ''})`);
+    if (fixHead !== null && report.status !== 'canceled') this.queueProof(sup, launched, fixHead, res.env);
     void this.syncSlashCommands(sup);
     void this.syncRepoFiles(sup, (_, announced) => announced.filter((repo) => run.repo !== null && sameRepoKey(repo, run.repo)));
+  }
+
+  // encola la medida del arreglo de un turno ya cerrado (fix-proof.ts); el server dice si hay algo que medir.
+  private queueProof(sup: PlatformSupervisor, claim: ClaimResponse, fix: string, env: NodeJS.ProcessEnv): void {
+    const { run, tools } = claim;
+    const checkout = run.repo === null ? null : (this.refOf(sup, RESOURCE_TYPE.repo, run.repo) as RepoConfig | null);
+    if (checkout === null || this.stopping) return;
+    this.prover.queue({
+      key: proofKey(sup.id, run.id),
+      tag: `${this.tagOf(sup)} run ${run.id}:`,
+      repo: checkout.path,
+      env,
+      fix,
+      allowed: proofAllowed(run.autonomy, tools),
+      ask: () => sup.platform.proof!(run.id),
+      send: (receipt) => sup.platform.sendProof!(run.id, receipt),
+    });
   }
 
   // los adjuntos del claim en la carpeta de su conversación y el prompt con su ruta (t#680, attachments.ts). sin el bloque,

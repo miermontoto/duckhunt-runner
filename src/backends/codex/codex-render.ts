@@ -28,6 +28,7 @@
 // non-goals: lanzar el plan (P8) y las respuestas del puente de aprobaciones (codex-rpc.ts).
 
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
+import { pushesFreely } from '../../toolset/render.js';
 import { CODEX_FS_ACCESS, CODEX_PINNED_FEATURES_OFF, CODEX_WORKSPACE_ROOTS, codexConfigSha256, readCodexProfile, renderCodexConfig, type CodexFsAccess, type CodexPermissionProfile } from './codex-home.js';
 import { codexGitEntries, type CodexGitAdmin } from './codex-git.js';
 import { CODEX_READ_TOOLS } from './codex-read-tools.js';
@@ -185,7 +186,7 @@ function profileOf(t: ToolsetV1, spec: CodexRunSpec): CodexPermissionProfile {
       ...(edit && spec.tmpDir !== null ? [entry(spec.tmpDir, CODEX_FS_ACCESS.write)] : []),
       ...outermost(spec.denyPaths).map((p) => entry(p, CODEX_FS_ACCESS.none)),
     ],
-    network: edit && t.vcsPush,
+    network: edit && pushesFreely(t),
   };
 }
 

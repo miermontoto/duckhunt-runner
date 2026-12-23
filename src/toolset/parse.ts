@@ -21,7 +21,7 @@ import {
 } from '../vendor/runner-protocol/index.js';
 
 // claves del toolset y de cada grant: ni una más.
-const TOOLSET_KEYS: ReadonlySet<string> = new Set(['v', 'shell', 'fsWrite', 'memory', 'web', 'vcsPush', 'grants', 'platformTools', 'autonomy', 'approvals', 'subagents', 'workflows', 'fsRead', 'monitor']);
+const TOOLSET_KEYS: ReadonlySet<string> = new Set(['v', 'shell', 'fsWrite', 'memory', 'web', 'vcsPush', 'grants', 'platformTools', 'autonomy', 'approvals', 'subagents', 'workflows', 'fsRead', 'monitor', 'vcsMerge']);
 const GRANT_KEYS: ReadonlySet<string> = new Set(['type', 'key', 'access']);
 const FLAG_KEYS = ['fsWrite', 'memory', 'web', 'vcsPush'] as const;
 // tipo de recurso (repo, aws, browser…) y su clave tal como el daemon la anunció (ws/slug, id de cuenta, default…):
@@ -97,6 +97,13 @@ function fsReadOf(raw: Obj): Pick<ToolsetV1, 'fsRead'> {
   return { fsRead: false };
 }
 
+// sin fusionar (0.41): la clave solo admite false; ausente = lo que diga vcsPush.
+function vcsMergeOf(raw: Obj): Pick<ToolsetV1, 'vcsMerge'> {
+  if (raw.vcsMerge === undefined) return {};
+  if (raw.vcsMerge !== false) throw invalid('vcsMerge solo admite false');
+  return { vcsMerge: false };
+}
+
 /** valida el toolset_v1 de un claim (ver cabecera). lanza con el motivo. */
 export function parseToolsetV1(raw: unknown): ToolsetV1 {
   if (!isObj(raw)) throw invalid('no es un objeto');
@@ -120,6 +127,7 @@ export function parseToolsetV1(raw: unknown): ToolsetV1 {
     memory: raw.memory as boolean,
     web: raw.web as boolean,
     vcsPush: raw.vcsPush as boolean,
+    ...vcsMergeOf(raw),
     ...fsReadOf(raw),
     grants,
     platformTools: [...(tools as string[])],

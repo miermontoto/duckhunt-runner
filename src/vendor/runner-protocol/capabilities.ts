@@ -136,5 +136,9 @@ export const RUNNER_CAPABILITY = {
   // git fetch y cambiar de rama (switch, checkout) ahí y solo ahí: un hook del daemon los deja pasar sueltos, reescritos con
   // los hooks del repo apagados, y rechaza lo demás. sin ella el claim no lleva la clave (la shell de lectura de siempre).
   readGit: 'read_git',
+  // 0.41 (toolset.ts): su render obedece `vcsMerge: false` del toolset (empuja su rama, no fusiona ni empuja al tronco). sin
+  // ella la clave no viaja (un daemon anterior rechaza una que no conoce) y el run va con `vcsPush: false`. solo con
+  // toolset_render.
+  vcsMerge: 'vcs_merge',
 } as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITY)[keyof typeof RUNNER_CAPABILITY];

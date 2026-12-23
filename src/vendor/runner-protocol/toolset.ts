@@ -22,6 +22,8 @@
 //   buscada de cada run de lectura sin cuenta taparía las de verdad.
 // - vcsPush = el run puede empujar y tocar remotos (false = el deny de push y remotos de un prompt de regla
 //   desatendido en edición por debajo del tier world).
+// - vcsMerge (0.41): solo a un daemon con la capability `vcs_merge` (sin ella no viaja la clave). false = con vcsPush, empuja
+//   su rama pero no fusiona ni empuja al tronco (VCS_MERGE_DENY): un run desatendido no fusiona su propio arreglo.
 // - subagents y workflows (t#636): solo a un daemon con la capability `subagents` (sin ella no viajan las claves). con
 //   subagents el run lanza subagentes y para sus tareas (Agent, TaskStop) y nunca alcanza otras sesiones de la máquina
 //   (ListAgents y SendMessage negadas: con ellas un run que lee texto ajeno podría escribir a una sesión con más acceso);
@@ -60,6 +62,30 @@ export const GRANT_TYPE = {
   browser: 'browser',
 } as const;
 
+// las órdenes que fusionan, como reglas de claude code: `gh` y empujar al tronco, que es fusionar sin pr. de mejor esfuerzo: un
+// `git push` a secas estando en el tronco, un script o un tronco con otro nombre pasan; quien lo impide de verdad es la
+// protección de la rama en el servidor de git.
+const TRUNKS = ['main', 'master'] as const;
+const BEFORE_TRUNK = [' ', ':', '+', '/'] as const;
+const AFTER_TRUNK = ['', ' *', '"*', "'*"] as const;
+const QUOTED_TRUNK = [' "', " '"] as const;
+// también con opciones globales delante (`git -C dir push`, `gh -R repo pr merge`), que un agente escribe sin querer esquivar nada.
+const PUSH = ['git push*', 'git -* push*'] as const;
+const EVERY_BRANCH = ['--all', '--branches', '--mirror'] as const;
+export const VCS_MERGE_DENY: readonly string[] = [
+  'Bash(gh pr merge*)',
+  'Bash(gh -* pr merge*)',
+  'Bash(gh pr -* merge*)',
+  'Bash(gh api*)',
+  'Bash(gh -* api*)',
+  ...PUSH.flatMap((push) => [
+    ...EVERY_BRANCH.map((flag) => `Bash(${push}${flag}*)`),
+    ...TRUNKS.flatMap((t) =>
+      [...BEFORE_TRUNK, ...QUOTED_TRUNK].flatMap((before) => AFTER_TRUNK.map((after) => `Bash(${push}${before}${t}${after})`)),
+    ),
+  ]),
+];
+
 /** un recurso de la máquina que el run puede usar: su tipo, la clave que el daemon anunció y el acceso (read si falta). */
 export interface ToolsetGrant {
   type: string;
@@ -77,6 +103,8 @@ export interface ToolsetV1 {
   memory: boolean;
   web: boolean;
   vcsPush: boolean;
+  // solo ante la capability `vcs_merge` (ver cabecera). ausente = lo que diga vcsPush.
+  vcsMerge?: false;
   // t#701, solo ante la capability `toolset_fs_read`: false = sin las tools de leer ficheros del backend (ni en el
   // allow ni fuera del deny). ausente = las de siempre: leer el cwd es la base de todo run.
   fsRead?: false;

@@ -64,6 +64,8 @@ export function announcedCapabilities(kit: MachineKit): RunnerCapability[] {
     // obedece `fsRead: false` del toolset (t#701, toolset/parse.ts y render.ts): un run sin las tools de leer ficheros.
     // tampoco depende del cli.
     RUNNER_CAPABILITY.toolsetFsRead,
+    // obedece `vcsMerge: false` del toolset (toolset/render.ts): solo con el flip, que es quien pinta el deny.
+    ...(kit.toolsetRender === false ? [] : [RUNNER_CAPABILITY.vcsMerge]),
     // varios repos por conversación (t#597): con prompt y un cli que acepta --add-dir; con ellos, su diff y su vuelta atrás.
     ...(prompt && kit.supported.has('--add-dir') ? [RUNNER_CAPABILITY.multiRepo, RUNNER_CAPABILITY.extraRepoChanges] : []),
     // t#686: los adicionales también sobre el scratch de un run sin repo (conversación a la que se le sumó uno). al final:

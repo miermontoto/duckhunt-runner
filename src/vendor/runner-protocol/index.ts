@@ -22,6 +22,7 @@
 // de fallo de un segmento (t#784, failures.ts): lo que decide reparar el entorno de la máquina. ramas en una conversación de
 // lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree. la aws en lectura por operación exacta (0.40,
 // R1b: aws.ts y su tabla, aws-read-operations.ts), con el matcher que comparten el server y el daemon.
+// la prueba de un arreglo medida por la máquina (0.41, fix-proof.ts).
 // non-goals por ahora: validación (zod), que cada lado hace con lo suyo.
 
 export * from './agent-credentials.js';
@@ -38,6 +39,7 @@ export * from './end-turn.js';
 export * from './errors.js';
 export * from './events.js';
 export * from './failures.js';
+export * from './fix-proof.js';
 export * from './limits.js';
 export * from './read-git.js';
 export * from './live.js';
