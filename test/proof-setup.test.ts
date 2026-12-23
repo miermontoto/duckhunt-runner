@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { RepoConfig } from '../src/config.js';
 import { FixProver, measureFix, proofAllowed } from '../src/fix-proof.js';
-import { bareJunit, countReport, errorLine, junitReason, sweepProofs } from '../src/proof-lab.js';
+import { bareJunit, countReport, errorLine, junitReason, ProofLab, sweepProofs } from '../src/proof-lab.js';
 import { detectProof, recipeFor } from '../src/proof-recipes.js';
 import { checkProof, repoProofs } from '../src/proof-setup.js';
 import { proofsRoot } from '../src/paths.js';
@@ -168,6 +168,15 @@ test('un submódulo que el checkout no usa sale de su copia; el que no está se 
   assert.match(detail!, /^git submodule lib not downloaded · .*Cannot find module/);
 });
 
+test('un nombre de submódulo que parte la config de git no se usa', async () => {
+  const dir = repoWith({ 'package.json': pkg('node --test'), 'test/a.test.js': testFile('a', '').replace(/const \{ tax.*\n/, '') });
+  const name = `x.update=!touch ${root}/dentro #`;
+  fs.mkdirSync(path.join(dir, '.git/modules', name), { recursive: true });
+  commit(dir, { '.gitmodules': `[submodule "${name}"]\n\tpath = lib\n\turl = ../lib\n` });
+  assert.equal((await checkProof({ path: dir }, env, never)).failure, undefined);
+  assert.equal(fs.existsSync(path.join(root, 'dentro')), false);
+});
+
 test('un pnpm roto o que falta se cambia por el mismo de npx', async () => {
   const bin = fs.mkdtempSync(path.join(root, 'bin-'));
   const script = (name: string, body: string): void => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
@@ -183,6 +192,18 @@ test('un pnpm roto o que falta se cambia por el mismo de npx', async () => {
   assert.deepEqual(await check(), ['sirve', '', viaNpx]);
   script('pnpm', 'echo " ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile"; echo "Error: ERR_PNPM_OUTDATED_LOCKFILE" >&2; exit 1');
   assert.deepEqual(await check(), ['install', 'pnpm: ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with frozen-lockfile', ''], 'un fallo del repo no es del pnpm');
+  script('pnpm', 'echo "Error: Cannot find module /x/corepack/pnpm.cjs" >&2; exit 1');
+  const dir = repoWith(files);
+  const lab = new ProofLab(dir, { ...env, PATH: `${bin}${path.delimiter}${env.PATH}` }, never);
+  fs.rmSync(`${bin}/npx.txt`, { force: true });
+  try {
+    const tree = await lab.tree('t', git(dir, 'rev-parse', 'HEAD'));
+    const recipe = (await detectProof(dir, env))!.recipes[0]!;
+    await assert.rejects(lab.prepare(tree, recipe, '', (command) => !command.startsWith('npx')), /corepack/);
+    assert.equal(fs.existsSync(`${bin}/npx.txt`), false, 'lo que se le niega al agente tampoco corre por aquí');
+  } finally {
+    await lab.close();
+  }
   fs.rmSync(path.join(bin, 'pnpm'));
   for (const tool of ['node', 'git', 'npm', 'sh', 'env', 'cat']) if (!fs.existsSync(path.join(bin, tool))) fs.symlinkSync(execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf-8' }).trim(), path.join(bin, tool));
   assert.deepEqual(await check(bin), ['sirve', '', viaNpx]);
@@ -196,6 +217,7 @@ test('el motivo de un junit es el que más se repite, sin rutas ni secretos', ()
   assert.ok(!junitReason(failure('token ghp_abcdefghijklmnopqrstuvwxyz0123456789')).includes('ghp_abc'));
   const startedAt = Date.now();
   junitReason('<failure message="'.repeat(200_000));
+  junitReason(`${'<failure '.repeat(200_000)}>`);
   assert.ok(Date.now() - startedAt < 2_000);
 });
 

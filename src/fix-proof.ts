@@ -146,12 +146,12 @@ export async function measureFix(job: Pick<ProofJob, 'repo' | 'env' | 'fix' | 'a
     const report = async (dir: string, argv: Argv): Promise<string> => (await lab.report(dir, config, argv, file)).text;
 
     const before = await start();
-    await lab.prepare(before, config, file);
+    await lab.prepare(before, config, file, (command) => job.allowed(command, chosen));
     const suiteBase = await report(before, config.suite);
     await proofGit(before, ['--literal-pathspecs', 'checkout', '--quiet', fix, '--', file], env);
     const testBefore = await report(before, config.test);
     const after = await lab.tree('after', fix);
-    await lab.prepare(after, config, file);
+    await lab.prepare(after, config, file, (command) => job.allowed(command, chosen));
     const testHash = { before: hashOf(path.join(before, file)), after: hashOf(path.join(after, file)) };
     const receipt: RunProofReceipt = {
       base,

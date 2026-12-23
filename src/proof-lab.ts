@@ -45,6 +45,8 @@ const REPORT_FILE_MAX_BYTES = 64 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 4_000;
 const DIR_MODE = 0o700;
 const SUBMODULE_PATH_KEY = '^submodule\\..*\\.path$';
+// el nombre sale del commit, que puede ser de un agente, y acaba en un `-c clave=valor` de git: sin `=` ni nada que lo parta.
+const SUBMODULE_NAME_RE = /^[\w@+-][\w@+./-]*$/;
 const REASONS_MAX = 200;
 const PNPM = 'pnpm';
 const PNPM_BROKEN_RE = /corepack|spawn pnpm ENOENT/i;
@@ -205,9 +207,13 @@ const decoded = (text: string): string => text.replace(/&(#?\w{1,6});/g, (whole,
 /** el motivo que más se repite entre los fallos de un junit: su mensaje o, sin él, la línea de error de su cuerpo. */
 export function junitReason(xml: string): string {
   const reasons = new Reasons();
+  // tras cada etiqueta se sigue por su final: un xml roto no la relee.
+  let after = 0;
   for (const { index } of xml.matchAll(FAILED_TAG_RE)) {
+    if (index < after) continue;
     const end = tagEnd(xml, index + 1);
     if (end === -1) break;
+    after = end;
     const tag = xml.slice(index, end);
     const message = MESSAGE_RE.exec(tag);
     const body = tag.endsWith('/') ? '' : xml.slice(end + 1, end + 1 + FAILURE_BODY_MAX_CHARS).split(/<\/(?:failure|error)>/)[0]!.replace(/^\s*<!\[CDATA\[|\]\]>/g, '');
@@ -348,24 +354,26 @@ export class ProofLab {
     const local = declared.split('\n').filter(Boolean).flatMap((key) => {
       const name = key.slice('submodule.'.length, -'.path'.length);
       const copy = path.join(modules, name);
-      if (copy.startsWith(modules + path.sep) && fs.existsSync(copy)) return ['-c', `submodule.${name}.url=${copy}`];
+      if (!SUBMODULE_NAME_RE.test(name)) return [];
+      if (copy === modules + path.sep + name && fs.existsSync(copy)) return ['-c', `submodule.${name}.url=${copy}`];
       this.missing.push(name);
       return [];
     });
     if (local.length === 0) return;
-    const { code, stderr } = await run(['git', ...NO_HOOKS, ...local, 'submodule', 'update', '--quiet'], dir, { ...this.env, GIT_ALLOW_PROTOCOL: 'file' }, this.signal, () => {});
+    const { code, stderr } = await run(['git', ...NO_HOOKS, ...local, 'submodule', 'update', '--checkout', '--quiet'], dir, { ...this.env, GIT_ALLOW_PROTOCOL: 'file' }, this.signal, () => {});
     if (code !== 0) console.warn(`[runner] submódulos sin poner en la prueba: ${errorLine(maskSecrets(stderr))}`);
   }
 
-  /** instala lo que pide la receta; lanza si no puede. la misma orden no se repite en un worktree. */
-  async prepare(dir: string, config: ProveConfig, file = ''): Promise<void> {
+  /** instala lo que pide la receta; lanza si no puede. la misma orden no se repite en un worktree. `allowed` = si lo que cambia por su cuenta se puede correr. */
+  async prepare(dir: string, config: ProveConfig, file = '', allowed: (command: string) => boolean = () => true): Promise<void> {
     // i/o secuencial: cada paso cuenta con el anterior.
     for (const raw of config.prepare) {
       const argv = fillArgv(raw, config, file);
       const key = JSON.stringify([dir, argv]);
       if (this.prepared.has(key)) continue;
       const first = await this.install(argv, dir);
-      const failed = first !== null && argv[0] === PNPM && PNPM_BROKEN_RE.test(first) ? await this.install(npxPnpm(argv, dir), dir) : first;
+      const other = first !== null && argv[0] === PNPM && PNPM_BROKEN_RE.test(first) ? npxPnpm(argv, dir) : null;
+      const failed = other && allowed(other.join(' ')) ? await this.install(other, dir) : first;
       if (failed !== null) throw new NotMeasurable(`${path.basename(raw[0]!)}: ${errorLine(maskSecrets(failed))}`, REPO_PROOF_FAILURE.install);
       this.prepared.add(key);
     }
