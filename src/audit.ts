@@ -79,6 +79,8 @@ export interface ToolsetSummary {
   memory: boolean;
   web: boolean;
   vcsPush: boolean;
+  // empuja su rama pero no fusiona; ausente = lo que diga vcsPush.
+  vcsMerge?: false;
   grants: AuditGrant[];
   platformTools: number;
   // nivel de autonomía de la conversación (t#527); ausente = el kit fijo. sus approvals, solo cuántas.
@@ -149,6 +151,7 @@ export const toolsetSummary = (t: ToolsetV1): ToolsetSummary => ({
   memory: t.memory,
   web: t.web,
   vcsPush: t.vcsPush,
+  ...(t.vcsMerge === false ? { vcsMerge: false as const } : {}),
   grants: t.grants.slice(0, LIST_MAX).map(grantOf),
   platformTools: t.platformTools.length,
   ...(t.autonomy !== undefined ? { autonomy: t.autonomy, approvals: t.approvals?.length ?? 0 } : {}),

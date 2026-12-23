@@ -22,6 +22,8 @@ import type { SlashUploadOutcome } from '../slash-commands.js';
 import type {
   BackendAnnounce,
   RunChangesReport,
+  RunProofReceipt,
+  RunProofRequest,
   RunnerRepoFiles,
   RunnerSlashCommands,
   RunInboxCommand,
@@ -157,6 +159,11 @@ export interface Platform {
   /** el diff del turno (t#514), antes de `result`. solo las plataformas cuyo claim trae el bloque `changes` (hoy
    *  duckhunt-42); nunca lanza: lo que no llega, el hilo no lo enseña. */
   changes?(runId: string, report: RunChangesReport, seg: RunSegment): Promise<void>;
+  /** la prueba de un arreglo (fix-proof.ts): qué test medir de un run ya cerrado; null = ninguno, o un server sin la ruta.
+   *  lanza si no contestó. solo las plataformas que lo juzgan (hoy duckhunt-42). */
+  proof?(runId: string): Promise<RunProofRequest | null>;
+  /** el recibo de lo medido, con reintento acotado; lanza si no llegó. */
+  sendProof?(runId: string, receipt: RunProofReceipt): Promise<void>;
   /** el catálogo de slash commands de la máquina (t#555), entero. solo las plataformas que lo guardan (hoy duckhunt-42);
    *  nunca lanza. */
   slashCommands?(catalog: RunnerSlashCommands): Promise<SlashUploadOutcome>;

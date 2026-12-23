@@ -11,17 +11,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { announcedCapabilities } from '../src/announced-capabilities.js';
+import { opencodePolicies } from '../src/backends/acp/opencode-profile.js';
 import { parseClaim } from '../src/claim.js';
 import { LEGACY_CEILING, DEFAULT_CEILING, type ToolsetCeiling } from '../src/platforms/types.js';
 import { intersectToolset } from '../src/toolset/intersect.js';
 import { parseToolsetV1 } from '../src/toolset/parse.js';
-import { AWS_READ_ALLOWED, renderClaudeTools, type ClaudeTools } from '../src/toolset/render.js';
+import { AWS_READ_ALLOWED, pushesFreely, renderClaudeTools, VCS_PUSH_DENY, type ClaudeTools } from '../src/toolset/render.js';
 import { compareToolset, withAwsAllowlist } from '../src/toolset/shadow.js';
 import {
   RUNNER_CAPABILITY,
   RUNNER_TOOLSET_SHADOW_ID_MAX_CHARS,
   RUNNER_TOOLSET_SHADOW_IDS_MAX,
   TOOLSET_SHADOW_KNOWN,
+  VCS_MERGE_DENY,
   type ToolsetV1,
 } from '../src/vendor/runner-protocol/index.js';
 
@@ -243,4 +245,16 @@ test('monitor (t#743): Monitor tras Workflow donde Bash va al allow; con la clav
   assert.throws(() => parseToolsetV1({ ...base, monitor: 'sí' }), /monitor no booleano/);
   assert.equal(parseToolsetV1({ ...base, monitor: false }).monitor, false);
   assert.equal('monitor' in parseToolsetV1(base), false);
+});
+
+test('vcsMerge false (t#972): empuja su rama y no fusiona; sin push manda el deny de push; otro backend lo trata como sin push', () => {
+  const ctx = { mcpServerName: 'duckhunt', awsCli: false };
+  const deny = (t: ToolsetV1): string[] => renderClaudeTools(parseToolsetV1(t), ctx).disallowed;
+  const free = deny(base);
+  assert.deepEqual(deny({ ...base, vcsMerge: false }), [...free, ...VCS_MERGE_DENY]);
+  assert.deepEqual(deny({ ...base, vcsPush: false, vcsMerge: false }), [...free, ...VCS_PUSH_DENY], 'el de push ya lo cubre');
+  assert.throws(() => parseToolsetV1({ ...base, vcsMerge: true }), /vcsMerge solo admite false/);
+  assert.deepEqual([base, { ...base, vcsMerge: false as const }, { ...base, vcsPush: false }].map(pushesFreely), [true, false, false]);
+  assert.equal(intersectToolset({ ...base, vcsMerge: false }, LEGACY_CEILING).toolset.vcsMerge, false, 'el techo no lo pierde');
+  assert.ok(opencodePolicies({ ...base, vcsMerge: false }, 'x').some((r) => r.resource === 'shell:git push *'));
 });

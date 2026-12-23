@@ -48,6 +48,8 @@ const BROWSER_VAULT_DIR_MODE = 0o700;
 // homes de agente por conversación (t#440): <runnerHome>/backends/, aún sin estructurar. se declara aquí para
 // negarlo a los runs de lectura antes de que t#440 lo construya (la auth/sesión de los futuros backends).
 const BACKENDS_SUBDIR = 'backends';
+// worktrees de las pruebas de arreglos (fix-proof.ts): de la máquina, una medida a la vez.
+const PROOFS_SUBDIR = 'proofs';
 // dentro de un checkout: el directorio del daemon legacy y el de toda otra plataforma.
 const LEGACY_CHECKOUT_DIR = '.duckhunt';
 const CHECKOUT_DIR = '.runner';
@@ -167,6 +169,11 @@ export function defaultBrowserVaultPath(): string {
 /** raíz de los homes de agente por conversación (<runnerHome>/backends), sin crearla (t#440). */
 export function backendsRoot(): string {
   return path.join(runnerHome(), BACKENDS_SUBDIR);
+}
+
+/** raíz de los worktrees de las pruebas de arreglos (<runnerHome>/proofs), sin crearla. */
+export function proofsRoot(): string {
+  return path.join(runnerHome(), PROOFS_SUBDIR);
 }
 
 /** crea (o cierra a 0700) el vault de sesiones de navegador `dir` y lo devuelve. */

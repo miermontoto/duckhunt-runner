@@ -6,7 +6,7 @@
 // deny, como defensa en profundidad sobre el allowlist (dontAsk ya niega lo no listado): NotebookEdit siempre, la
 // web si no navega, Edit/Write enteras si ni escribe ni amplía su memoria, Bash entero sin shell, los comandos aws
 // de secretos y de fichero local con la shell de solo lectura, las lecturas de credenciales en todo kit sin shell
-// entera y, sin vcsPush, push y remotos. el orden de los ids es el del server: el render se compara con sus listas.
+// entera y, sin vcsPush, push y remotos (con vcsPush y vcsMerge false, solo lo que fusiona: VCS_MERGE_DENY). el orden de los ids es el del server: el render se compara con sus listas.
 // decisiones:
 // - invariantes del daemon, no del cable: las lecturas de credenciales negadas en todo kit sin Bash entero (con
 //   Bash entero no acotarían nada) y el permission mode (dontAsk sin autonomía; con ella, el de su nivel).
@@ -44,6 +44,7 @@ import {
   approvalOffered,
   GRANT_TYPE,
   TOOLSET_SHELL,
+  VCS_MERGE_DENY,
   type ToolsetV1,
 } from '../vendor/runner-protocol/index.js';
 import { BASH_TOOL, PROMPT_PERMISSION_MODE } from '../claim.js';
@@ -84,6 +85,11 @@ export const SECRET_READ_DENY: readonly string[] = [
 
 // sin vcsPush: ni push ni remotos (AGENT_UNATTENDED_EDIT_DENY del server; de mejor esfuerzo con Bash entero).
 export const VCS_PUSH_DENY: readonly string[] = [`${BASH_TOOL}(git push*)`, `${BASH_TOOL}(git remote*)`, `${BASH_TOOL}(gh *)`];
+
+/** ¿empuja el run sin límites? un backend que no sabe negar solo la fusión lo trata como sin push. */
+export const pushesFreely = (t: ToolsetV1): boolean => t.vcsPush && t.vcsMerge !== false;
+// el deny de push cubre el de fusionar.
+const vcsDeny = (t: ToolsetV1): readonly string[] => (!t.vcsPush ? VCS_PUSH_DENY : t.vcsMerge === false ? VCS_MERGE_DENY : []);
 
 const MCP_PREFIX = 'mcp__';
 const MCP_SEPARATOR = '__';
@@ -172,7 +178,7 @@ export function renderClaudeTools(t: ToolsetV1, ctx: RenderContext): ClaudeTools
       ...(t.shell === TOOLSET_SHELL.none ? [CLAUDE_CODE_TOOLS.shell] : []),
       ...(t.shell === TOOLSET_SHELL.read ? AWS_READ_DENIED : []),
       ...(t.shell === TOOLSET_SHELL.full ? [] : SECRET_READ_DENY),
-      ...(t.vcsPush ? [] : VCS_PUSH_DENY),
+      ...vcsDeny(t),
       ...(t.subagents ? [...CLAUDE_CODE_TOOLS.crossSession, ...(t.workflows ? [] : [CLAUDE_CODE_TOOLS.workflow])] : []),
       ...(t.monitor === undefined ? [] : [...(t.monitor ? [] : [CLAUDE_CODE_TOOLS.monitor]), ...CLAUDE_CODE_TOOLS.sessionSchedules, ...CLAUDE_CODE_TOOLS.offMachine]),
     ],

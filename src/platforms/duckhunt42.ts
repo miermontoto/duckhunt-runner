@@ -5,6 +5,7 @@
 // - ids de run: por dentro texto (run-id.ts); /runs/<id> sale con el mismo texto y los dos cuerpos que llevan ids
 //   (/conversations y keptWorktrees del claim) los pasan a número: uno opaco no llega nunca a este cable.
 // - el diff de cada turno (t#514): POST /runs/<id>/changes, solo si el claim trajo el bloque `changes`.
+// - la prueba de un arreglo (fix-proof.ts): GET y POST /runs/<id>/proof, con el run ya cerrado.
 // - los adjuntos de la conversación (t#680): GET /runs/<id>/attachments/<aid>, el cuerpo son los bytes. solo si el claim
 //   trajo el bloque `attachments`; el plazo cubre también la lectura del cuerpo.
 // - el claim: 204 = nada que hacer (server anterior a t#465 P12, o en pausa, sin slot, actualizar: la cabecera);
@@ -30,7 +31,10 @@ import {
   RUNNER_RUN_ATTACHMENTS_PATH,
   RUNNER_SLASH_COMMANDS_PATH,
   RUNNER_STATE_HEADER,
+  RUN_PROOF_PATH,
   type RunChangesReport,
+  type RunProofReceipt,
+  type RunProofRequest,
   type RunnerRepoFiles,
   type RunnerSlashCommands,
   AGENT_RUN_EVENT_ID_RE,
@@ -91,6 +95,9 @@ const isInboxCommand = (v: unknown): v is RunInboxCommand => {
   if (c.kind === RUN_INBOX_KIND.stopTask) return INBOX_ID_RE.test(c.id) && typeof c.taskId === 'string' && AGENT_RUN_EVENT_ID_RE.test(c.taskId);
   return c.kind === RUN_INBOX_KIND.message && INBOX_MESSAGE_ID_RE.test(c.id) && typeof c.text === 'string' && c.text.length > 0 && c.text.length <= INBOX_MESSAGE_MAX_CHARS;
 };
+// un commit, entero o corto.
+const COMMIT_RE = /^[0-9a-f]{7,64}$/;
+const PROOF_TIMEOUT_MS = 30_000;
 // bajada de un adjunto (t#680): hasta RUN_ATTACHMENT_MAX_BYTES (10 MiB) en una red lenta, cuerpo incluido.
 export const ATTACHMENT_TIMEOUT_MS = 120_000;
 const HTTP_TOO_MANY = 429;
@@ -265,6 +272,28 @@ export class Duckhunt42Platform implements Platform {
     if (res instanceof Error) return { ok: false, reason: `inaccesible (${res.message})` };
     if (!res.ok || res.body === null) return { ok: false, reason: `el server respondió ${await failureReason(res)}` };
     return { ok: true, body: res.body };
+  }
+
+  // qué medir de un run (fix-proof.ts). 204 = nada; 404 = un server anterior a la ruta, o el run ya no existe.
+  async proof(runId: string): Promise<RunProofRequest | null> {
+    const res = await this.transport.get(`/runs/${runId}${RUN_PROOF_PATH}`, PROOF_TIMEOUT_MS);
+    if (res.status === HTTP_NO_CONTENT || res.status === HTTP_NOT_FOUND) return null;
+    if (!res.ok) throw new Error(`el server respondió ${await failureReason(res)}`);
+    const body = (await res.json().catch(() => null)) as { base?: unknown; test?: { file?: unknown; name?: unknown } } | null;
+    const { file, name } = body?.test ?? {};
+    if (typeof body?.base !== 'string' || !COMMIT_RE.test(body.base) || typeof file !== 'string' || typeof name !== 'string') throw new Error('respuesta ilegible');
+    return { base: body.base, test: { file, name } };
+  }
+
+  async sendProof(runId: string, receipt: RunProofReceipt): Promise<void> {
+    // i/o secuencial con backoff exponencial: medir costó minutos.
+    for (let attempt = 1; ; attempt++) {
+      const res = await this.transport.post(`/runs/${runId}${RUN_PROOF_PATH}`, receipt).catch((err: Error) => err);
+      if (res instanceof Response && res.ok) return;
+      const retry = res instanceof Response ? isTransient(res.status) : !(res instanceof PlatformRejectedError);
+      if (!retry || attempt >= STATUS_POST_ATTEMPTS) throw new Error(`recibo sin entregar: ${res instanceof Response ? await failureReason(res) : res.message}`);
+      await sleep(STATUS_POST_BACKOFF_MS * 2 ** (attempt - 1));
+    }
   }
 
   // cierre con reintento acotado: es lo único del run que el server no puede reconstruir.

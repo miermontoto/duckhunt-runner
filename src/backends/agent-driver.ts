@@ -154,6 +154,8 @@ export interface AgentDriver {
   readonly command: string;
   // la versión del cli instalado; null = no está o no se ha detectado.
   readonly version: string | null;
+  // la shell del agente es la de la máquina, sin sandbox del cli: la prueba de un arreglo (fix-proof.ts) puede correr igual.
+  readonly hostShell?: true;
   /** detecta el cli instalado (versión y flags). */
   detect(): Promise<void>;
   /** comprobaciones y cálculos del arranque del daemon; lanza si el driver no puede trabajar. */

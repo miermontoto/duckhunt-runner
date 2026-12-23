@@ -16,6 +16,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { pushesFreely } from '../../toolset/render.js';
 import { AGENT_AUTONOMY, TOOLSET_SHELL, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 
 export const OPENCODE_COMMAND = 'opencode';
@@ -83,7 +84,7 @@ export function opencodePolicies(t: ToolsetV1, runServer: string): OpencodeRule[
     deny('plugin.use', '*'),
     ...['execute', 'subagent', 'question', 'generate_image'].map((a) => deny('tool.use', `${a}:*`)),
     ...(t.web ? [] : ['webfetch', 'websearch'].map((a) => deny('tool.use', `${a}:*`))),
-    ...(t.vcsPush ? [] : [deny('tool.use', 'shell:git push *')]),
+    ...(pushesFreely(t) ? [] : [deny('tool.use', 'shell:git push *')]),
     ...(t.shell === TOOLSET_SHELL.full ? [] : [deny('tool.use', 'shell:*')]),
   ];
 }
