@@ -66,13 +66,24 @@ export const GRANT_TYPE = {
 // `git push` a secas estando en el tronco, un script o un tronco con otro nombre pasan; quien lo impide de verdad es la
 // protección de la rama en el servidor de git.
 const TRUNKS = ['main', 'master'] as const;
-const BEFORE_TRUNK = [' ', ':', '+', '/heads/'] as const;
+const BEFORE_TRUNK = [' ', ':', '+', '/'] as const;
+const AFTER_TRUNK = ['', ' *', '"*', "'*"] as const;
+const QUOTED_TRUNK = [' "', " '"] as const;
+// también con opciones globales delante (`git -C dir push`, `gh -R repo pr merge`), que un agente escribe sin querer esquivar nada.
+const PUSH = ['git push*', 'git -* push*'] as const;
+const EVERY_BRANCH = ['--all', '--branches', '--mirror'] as const;
 export const VCS_MERGE_DENY: readonly string[] = [
   'Bash(gh pr merge*)',
+  'Bash(gh -* pr merge*)',
+  'Bash(gh pr -* merge*)',
   'Bash(gh api*)',
-  'Bash(git push*--all*)',
-  'Bash(git push*--mirror*)',
-  ...TRUNKS.flatMap((t) => BEFORE_TRUNK.flatMap((before) => [`Bash(git push*${before}${t})`, `Bash(git push*${before}${t} *)`])),
+  'Bash(gh -* api*)',
+  ...PUSH.flatMap((push) => [
+    ...EVERY_BRANCH.map((flag) => `Bash(${push}${flag}*)`),
+    ...TRUNKS.flatMap((t) =>
+      [...BEFORE_TRUNK, ...QUOTED_TRUNK].flatMap((before) => AFTER_TRUNK.map((after) => `Bash(${push}${before}${t}${after})`)),
+    ),
+  ]),
 ];
 
 /** un recurso de la máquina que el run puede usar: su tipo, la clave que el daemon anunció y el acceso (read si falta). */
