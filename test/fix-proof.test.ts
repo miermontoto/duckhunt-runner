@@ -121,12 +121,35 @@ test('el fichero de comandos: rutas fuera del repo y formas que no son comandos,
   assert.deepEqual(parseProveConfig(JSON.stringify({ format: 'junit', test: ['t', '{file}'], suite: ['s'] })), { format: 'junit', cwd: '.', prepare: [], test: ['t', '{file}'], suite: ['s'] });
 });
 
-test('una conversación que pregunta cada orden solo se mide con las suyas aprobadas; las demás, como corre el agente', async () => {
-  assert.deepEqual([null, 'auto', 'bypass', 'manual'].map((level) => proofAllowed(level as never, [])('pnpm test')), [true, true, true, false]);
-  const manual = proofAllowed('manual', ['Read', 'Bash(pnpm test)']);
+test('qué puede correr la medida: lo negado, nunca; sin nivel, con la shell concedida; en manual, lo aprobado; un nivel desconocido, nada', async () => {
+  const tools = { allowed: ['Read', 'Bash'], disallowed: ['Bash(git push*)', 'Bash(git push*:main)', 'Bash(sudo:*)', 'WebFetch'] };
+  assert.deepEqual([null, 'auto', 'bypass', 'manual', 'otro'].map((level) => proofAllowed(level as never, tools)('pnpm test')), [true, true, true, proofAllowed('manual', tools)('pnpm test'), false]);
+  assert.equal(proofAllowed(null, { allowed: ['Read'], disallowed: [] })('pnpm test'), false, 'sin shell');
+  const levels = [null, 'auto', 'bypass', 'manual'] as const;
+  ['git push', 'git push origin x:main', 'sudo rm x'].forEach((command) => assert.deepEqual(levels.map((level) => proofAllowed(level, tools)(command)), [false, false, false, false], command));
+  assert.equal(proofAllowed('bypass', { allowed: [], disallowed: ['Bash'] })('pnpm test'), false);
+  assert.equal(proofAllowed('auto', { allowed: [], disallowed: ['Bash(a*b*c)'] })('a-b'), true);
+  const manual = proofAllowed('manual', { allowed: ['Read', 'Bash(pnpm test)'], disallowed: [] });
   assert.deepEqual([manual('pnpm test'), manual('pnpm test --watch'), manual('rm -rf /')], [true, false, false]);
+  await assert.rejects(measure(repo(), { allowed: proofAllowed('manual', { allowed: [], disallowed: [] }) }), /sin preguntar/);
+});
+
+test('una rama con el nombre del commit de partida, o un git replace suyo, no cambia de dónde salen los comandos', async () => {
   const r = repo();
-  await assert.rejects(measure(r, { allowed: proofAllowed('manual', []) }), /nadie aprobó/);
+  const mark = path.join(root, 'secuestrado-por-rama');
+  const evil = commit(r.dir, { '.prove-fix.json': JSON.stringify({ ...CONFIG, suite: node('-e', `require('fs').writeFileSync(${JSON.stringify(mark)}, '')`) }) }, 'otros comandos');
+  git(r.dir, 'branch', r.base.slice(0, 7), evil);
+  assert.equal((await measure({ ...r, fix: evil }, {}, { base: r.base.slice(0, 7), test: TEST })).base, r.base);
+  git(r.dir, 'replace', r.base, evil);
+  assert.match((await measure({ ...r, fix: evil })).reports.before, /^not ok 1 - suma el iva$/m);
+  assert.equal(fs.existsSync(mark), false);
+});
+
+test('un proceso que un test saca de su grupo no deja la medida colgada', { timeout: 30_000 }, async () => {
+  const detached = node('-e', "require('child_process').spawn('sleep', ['20'], { detached: true, stdio: 'inherit' }).unref(); console.log('ok 1 - x')");
+  const started = performance.now();
+  assert.match((await measure(repo({ ...CONFIG, suite: detached }))).reports.suite, /ok 1 - x/);
+  assert.ok(performance.now() - started < 15_000);
 });
 
 test('el lector: solo puntos, sin el detalle, en tiempo lineal y con tope', () => {

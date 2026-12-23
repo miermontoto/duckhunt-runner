@@ -1681,7 +1681,7 @@ export class RunnerDaemon {
       repo: checkout.path,
       env,
       fix,
-      allowed: proofAllowed(run.autonomy, tools.allowed),
+      allowed: proofAllowed(run.autonomy, tools),
       ask: () => sup.platform.proof!(run.id),
       send: (receipt) => sup.platform.sendProof!(run.id, receipt),
     });

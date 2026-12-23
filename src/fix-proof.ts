@@ -6,13 +6,13 @@
 // - dos worktrees limpios en <runnerHome>/proofs, fuera del repo (dentro, node resolvería los node_modules del checkout). en
 //   el de partida solo cambia el fichero del test, que pone git (nunca sigue un symlink), tras correr allí la suite.
 // - corre lo que correría la shell del agente y con su mismo env, así que solo donde esa shell es la de la máquina
-//   (AgentDriver.hostShell) y, en una conversación que pregunta cada orden (manual), solo si la persona ya aprobó esas.
+//   (AgentDriver.hostShell) y con órdenes que ese run puede correr sin preguntar (proofAllowed).
 // - una medida a la vez en toda la máquina: son dos suites enteras. otro turno de edición de la conversación, la parada del daemon o
 //   MEASURE_TIMEOUT_MS la cortan: medir el commit de antes mientras el agente hace otro diría algo que ya no vale.
 // - sin recibo no hay veredicto: lo que no se puede medir va al log y el arreglo queda «sin probar».
 // - del tap solo salen los puntos (el detalle de cada fallo no hace falta y puede traer datos), leídos línea a línea: la
 //   salida la escribe código del agente y una regex sobre ella podría parar el daemon. todo informe sale enmascarado.
-// non-goals: limpiar lo que un test deje fuera de su worktree.
+// non-goals: limpiar lo que un test deje fuera de su worktree, o matar lo que saque de su grupo de procesos (el agente podría lo mismo).
 
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -20,11 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { proofsRoot } from './paths.js';
-import { resolveCommit } from './resources/repo/worktree.js';
 import { signalGroup } from './run-lease.js';
 import { maskSecrets } from './secret-mask.js';
 import {
-  AGENT_AUTONOMY,
   approvalCovers,
   PROVE_CONFIG_FILE,
   TEST_COMMAND_MAX_CHARS,
@@ -43,10 +41,14 @@ const GIT_TIMEOUT_MS = 120_000;
 const MEASURE_TIMEOUT_MS = 45 * 60_000;
 // los hooks del repo no corren en los worktrees de la medida.
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
+// un `git replace` (refs que el agente puede crear) haría pasar otro commit por el de partida.
+const REAL_OBJECTS = { GIT_NO_REPLACE_OBJECTS: '1' };
 const REGULAR_FILE_MODES: ReadonlySet<string> = new Set(['100644', '100755']);
 const FILE_TOKEN = '{file}';
 // el checkout del repo, para los comandos de prepare que lo necesiten.
 const ROOT_ENV = 'PROVE_ROOT';
+// lo que se espera a los pipes de un comando ya terminado: un proceso que dejó su grupo puede retenerlos para siempre.
+const PIPE_GRACE_MS = 2_000;
 const LINE_MAX_CHARS = 10_000;
 const STDERR_TAIL_CHARS = 500;
 const DIR_MODE = 0o700;
@@ -98,11 +100,31 @@ export function parseProveConfig(raw: string): ProveConfig {
   return { format: format as TestReportFormat, cwd, prepare, test, suite };
 }
 
-/** ¿puede la medida correr esta orden sin preguntar? lo mismo que el agente (ver cabecera). */
-export const proofAllowed =
-  (autonomy: AgentAutonomy | null, allowedTools: readonly string[]) =>
-  (command: string): boolean =>
-    autonomy !== AGENT_AUTONOMY.manual || allowedTools.some((rule) => approvalCovers(rule, BASH_TOOL, { command }));
+const BASH_RULE_RE = /^Bash\((.*)\)$/s;
+
+// ¿casa una regla de deny con la orden? `*` = cualquier cosa; sin regex, que la orden viene del repo. de mejor esfuerzo, como el
+// deny del agente: un script del repo puede envolver lo que sea, y sus comandos los escribió quien hizo el commit de partida.
+function denies(rule: string, command: string): boolean {
+  if (rule === BASH_TOOL) return true;
+  const pattern = BASH_RULE_RE.exec(rule)?.[1];
+  if (pattern === undefined) return false;
+  const [head, ...rest] = pattern.replace(/:\*$/, '*').split('*') as [string, ...string[]];
+  if (rest.length === 0) return command === head;
+  const tail = rest.pop()!;
+  if (!command.startsWith(head) || !command.endsWith(tail)) return false;
+  const end = rest.reduce((from, part) => (from < 0 ? from : ((at) => (at < 0 ? at : at + part.length))(command.indexOf(part, from))), head.length);
+  return end >= 0 && end <= command.length - tail.length;
+}
+
+/** ¿puede la medida correr esta orden sin preguntar? nunca lo que se le niega al agente. por nivel: sin él, con la shell
+ *  concedida; manual, solo lo que la persona aprobó; auto y bypass, sí (nadie contesta cada orden, y estas las escribió quien
+ *  hizo el commit de partida, no el agente); uno desconocido, no. */
+export const proofAllowed = (autonomy: AgentAutonomy | null, tools: { allowed: readonly string[]; disallowed: readonly string[] }): ((command: string) => boolean) => {
+  const approved = (command: string): boolean => tools.allowed.some((rule) => approvalCovers(rule, BASH_TOOL, { command }));
+  const byLevel: Readonly<Record<AgentAutonomy, (command: string) => boolean>> = { manual: approved, auto: () => true, bypass: () => true };
+  const granted = autonomy === null ? (): boolean => tools.allowed.includes(BASH_TOOL) : (byLevel[autonomy] ?? ((): boolean => false));
+  return (command) => !tools.disallowed.some((rule) => denies(rule, command)) && granted(command);
+};
 
 const TAP_POINT_RE = /^\s*(?:not ok|ok)\b/;
 const TAP_YAML_START_RE = /^(\s*)---\s*$/;
@@ -151,7 +173,7 @@ export class ReportReader {
 }
 
 const git = async (dir: string, args: string[], env: NodeJS.ProcessEnv): Promise<string> =>
-  (await execFileP('git', ['-C', dir, ...NO_HOOKS, ...args], { env, timeout: GIT_TIMEOUT_MS, encoding: 'utf-8' })).stdout;
+  (await execFileP('git', ['-C', dir, ...NO_HOOKS, ...args], { env: { ...env, ...REAL_OBJECTS }, timeout: GIT_TIMEOUT_MS, encoding: 'utf-8' })).stdout;
 
 // corre un comando en su propio grupo y lo espera; al acabar mata lo que dejara en segundo plano.
 function run(argv: Argv, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal, onOut: (chunk: string) => void): Promise<{ code: number | null; stderr: string }> {
@@ -181,14 +203,28 @@ function run(argv: Argv, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSigna
     child.on('error', (err) => {
       failure ??= new NotMeasurable(`no se pudo lanzar ${argv[0]}: ${err.message}`);
     });
-    // lo que dejó en segundo plano retiene los pipes: sin él, `close` llega.
-    child.on('exit', kill);
+    // lo que dejó en segundo plano retiene los pipes: sin él (o cerrándolos), `close` llega.
+    let grace: NodeJS.Timeout | undefined;
+    child.on('exit', () => {
+      kill();
+      grace = setTimeout(() => [child.stdout, child.stderr].forEach((pipe) => pipe.destroy()), PIPE_GRACE_MS);
+    });
     child.on('close', (code) => {
+      clearTimeout(grace);
       signal.removeEventListener('abort', onAbort);
       if (failure !== null) reject(failure);
       else resolve({ code, stderr });
     });
   });
+}
+
+// el sha entero de un commit, buscado solo entre los objetos: una rama con el nombre del sha corto (la pudo crear el agente)
+// ganaría en un rev-parse normal y colaría sus propios comandos. null si no está o si no es el único.
+async function commitOf(repo: string, sha: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const ids = (await git(repo, ['rev-parse', `--disambiguate=${sha}`], env)).split('\n').filter(Boolean);
+  const types = await Promise.all(ids.map(async (id) => ((await git(repo, ['cat-file', '-t', id], env)).trim() === 'commit' ? id : null)));
+  const commits = types.filter((id) => id !== null);
+  return commits.length === 1 ? commits[0]! : null;
 }
 
 // ¿es `file` un fichero normal del commit? un symlink o un submódulo no se copia.
@@ -213,7 +249,7 @@ async function removeProof(dir: string, env: NodeJS.ProcessEnv): Promise<void> {
 export async function measureFix(job: Pick<ProofJob, 'repo' | 'env' | 'fix' | 'allowed'>, asked: RunProofRequest, signal: AbortSignal): Promise<RunProofReceipt> {
   const { repo, env, fix } = job;
   const { file } = asked.test;
-  const base = await resolveCommit(repo, asked.base, env);
+  const base = await commitOf(repo, asked.base, env);
   if (base === null) throw new NotMeasurable(`el commit de partida ${asked.base} no está en esta máquina`);
   if (base === fix) throw new NotMeasurable('el agente no dejó ningún commit');
   const raw = await git(repo, ['show', `${base}:${PROVE_CONFIG_FILE}`], env).catch(() => null);
@@ -224,7 +260,7 @@ export async function measureFix(job: Pick<ProofJob, 'repo' | 'env' | 'fix' | 'a
   if (relative.startsWith('-')) throw new NotMeasurable('la ruta del test no es una ruta del repo');
   const fill = (argv: Argv): string[] => argv.map((a) => a.replaceAll(FILE_TOKEN, relative));
   const denied = [...config.prepare, config.test, config.suite].map((argv) => fill(argv).join(' ')).find((command) => !job.allowed(command));
-  if (denied !== undefined) throw new NotMeasurable(`la conversación pregunta cada orden y nadie aprobó «${denied}»`);
+  if (denied !== undefined) throw new NotMeasurable(`la conversación no deja correr «${denied}» sin preguntar`);
 
   const area = path.join(proofsRoot(), randomUUID());
   const runEnv = { ...env, [ROOT_ENV]: repo };
