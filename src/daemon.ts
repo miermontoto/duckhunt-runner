@@ -189,6 +189,7 @@ import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, t
 import { EventUploader } from './event-uploader.js';
 import { clip, systemEvent, type FeedContext } from './feed.js';
 import { FixProver, proofAllowed } from './fix-proof.js';
+import { LocalTrunkWatch } from './local-trunk.js';
 import { checkProof, hasProveFile, interruptedCheck, repoProofs } from './proof-setup.js';
 import { scrubEnv } from './scrub-env.js';
 import type { StatusReport } from './status-report.js';
@@ -471,6 +472,8 @@ export class RunnerDaemon {
   // índice de ficheros de los repos de cada plataforma (t#678, repo-files.ts): por supervisor, así un login nuevo (que
   // puede ser otro server) empieza sin huellas.
   private readonly repoFiles = new WeakMap<PlatformSupervisor, RepoFilesSync>();
+  // lo que se fusiona en local (local-trunk.ts), también por supervisor.
+  private readonly localTrunks = new WeakMap<PlatformSupervisor, LocalTrunkWatch>();
   // actualizarse desde duckhunt (t#670, ver cabecera): cómo (updater.mode null = no sabe: sin la capability), la versión
   // a la que drena, si ya la está comprobando, la que no pudo (se anuncia hasta que el server la suelte) y el pool que
   // dijo el último log.
@@ -809,6 +812,7 @@ export class RunnerDaemon {
     // índice de ficheros de los repos que toquen (la vuelta entera, los nuevos o los reintentos).
     void this.syncSlashCommands(sup);
     void this.syncRepoFiles(sup, (index, announced) => index.due(announced));
+    void this.lookAtLocalTrunk(sup);
     if (!claim) {
       this.scheduler.release(sup.id);
       // sin trabajo: el turno pasa en el acto a la siguiente que espera slot.
@@ -1031,7 +1035,7 @@ export class RunnerDaemon {
       machineId: this.machineIdFor(sup),
       // lo que solo hace la legacy (t#670): su tope es el pool y sus actualizaciones, las de la máquina.
       capabilities: legacy
-        ? [...this.capabilities(), RUNNER_CAPABILITY.remoteSlots, ...(this.selfUpdates ? [RUNNER_CAPABILITY.selfUpdate] : [])]
+        ? [...this.capabilities(), RUNNER_CAPABILITY.remoteSlots, RUNNER_CAPABILITY.localTrunk, ...(this.selfUpdates ? [RUNNER_CAPABILITY.selfUpdate] : [])]
         : this.capabilities(),
       slots: this.quota(sup),
       version: runnerVersion(),
@@ -1805,6 +1809,18 @@ export class RunnerDaemon {
       return ref ? [{ repo, dir: ref.path }] : [];
     });
     return index.sync(checkouts);
+  }
+
+  // mira qué runs entraron en el tronco de su checkout (local-trunk.ts), tras un claim con respuesta: hasta entonces el server
+  // puede no tener el mapa de esta máquina. solo las plataformas que lo guardan; nunca lanza.
+  private lookAtLocalTrunk(sup: PlatformSupervisor): Promise<void> {
+    const [ask, send] = [sup.platform.localTrunk?.bind(sup.platform), sup.platform.sendLocalTrunk?.bind(sup.platform)];
+    if (!ask || !send || !sup.claimedRepos || this.stopping) return Promise.resolve();
+    const watch =
+      this.localTrunks.get(sup) ??
+      new LocalTrunkWatch(sup.id, { ask, send, checkout: (repo) => (this.refOf(sup, RESOURCE_TYPE.repo, repo) as RepoConfig | null)?.path ?? null, alive: () => !this.stopping }, scrubEnv(process.env));
+    this.localTrunks.set(sup, watch);
+    return watch.round();
   }
 
   // el catálogo de la plataforma, cargado de su fichero la primera vez.

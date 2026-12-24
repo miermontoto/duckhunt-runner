@@ -22,7 +22,8 @@
 // de fallo de un segmento (t#784, failures.ts): lo que decide reparar el entorno de la máquina. ramas en una conversación de
 // lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree. la aws en lectura por operación exacta (0.40,
 // R1b: aws.ts y su tabla, aws-read-operations.ts), con el matcher que comparten el server y el daemon.
-// la prueba de un arreglo medida por la máquina (0.41, fix-proof.ts).
+// la prueba de un arreglo medida por la máquina (0.41, fix-proof.ts). lo que se fusiona en local, sin llegar al server (0.44,
+// local-trunk.ts).
 // non-goals por ahora: validación (zod), que cada lado hace con lo suyo.
 
 export * from './agent-credentials.js';
@@ -43,6 +44,7 @@ export * from './fix-proof.js';
 export * from './limits.js';
 export * from './read-git.js';
 export * from './live.js';
+export * from './local-trunk.js';
 export * from './resources.js';
 export * from './rewind.js';
 export * from './repo-files.js';

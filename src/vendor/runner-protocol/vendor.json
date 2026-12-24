@@ -1,13 +1,13 @@
 {
   "version": "0.39.0",
   "contentHash": "e0b84fb96dba3bd2d7ccd324605ec4d4406679a012085b99770c5d651999e38d",
-  "modulesVersion": "0.43.0",
+  "modulesVersion": "0.44.0",
   "commits": {
-    "modules": "a63e08d91c8ffca8f458acadb951c84e5f374732",
+    "modules": "9433d09a9759d4b752530253039087d25a24eac2",
     "fixtures": "1b3af24b9ef014b84c412a35fbae117ae2f1d484"
   },
   "files": {
-    "index.ts": "5a698d19e9f1baafd334d0a491744040cfc1ab0e670b4e58c42e8cbbbc1f137e",
+    "index.ts": "e0f572a79550fd620174705b96d85950692d6aec0c672e439fe2d191af5796d1",
     "agent-credentials.ts": "222abc95a5de754cdabb145acc542eee796ee65ffb9ef658a9b51eee418d3eb1",
     "approval-match.ts": "ea90781afe52faae6551b6beb048a0f4344df0f3428129926bcd1237035b53fc",
     "attachments.ts": "3ad683c3112c0a7650518527e45ebe40504c59e675d762532838e8173786af58",
@@ -15,7 +15,7 @@
     "aws.ts": "b7c9ee61125b3b4b19edefa8ddcf360b4f3516122dadc0041a45b1815dc27576",
     "aws-read-operations.ts": "0cc0f2442c00fcfcdd277db1dc8d7ee18790761c90ac7d885bfe2f104ed34cde",
     "backends.ts": "be82f318bb49f7abb3edabca26b1587bbab2cdbe8d01545205acdf8e3a14daa3",
-    "capabilities.ts": "cb835eae388096cb3f9f8327c015847c7774aae2ffe1da8480ad28ac76e5c5e6",
+    "capabilities.ts": "0515713fad24c16a0ddd9ff3f56b3ded913b6b238cd7b4bb3b6fc7673c2319ef",
     "changes.ts": "ae33e872b8ef63ffa5165d06d43316ffefbcbdecac070bcdaafaf476c8935506",
     "claim.ts": "c7661302efc4acc036c4e48b28536a9bf9b708276a674ec87c5d6991c2c3c9f9",
     "effort.ts": "ffed195492916ccaa26671a067a318d16029066aa75c863be27ea783a4b7f694",
@@ -26,6 +26,7 @@
     "fix-proof.ts": "ac7f391495f2c2f289fe518a2b78d4f6bfaf89edc8c13e9e98fdd566983726be",
     "limits.ts": "412f297046ad61b3aab8d82292d7d9fca4ae11c142813f33a82cebb38ab57705",
     "live.ts": "4e6ee341f6c46c21173f874b4d232340e74713a3ad4bcaf1e6d537afa39f0095",
+    "local-trunk.ts": "f034f3a8b9e22587a2691ee8574a1865611507d682aab9737b62c89baee64a74",
     "read-git.ts": "b4deddbcbb402c91bfa0d092d45f1d4f85fbef4c18b79f4ee24484c8137ea54d",
     "resources.ts": "35fd39549fa713ccc70ee43d049fa12f052c40b24ea8c197c207810cbdbab829",
     "repo-files.ts": "72cd5d8ac27e72a54d37ca836ad4ad6c25b9200252a333678bbabb42c589c828",

@@ -137,8 +137,8 @@ async function fetchRef(repoPath: string, ref: string, env: NodeJS.ProcessEnv): 
   );
 }
 
-// true si `dir` es la raíz de un worktree git registrado y usable.
-async function isWorktreeRoot(dir: string, env: NodeJS.ProcessEnv): Promise<boolean> {
+/** true si `dir` es la raíz de un worktree git registrado y usable. */
+export async function isWorktreeRoot(dir: string, env: NodeJS.ProcessEnv): Promise<boolean> {
   const top = await gitMaybe(dir, ['rev-parse', '--show-toplevel'], env);
   return top !== null && fs.realpathSync(top) === fs.realpathSync(dir);
 }

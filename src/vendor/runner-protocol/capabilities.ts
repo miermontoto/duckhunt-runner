@@ -140,5 +140,8 @@ export const RUNNER_CAPABILITY = {
   // ella la clave no viaja (un daemon anterior rechaza una que no conoce) y el run va con `vcsPush: false`. solo con
   // toolset_render.
   vcsMerge: 'vcs_merge',
+  // 0.44 (local-trunk.ts): busca en su clon si el cambio de un run entró en un tronco cuyas fusiones no llegan al server. sin
+  // ella no se le pregunta, y esos runs se quedan en «no se sabe».
+  localTrunk: 'local_trunk',
 } as const;
 export type RunnerCapability = (typeof RUNNER_CAPABILITY)[keyof typeof RUNNER_CAPABILITY];

@@ -30,7 +30,7 @@ const MAIN_BRANCH = 'main';
 const VENDOR_DIR = path.join(ROOT, 'src', 'vendor', 'runner-protocol');
 const FIXTURES_DEST = path.join(ROOT, 'test', 'fixtures');
 // módulos del barrel (src/index.ts del paquete y lo que reexporta).
-const MODULES = ['index.ts', 'agent-credentials.ts', 'approval-match.ts', 'attachments.ts', 'autonomy.ts', 'aws.ts', 'aws-read-operations.ts', 'backends.ts', 'capabilities.ts', 'changes.ts', 'claim.ts', 'effort.ts', 'end-turn.ts', 'errors.ts', 'events.ts', 'failures.ts', 'fix-proof.ts', 'limits.ts', 'live.ts', 'read-git.ts', 'resources.ts', 'repo-files.ts', 'rewind.ts', 'slash-commands.ts', 'toolset.ts', 'usage-limits.ts', 'usage.ts', 'v0.ts'];
+const MODULES = ['index.ts', 'agent-credentials.ts', 'approval-match.ts', 'attachments.ts', 'autonomy.ts', 'aws.ts', 'aws-read-operations.ts', 'backends.ts', 'capabilities.ts', 'changes.ts', 'claim.ts', 'effort.ts', 'end-turn.ts', 'errors.ts', 'events.ts', 'failures.ts', 'fix-proof.ts', 'limits.ts', 'live.ts', 'local-trunk.ts', 'read-git.ts', 'resources.ts', 'repo-files.ts', 'rewind.ts', 'slash-commands.ts', 'toolset.ts', 'usage-limits.ts', 'usage.ts', 'v0.ts'];
 // lo mismo que cubre el manifiesto del paquete (src/fixtures.ts::FIXTURE_SUBDIRS).
 const FIXTURE_SUBDIRS = ['claim-kits', 'claims', 'toolset-v1', 'toolset-v1-aws-default', 'v0', 'claims-browser', 'claims-multi-repo', 'claim-kits-backends'];
 const FIXTURE_META = ['manifest.json', 'versions.json'];
