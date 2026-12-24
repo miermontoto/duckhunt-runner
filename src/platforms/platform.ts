@@ -21,6 +21,8 @@ import type { RepoFilesOutcome } from '../repo-files.js';
 import type { SlashUploadOutcome } from '../slash-commands.js';
 import type {
   BackendAnnounce,
+  LocalTrunkAnswer,
+  LocalTrunkQuestion,
   RunChangesReport,
   RunProofReceipt,
   RunProofRequest,
@@ -167,6 +169,11 @@ export interface Platform {
   proof?(runId: string): Promise<RunProofRequest | null>;
   /** el recibo de lo medido, con reintento acotado; lanza si no llegó. */
   sendProof?(runId: string, receipt: RunProofReceipt): Promise<void>;
+  /** los runs que buscar en el tronco de su repo (local-trunk.ts); [] = ninguno, o un server sin la ruta. lanza si no contestó.
+   *  solo las plataformas que lo guardan (hoy duckhunt-42). */
+  localTrunk?(): Promise<LocalTrunkQuestion[]>;
+  /** lo hallado de esos runs; lanza si no llegó (el server vuelve a preguntar). */
+  sendLocalTrunk?(answers: LocalTrunkAnswer[]): Promise<void>;
   /** el catálogo de slash commands de la máquina (t#555), entero. solo las plataformas que lo guardan (hoy duckhunt-42);
    *  nunca lanza. */
   slashCommands?(catalog: RunnerSlashCommands): Promise<SlashUploadOutcome>;

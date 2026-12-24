@@ -6,6 +6,7 @@
 //   (/conversations y keptWorktrees del claim) los pasan a número: uno opaco no llega nunca a este cable.
 // - el diff de cada turno (t#514): POST /runs/<id>/changes, solo si el claim trajo el bloque `changes`.
 // - la prueba de un arreglo (fix-proof.ts): GET y POST /runs/<id>/proof, con el run ya cerrado.
+// - lo que se fusiona en local (local-trunk.ts): GET y POST /local-trunk.
 // - los adjuntos de la conversación (t#680): GET /runs/<id>/attachments/<aid>, el cuerpo son los bytes. solo si el claim
 //   trajo el bloque `attachments`; el plazo cubre también la lectura del cuerpo.
 // - el claim: 204 = nada que hacer (server anterior a t#465 P12, o en pausa, sin slot, actualizar: la cabecera);
@@ -16,6 +17,7 @@
 
 import { claimRunId, parseClaim } from '../claim.js';
 import type { SeqEvent } from '../event-uploader.js';
+import { parseLocalTrunkQuestions } from '../local-trunk.js';
 import { parseRepoCommands, type RepoCommand, type RepoCommandResult } from '../repo-commands.js';
 import { REPO_FILES_UPLOAD, type RepoFilesOutcome } from '../repo-files.js';
 import { chunk } from '../resources/repo/gc.js';
@@ -27,11 +29,14 @@ import { clampReport, type StatusReport } from '../status-report.js';
 import type { RunnerCredential } from '../config.js';
 import {
   RUNNER_CLAUDE_VERSION_MAX_CHARS,
+  RUNNER_LOCAL_TRUNK_PATH,
   RUNNER_REPO_FILES_PATH,
   RUNNER_RUN_ATTACHMENTS_PATH,
   RUNNER_SLASH_COMMANDS_PATH,
   RUNNER_STATE_HEADER,
   RUN_PROOF_PATH,
+  type LocalTrunkAnswer,
+  type LocalTrunkQuestion,
   type RunChangesReport,
   type RunProofReceipt,
   type RunProofRequest,
@@ -98,6 +103,7 @@ const isInboxCommand = (v: unknown): v is RunInboxCommand => {
 // un commit, entero o corto.
 const COMMIT_RE = /^[0-9a-f]{7,64}$/;
 const PROOF_TIMEOUT_MS = 30_000;
+const LOCAL_TRUNK_TIMEOUT_MS = 30_000;
 // bajada de un adjunto (t#680): hasta RUN_ATTACHMENT_MAX_BYTES (10 MiB) en una red lenta, cuerpo incluido.
 export const ATTACHMENT_TIMEOUT_MS = 120_000;
 const HTTP_TOO_MANY = 429;
@@ -295,6 +301,19 @@ export class Duckhunt42Platform implements Platform {
       if (!retry || attempt >= STATUS_POST_ATTEMPTS) throw new Error(`recibo sin entregar: ${res instanceof Response ? await failureReason(res) : res.message}`);
       await sleep(STATUS_POST_BACKOFF_MS * 2 ** (attempt - 1));
     }
+  }
+
+  // los runs que buscar en un tronco (local-trunk.ts). 204 = ninguno; 404 = un server anterior a la ruta.
+  async localTrunk(): Promise<LocalTrunkQuestion[]> {
+    const res = await this.transport.get(RUNNER_LOCAL_TRUNK_PATH, LOCAL_TRUNK_TIMEOUT_MS);
+    if (res.status === HTTP_NO_CONTENT || res.status === HTTP_NOT_FOUND) return [];
+    if (!res.ok) throw new Error(`el server respondió ${await failureReason(res)}`);
+    return parseLocalTrunkQuestions(await res.json().catch(() => null));
+  }
+
+  async sendLocalTrunk(answers: LocalTrunkAnswer[]): Promise<void> {
+    const res = await this.transport.post(RUNNER_LOCAL_TRUNK_PATH, { runs: answers });
+    if (!res.ok) throw new Error(`el server respondió ${await failureReason(res)}`);
   }
 
   // cierre con reintento acotado: es lo único del run que el server no puede reconstruir.
