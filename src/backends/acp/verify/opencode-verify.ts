@@ -4,10 +4,9 @@
 // decisiones:
 // - los canarios fuera de /tmp ($XDG_RUNTIME_DIR o <runnerHome>/backends/verify-tmp), como los de codex.
 // - una puerta que lanza es ERROR con su motivo; las demás siguen; i/o secuencial (dos a la vez se verían en /proc).
-// - el arnés entra en la clave: la versión del runner y un hash del código de las puertas, de la sesión y de la política
-//   que rinde el perfil.
+// - el arnés entra en la clave: la huella del código que miden las puertas (measured-code.ts) y de la política que rinde
+//   el perfil. la versión del runner no entra: una release que no toca ese código conserva la medida.
 
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runnerHome } from '../../../config.js';
@@ -16,20 +15,18 @@ import { binarySha256, resolveOnPath } from '../../../conformance/cli-binary.js'
 import { cachePath, hostOs, type ConformanceKey } from '../../../conformance/conformance-cache.js';
 import { table } from '../../../conformance/conformance-report.js';
 import { AGENT_AUTONOMY, TOOLSET_SHELL, TOOLSET_V1 } from '../../../vendor/runner-protocol/index.js';
-import { runnerVersion } from '../../../version.js';
 import { emptyMeasure, GATE_VERDICT, judgeGate, type GateOutcome } from '../../codex/verify/codex-gate-verdict.js';
 import { verifyParent } from '../../codex/verify/codex-verify.js';
 import { guardUnavailable } from '../../guard/bwrap-guard.js';
+import { measuredCodeId, OPENCODE_MEASURED_CODE } from '../../measured-code.js';
 import { OPENCODE_COMMAND, opencodeConfigContent } from '../opencode-profile.js';
-import { OPENCODE_GATES, type OpencodeGate } from './opencode-gates.js';
-import { runOpencodeSession } from './opencode-verify-session.js';
+import { OPENCODE_GATES } from './opencode-gates.js';
 
 export const OPENCODE_VERIFY_RECORD_VERSION = 1;
 export const OPENCODE_VERIFY_BACKEND = 'opencode-verify';
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const HASH_CHARS = 12;
-const UNKNOWN = 'unknown';
 const COLUMNS = ['puerta', 'veredicto', 'motivo'] as const;
 
 /** lo que deja una verificación. */
@@ -43,14 +40,11 @@ export interface OpencodeVerifyRecord {
   results: GateOutcome[];
 }
 
-const sha256 = (text: string): string => crypto.createHash('sha256').update(text).digest('hex');
-
 // la política de un run sintético (edición manual con todo): un cambio del perfil obliga a volver a medir.
 const PROFILE_PROBE = opencodeConfigContent({ v: TOOLSET_V1, shell: TOOLSET_SHELL.full, fsWrite: true, memory: false, web: true, vcsPush: false, grants: [], platformTools: ['p'], autonomy: AGENT_AUTONOMY.manual }, 'p_run');
 
 /** el arnés que mide (ver cabecera). */
-export const opencodeVerifyHarnessId = (gates: readonly OpencodeGate[] = OPENCODE_GATES): string =>
-  `${runnerVersion() ?? UNKNOWN}+${sha256(JSON.stringify([...gates.map((g) => [g.id, g.title, g.run.toString()]), runOpencodeSession.toString(), PROFILE_PROBE])).slice(0, HASH_CHARS)}`;
+export const opencodeVerifyHarnessId = (): string => measuredCodeId(OPENCODE_MEASURED_CODE, PROFILE_PROBE);
 
 const keyOf = (version: string, sha: string, osId: string, harness: string): ConformanceKey => ({ backend: OPENCODE_VERIFY_BACKEND, version, sha256: sha, os: osId, harness });
 
