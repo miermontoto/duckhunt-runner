@@ -1,7 +1,8 @@
 // la guarda de esquema de codex (t#440 P7a): el binario instalado genera su esquema del app-server, el experimental (sin red, sin login,
 // con un CODEX_HOME temporal y vacío: nunca el ~/.codex de la persona), se recorta como el vendorizado y se compara su
-// hash con el de la tabla VERIFIED para esa versión. una versión sin verificar o un drift dejan el backend
-// `unsupported` con su motivo, visible; nunca se degrada en silencio.
+// hash con el de la tabla VERIFIED para esa versión. una versión que no está en la tabla vale si su recorte es exactamente
+// el vendorizado (`known: false`: el driver le pide además TODAS las puertas de verify en PASS, codex-attest.ts); otro
+// recorte deja el backend `unsupported` con su motivo, visible; nunca se degrada en silencio.
 // decisiones:
 // - el env del proceso es mínimo (PATH, HOME, LANG): ninguna clave de api ni el resto del env del daemon.
 // - el motivo es un código corto y estable (va a la auditoría): not_installed, version_unknown, version_unverified:<v>,
@@ -38,7 +39,7 @@ export const CODEX_UNSUPPORTED = {
 } as const;
 
 /** el veredicto de la guarda. */
-export type CodexGuard = { ok: true; version: string; schemaSha256: string } | { ok: false; version: string | null; reason: string };
+export type CodexGuard = { ok: true; version: string; schemaSha256: string; known: boolean } | { ok: false; version: string | null; reason: string };
 
 const unsupported = (reason: string, version: string | null = null): CodexGuard => ({ ok: false, version, reason });
 
@@ -78,15 +79,15 @@ export async function codexSchemaGuard(binary: string | null): Promise<CodexGuar
     }
     if (version === null) return unsupported(CODEX_UNSUPPORTED.versionUnknown);
     const verified = CODEX_VERIFIED[version];
-    if (verified === undefined) return unsupported(`${CODEX_UNSUPPORTED.versionUnverified}:${version}`, version);
     try {
       await execFileP(binary, [...CODEX_SCHEMA_ARGS, out], opts);
     } catch {
       return unsupported(CODEX_UNSUPPORTED.generateFailed, version);
     }
     const sha = subsetSha256(extractSubset((file) => readBundle(out, file)));
-    if (sha !== verified.schemaSha256 || sha !== subsetSha256(vendoredSubset())) return unsupported(CODEX_UNSUPPORTED.schemaDrift, version);
-    return { ok: true, version, schemaSha256: sha };
+    const vendored = sha === subsetSha256(vendoredSubset());
+    if (verified === undefined) return vendored ? { ok: true, version, schemaSha256: sha, known: false } : unsupported(`${CODEX_UNSUPPORTED.versionUnverified}:${version}`, version);
+    return vendored && sha === verified.schemaSha256 ? { ok: true, version, schemaSha256: sha, known: true } : unsupported(CODEX_UNSUPPORTED.schemaDrift, version);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

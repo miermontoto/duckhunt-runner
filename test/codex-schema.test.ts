@@ -1,6 +1,6 @@
 // el recorte vendorizado del esquema de codex y su guarda (t#440 P7a): el hash del vendorizado es el de VERIFIED, el
 // recorte es idempotente, el validador es estricto, y la guarda dice `unsupported` con su motivo ante un binario que no
-// está, una versión sin verificar o un drift. con el codex de verdad instalado en una versión verificada, la guarda pasa
+// está, una versión nueva con otro esquema o un drift. con el codex de verdad instalado en una versión verificada, la guarda pasa
 // contra él (sin él, ese caso se salta). UPDATE_CODEX_SCHEMA=1 regenera el vendorizado desde el codex instalado (solo
 // para verificar una versión nueva: luego su hash va a VERIFIED a mano).
 
@@ -80,12 +80,15 @@ test('la guarda: sin binario, versión sin verificar, drift y uno que casa', asy
   assert.deepEqual(await codexSchemaGuard(null), { ok: false, version: null, reason: 'not_installed' });
   const dir = (name: string): string => fs.mkdirSync(path.join(root, name), { recursive: true }) as string;
   const unverified = await codexSchemaGuard(writeFakeCodex(dir('unverified'), { version: '0.0.1' }));
-  assert.deepEqual(unverified, { ok: false, version: '0.0.1', reason: 'version_unverified:0.0.1' });
+  const { schemaSha256 } = CODEX_VERIFIED[FAKE_CODEX_VERIFIED]!;
+  assert.deepEqual(unverified, { ok: true, version: '0.0.1', schemaSha256, known: false }, 'nueva con el mismo esquema: vale, sin conocerse');
+  const both = await codexSchemaGuard(writeFakeCodex(dir('both'), { version: '0.0.1', drift: true }));
+  assert.deepEqual(both, { ok: false, version: '0.0.1', reason: 'version_unverified:0.0.1' }, 'nueva con otro esquema: apagada');
   const drift = await codexSchemaGuard(writeFakeCodex(dir('drift'), { drift: true }));
   assert.deepEqual(drift, { ok: false, version: FAKE_CODEX_VERIFIED, reason: 'schema_drift' });
   const okBin = writeFakeCodex(dir('ok'));
   const ok = await codexSchemaGuard(okBin);
-  assert.deepEqual(ok, { ok: true, version: FAKE_CODEX_VERIFIED, schemaSha256: CODEX_VERIFIED[FAKE_CODEX_VERIFIED]!.schemaSha256 });
+  assert.deepEqual(ok, { ok: true, version: FAKE_CODEX_VERIFIED, schemaSha256, known: true });
   // el binario recibe un CODEX_HOME temporal y un env mínimo: ni el ~/.codex de la persona ni sus claves.
   const calls = fs
     .readFileSync(path.join(root, 'ok', 'codex-calls.jsonl'), 'utf8')
@@ -110,5 +113,5 @@ test('la guarda contra el codex instalado (si está en una versión verificada)'
     return;
   }
   const guard = await codexSchemaGuard(bin);
-  assert.deepEqual(guard, { ok: true, version, schemaSha256: CODEX_VERIFIED[version]!.schemaSha256 });
+  assert.deepEqual(guard, { ok: true, version, schemaSha256: CODEX_VERIFIED[version]!.schemaSha256, known: true });
 });

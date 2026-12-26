@@ -25,7 +25,8 @@ import { CODEX_SCHEMA_SUBSET } from './codex-schema-subset.js';
 /** la versión del formato del recorte (cambia el hash si cambia la forma de recortar). */
 export const CODEX_SCHEMA_SUBSET_FORMAT = 3;
 
-/** versiones de codex verificadas: el hash del recorte de su esquema. una versión fuera de la tabla es `unsupported`. */
+/** versiones de codex verificadas: el hash del recorte de su esquema. una fuera de la tabla solo vale con el mismo recorte y
+ *  todas las puertas en PASS (codex-schema-guard.ts, codex-attest.ts). */
 export const CODEX_VERIFIED: Readonly<Record<string, { schemaSha256: string }>> = {
   '0.177.4': { schemaSha256: 'c458079278912e8a507af1aaf47c51cea4caf5f926c2fbe465ec4db325039007' },
 };
