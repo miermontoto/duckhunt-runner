@@ -472,6 +472,7 @@ export function codexReport(a: CodexAttempt, resumed: boolean | undefined): Stat
     ...(resumed !== undefined ? { resumed } : {}),
     ...(r.context ? { context: r.context } : {}),
     ...(r.tokens ? { tokens: r.tokens } : {}),
+    ...(r.checkpoint ? { checkpoint: r.checkpoint } : {}),
     ...(a.stderrTail ? { stderrTail: a.stderrTail } : {}),
   };
   if (a.killedBy === 'cancel') return { ...base, status: 'canceled', error: 'cancelado desde el server' };

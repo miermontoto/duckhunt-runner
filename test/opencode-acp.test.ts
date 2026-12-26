@@ -226,6 +226,9 @@ test('sesión acp: feed canónico, permiso con allow_once (nunca allow_always), 
       a.update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress', rawInput: { command: 'npm test', cwd: '/w/api' } });
       await a.ask(sid, { toolCallId: 't1', name: 'shell', rawInput: { command: 'npm test' } });
       a.update(sid, { sessionUpdate: 'tool_call', toolCallId: 't2', name: 'duckhunt_run_duckhunt-run-reply', status: 'pending', rawInput: { body: 'hecho' } });
+      a.update(sid, { sessionUpdate: 'tool_call', toolCallId: 't3', name: 'patch', kind: 'edit', status: 'pending' });
+      a.update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 't3', status: 'in_progress', rawInput: { file: 'a.ts' } });
+      a.update(sid, { sessionUpdate: 'tool_call', toolCallId: 't4', name: 'read', kind: 'read', status: 'pending', rawInput: { path: 'b.ts' } });
       a.update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'listo' } });
       a.update(sid, { sessionUpdate: 'usage_update', used: 1200, size: 200000, cost: { amount: 0.42, currency: 'USD' } });
       return 'end_turn';
@@ -242,13 +245,24 @@ test('sesión acp: feed canónico, permiso con allow_once (nunca allow_always), 
       ['text', null, 'miro el repo'],
       ['tool', 'Bash', 'npm test'],
       ['tool', 'mcp__duckhunt__duckhunt-run-reply', ''],
+      ['tool', 'patch', 'file=a.ts'],
+      ['tool', 'Read', 'b.ts'],
       ['text', null, 'listo'],
+    ],
+  );
+  assert.deepEqual(
+    feed.filter((e) => e.kind === 'tool').map((e) => [e.toolKind, e.nativeTool]),
+    [
+      ['shell', 'shell'],
+      ['mcp', undefined],
+      ['edit', undefined],
+      ['read', undefined],
     ],
   );
   assert.deepEqual(approvals, [{ toolCallId: 't1', tool: 'Bash', input: { command: 'npm test' } }]);
   assert.deepEqual(agent.permissionAnswers, [{ outcome: { outcome: 'selected', optionId: 'once' } }]);
   const r = seg.result;
-  assert.deepEqual([r.sessionId, r.model, r.text, r.stopReason, r.toolCalls, r.costUsd], ['ses_1', 'anthropic/claude-x', 'listo', 'end_turn', 2, 0.42]);
+  assert.deepEqual([r.sessionId, r.model, r.text, r.stopReason, r.toolCalls, r.costUsd], ['ses_1', 'anthropic/claude-x', 'listo', 'end_turn', 4, 0.42]);
   assert.deepEqual(r.context, { usedTokens: 1200, windowTokens: 200000 });
   const report = opencodeReport({ exitCode: 0, killedBy: null, stderrTail: '', result: r }, undefined);
   assert.deepEqual([report.status, report.result, report.costUsd, report.sessionId], ['done', 'listo', 0.42, 'ses_1']);

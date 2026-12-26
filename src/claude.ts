@@ -36,6 +36,7 @@ import {
   USAGE_LIMIT_WINDOW_ID_RE,
   USAGE_LIMIT_WINDOWS_MAX,
   v0BackendInfoOf,
+  type AgentRunToolKind,
   type BackendUsageLimits,
   type RunContextUsage,
   type UsageLimitStatus,
@@ -223,6 +224,9 @@ export interface StreamContent {
   input?: unknown;
   // id de la tool call (tool_use): el padre de lo que haga un subagente que lance (t#636).
   id?: string;
+  // solo de un backend que no es claude (backends/tool-kind.ts).
+  toolKind?: AgentRunToolKind;
+  nativeTool?: string;
 }
 
 export interface StreamLine {
