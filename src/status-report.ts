@@ -10,7 +10,7 @@
 import { configPath } from './config.js';
 import { maskSecrets } from './secret-mask.js';
 import { streamContext, type StreamState } from './claude.js';
-import type { RunContextFields, ToolsetShadow, UsageLimitsFields } from './vendor/runner-protocol/index.js';
+import type { RunContextFields, RunTokenUsage, ToolsetShadow, UsageLimitsFields } from './vendor/runner-protocol/index.js';
 
 // por qué el daemon mató al proceso: cancel del server, timeout wall clock o parada del daemon.
 export type KillReason = 'cancel' | 'timeout' | 'shutdown';
@@ -22,6 +22,8 @@ export interface StatusReport extends RunContextFields, UsageLimitsFields {
   result?: string;
   error?: string;
   costUsd?: number;
+  // lo gastado por un backend que no da usd (backends/token-usage.ts).
+  tokens?: RunTokenUsage;
   numTurns?: number;
   toolCalls?: number;
   sessionId?: string;

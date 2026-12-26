@@ -12,19 +12,20 @@
 // - retención: defaults.auditRetentionDays (por defecto AUDIT_RETENTION_DAYS_DEFAULT) y un tope de
 //   AUDIT_PLATFORM_MAX_BYTES por plataforma (se van los meses más viejos; el actual nunca). se poda al arrancar y
 //   una vez al día.
-// - la cuota diaria de una plataforma (budgetUsdPerDay, runsPerDay) sale de aquí: los `claimed` y el coste de los
-//   `closed` del día local. una sola fuente de verdad, también para `status --platforms` y `audit`.
+// - la cuota diaria de una plataforma (budgetUsdPerDay, tokensPerDay, runsPerDay) sale de aquí: los `claimed` y el coste
+//   y los tokens (token-usage.ts, los de un backend que no da usd) de los `closed` del día local. una sola fuente de verdad, también para `status --platforms` y `audit`.
 // - escribir la auditoría nunca tumba un run: un fallo se dice en el log y el run sigue.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { quotaTokens } from './backends/token-usage.js';
 import type { ClaimResponse } from './claim.js';
 import { auditDir, auditPath, auditRoot, PLATFORM_ID_RE } from './paths.js';
 import type { MaterializedSummary } from './resources/lifecycle.js';
 import { ACCESS, type ResourceRequest } from './resources/types.js';
 import type { StatusReport } from './status-report.js';
-import { RUN_BACKEND_UNAVAILABLE_ERROR, type ToolsetV1 } from './vendor/runner-protocol/index.js';
+import { RUN_BACKEND_UNAVAILABLE_ERROR, type RunTokenUsage, type ToolsetV1 } from './vendor/runner-protocol/index.js';
 
 export const AUDIT_VERSION = 1;
 export const AUDIT_EVENT = {
@@ -57,6 +58,7 @@ const AUDIT_FILE_MODE = 0o600;
 const AUDIT_FILE_RE = /^(\d{4})-(\d{2})\.jsonl$/;
 const AUDIT_FILE_EXT = '.jsonl';
 const DATE_PART_PAD = 2;
+export const USD_DECIMALS = 2;
 // topes de lo que va en una línea: tools por nombre, elementos de una lista y largo de un nombre.
 const BY_TOOL_MAX = 20;
 const LIST_MAX = 16;
@@ -125,6 +127,8 @@ export interface ClosedRecord extends AuditBase {
   model: string | null;
   toolCalls: { total: number; byTool: Record<string, number> };
   costUsd: number | null;
+  // los de un backend que no da usd (backends/token-usage.ts); ausente = no los dijo.
+  tokens?: RunTokenUsage;
   numTurns: number | null;
   outcome: { status: string; code: string | null };
 }
@@ -248,6 +252,7 @@ export function closedRecord(
     model: c.report.model === undefined ? null : name(c.report.model),
     toolCalls: { total: c.report.toolCalls ?? 0, byTool },
     costUsd: c.report.costUsd ?? null,
+    ...(c.report.tokens ? { tokens: c.report.tokens } : {}),
     numTurns: c.report.numTurns ?? null,
     outcome: { status: c.report.status, code: c.code },
   };
@@ -268,6 +273,21 @@ export function auditLine(record: AuditRecord): string {
   return `${JSON.stringify(shrunk)}\n`;
 }
 
+/** la cuota del día de una plataforma (platforms/types.ts); lo ausente no tiene tope. */
+export interface DayQuota {
+  runsPerDay?: number;
+  budgetUsdPerDay?: number;
+  tokensPerDay?: number;
+}
+
+/** qué topes de `q` agotó `used`, con lo gastado; null = ninguno. */
+export function quotaExhausted(q: DayQuota, used: DayUsage): string | null {
+  if (q.runsPerDay !== undefined && used.runs >= q.runsPerDay) return `${used.runs}/${q.runsPerDay} segmentos`;
+  if (q.budgetUsdPerDay !== undefined && used.costUsd >= q.budgetUsdPerDay) return `${used.costUsd.toFixed(USD_DECIMALS)}/${q.budgetUsdPerDay} usd`;
+  if (q.tokensPerDay !== undefined && used.tokens >= q.tokensPerDay) return `${used.tokens}/${q.tokensPerDay} tokens`;
+  return null;
+}
+
 const pad = (n: number): string => String(n).padStart(DATE_PART_PAD, '0');
 /** el mes local de un instante (el nombre de su fichero). */
 export const monthOf = (at: number): string => {
@@ -282,15 +302,17 @@ export const nextMidnight = (at: number): number => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
 };
 
-/** lo gastado por una plataforma en un día: segmentos reclamados y coste de los cerrados. */
+/** lo gastado por una plataforma en un día: segmentos reclamados y, de los cerrados, coste y tokens. */
 export interface DayUsage {
   runs: number;
   costUsd: number;
+  tokens: number;
 }
 
 const usageOf = (records: readonly AuditRecord[]): DayUsage => ({
   runs: records.filter((r) => r.event === AUDIT_EVENT.claimed).length,
   costUsd: records.reduce((sum, r) => sum + (r.event === AUDIT_EVENT.closed ? (r.costUsd ?? 0) : 0), 0),
+  tokens: records.reduce((sum, r) => sum + (r.event === AUDIT_EVENT.closed && r.tokens ? quotaTokens(r.tokens) : 0), 0),
 });
 
 // los registros de un fichero (las líneas que no son un registro se saltan: un fichero a medio escribir).
@@ -399,7 +421,7 @@ export class AuditLog {
       const cached = this.today.get(record.platform);
       if (cached && cached.day === dayOf(record.at)) {
         const added = usageOf([record]);
-        cached.usage = { runs: cached.usage.runs + added.runs, costUsd: cached.usage.costUsd + added.costUsd };
+        cached.usage = { runs: cached.usage.runs + added.runs, costUsd: cached.usage.costUsd + added.costUsd, tokens: cached.usage.tokens + added.tokens };
       }
     } catch (err) {
       console.error(`[runner] auditoría de ${record.platform}: no se pudo escribir: ${(err as Error).message}`);
@@ -417,7 +439,7 @@ export class AuditLog {
       usage = dayUsage(platform, now);
     } catch (err) {
       console.error(`[runner] auditoría de ${platform}: no se pudo leer: ${(err as Error).message}`);
-      usage = { runs: 0, costUsd: 0 };
+      usage = { runs: 0, costUsd: 0, tokens: 0 };
     }
     this.today.set(platform, { day, usage });
     return usage;

@@ -14,7 +14,8 @@
 // - el coste es el que dice opencode (usd, de la sesión entera).
 // - el catálogo de modelos (P12, acp-config.ts): los de la config de la persona, con sus esfuerzos; se anuncia con el
 //   modelo y el esfuerzo, y lo que pide el claim se pone en la sesión antes del prompt.
-// non-goals: lectura (P9), hablar en vivo y volver atrás.
+// - la aws de la cuenta del run va en su env (aws-credentials.ts, t#893): el guard sigue tapando ~/.aws.
+// non-goals: lectura (P9), navegador, hablar en vivo y volver atrás.
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,15 +27,18 @@ import { hostOs } from '../../conformance/conformance-cache.js';
 import { askPermission, PERMISSION_TIMING } from '../../permission-server.js';
 import { osReadDenyPaths } from '../../secret-paths.js';
 import type { StatusReport } from '../../status-report.js';
-import { RUN_CLASS, RUN_CLASS_ATTESTATIONS, RUNNER_BACKEND, RUNNER_CAPABILITY, type BackendAttestationClaim } from '../../vendor/runner-protocol/index.js';
+import { BACKEND_CAPABILITY, RUN_CLASS, RUN_CLASS_ATTESTATIONS, RUNNER_BACKEND, RUNNER_CAPABILITY, type BackendAttestationClaim } from '../../vendor/runner-protocol/index.js';
 import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec } from '../agent-driver.js';
 import { BACKEND_MODE, backendModeOf } from '../backend-mode.js';
 import { BWRAP_COMMAND, guardArgv, guardUnavailable } from '../guard/bwrap-guard.js';
+import { awsSegmentEnv, wantsAws } from '../aws-credentials.js';
 import { spawnAgent } from '../spawn-agent.js';
 import { ACP_CLIENT_NAME, ACP_PROTOCOL_VERSION, ACP_STOP, AcpSegment, type AcpApprovalBridge, type AcpSegmentResult } from './acp-session.js';
-import { readAcpCatalog } from './acp-config.js';
+import { readAcpCatalog, type AcpCatalogSpawn } from './acp-config.js';
+import { readOpencodeCommands } from './opencode-commands.js';
 import { BackendCatalog } from '../backend-catalog.js';
+import type { BackendSlashCommands } from '../backend-slash.js';
 import { BACKEND_OFF, BackendVerifier, needsMeasure, verifyOffReason, type VerifyLaunch } from '../backend-verifier.js';
 import { backendsRoot } from '../../paths.js';
 import { openMcpRelay, type McpRelay } from './mcp-relay.js';
@@ -49,7 +53,7 @@ const UNKNOWN_CLIENT_VERSION = '0.0.0';
 // el dir (vacío) en el que se abre la sesión del catálogo.
 const CATALOG_DIR = 'opencode-catalog';
 const CATALOG_DIR_MODE = 0o700;
-const OPENCODE_CAPABILITIES = [RUNNER_CAPABILITY.prompt, RUNNER_CAPABILITY.autonomy, RUNNER_CAPABILITY.autonomyBypass, RUNNER_CAPABILITY.multiRepo, RUNNER_CAPABILITY.extraRepoChanges] as const;
+const OPENCODE_CAPABILITIES = [RUNNER_CAPABILITY.prompt, RUNNER_CAPABILITY.autonomy, RUNNER_CAPABILITY.autonomyBypass, RUNNER_CAPABILITY.multiRepo, RUNNER_CAPABILITY.extraRepoChanges, BACKEND_CAPABILITY.slashCommands] as const;
 
 /** el run no se puede lanzar en opencode: sus motivos. */
 export class OpencodeRefused extends Error {
@@ -107,17 +111,7 @@ export class OpencodeDriver implements AgentDriver {
   private refreshing: Promise<void> | null = null;
   private readonly warned = new Set<string>();
   // los modelos de la config de la persona (P12): se leen con el driver activo.
-  private readonly catalog = new BackendCatalog(OPENCODE_COMMAND, () =>
-    readAcpCatalog({
-      command: this.command,
-      args: OPENCODE_ACP_ARGS,
-      env: { ...process.env, ...OPENCODE_FIXED_ENV },
-      cwd: catalogDir(),
-      clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
-      protocolVersion: ACP_PROTOCOL_VERSION,
-      clientName: ACP_CLIENT_NAME,
-    }),
-  );
+  private readonly catalog = new BackendCatalog(OPENCODE_COMMAND, () => readAcpCatalog(this.catalogSpawn()));
 
   private autoVerify = false;
   private readonly verifier: BackendVerifier;
@@ -225,14 +219,32 @@ export class OpencodeDriver implements AgentDriver {
   }
 
   // con catálogo, también el modelo y el esfuerzo (P12).
-  capabilities(_facts: HostFacts): string[] {
+  capabilities(facts: HostFacts): string[] {
     if (!this.enabled()) return [];
     const models = this.catalog.list();
-    return [...OPENCODE_CAPABILITIES, ...(models.length > 0 ? [RUNNER_CAPABILITY.model] : []), ...(this.catalog.hasEfforts() ? [RUNNER_CAPABILITY.effort] : [])];
+    return [...OPENCODE_CAPABILITIES, ...(facts.hasAws ? [RUNNER_CAPABILITY.aws] : []), ...(models.length > 0 ? [RUNNER_CAPABILITY.model] : []), ...(this.catalog.hasEfforts() ? [RUNNER_CAPABILITY.effort] : [])];
   }
 
   models(): readonly string[] {
     return this.enabled() ? this.catalog.list().map((m) => m.id) : [];
+  }
+
+  // cómo se abre una sesión de un solo uso, con la config de la persona.
+  private catalogSpawn(): AcpCatalogSpawn {
+    return {
+      command: this.command,
+      args: OPENCODE_ACP_ARGS,
+      env: { ...process.env, ...OPENCODE_FIXED_ENV },
+      cwd: catalogDir(),
+      clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
+      protocolVersion: ACP_PROTOCOL_VERSION,
+      clientName: ACP_CLIENT_NAME,
+    };
+  }
+
+  /** sus comandos y skills (opencode-commands.ts); null si no se ofrece. */
+  async slashCommands(): Promise<BackendSlashCommands | null> {
+    return this.enabled() ? readOpencodeCommands(this.catalogSpawn()) : null;
   }
 
   async prepare(spec: SegmentSpec): Promise<OpencodePrepared> {
@@ -246,11 +258,14 @@ export class OpencodeDriver implements AgentDriver {
   async run(spec: SegmentSpec, prepared: PreparedSegment, io: SegmentIo): Promise<SegmentOutcome> {
     const { claim } = spec;
     const resume = claim.run.sessionId;
-    let attempt = await this.attempt(spec, prepared as OpencodePrepared, io, claim.prompt, resume);
+    const aws = wantsAws(spec.toolset) ? await awsSegmentEnv(spec.res.env) : null;
+    if (aws !== null) io.note(aws.note);
+    const base = { ...spec.res.env, ...aws?.env };
+    let attempt = await this.attempt(spec, prepared as OpencodePrepared, io, base, claim.prompt, resume);
     let resumed: boolean | undefined = resume ? true : undefined;
     if (resume && attempt.result.resumeFailed && claim.fallbackPrompt) {
       io.note('la sesión anterior de opencode no se pudo reanudar en este runner: reintento desde cero');
-      attempt = await this.attempt(spec, prepared as OpencodePrepared, io, claim.fallbackPrompt, null);
+      attempt = await this.attempt(spec, prepared as OpencodePrepared, io, base, claim.fallbackPrompt, null);
       resumed = false;
     }
     const { result } = attempt;
@@ -262,7 +277,7 @@ export class OpencodeDriver implements AgentDriver {
     };
   }
 
-  private async attempt(spec: SegmentSpec, prepared: OpencodePrepared, io: SegmentIo, prompt: string, resumeSessionId: string | null): Promise<OpencodeAttempt> {
+  private async attempt(spec: SegmentSpec, prepared: OpencodePrepared, io: SegmentIo, base: NodeJS.ProcessEnv, prompt: string, resumeSessionId: string | null): Promise<OpencodeAttempt> {
     const { claim, res } = spec;
     // el modelo y el esfuerzo del claim, con el catálogo: fuera de él, los de la sesión.
     const asked = this.catalog.resolve(claim.run.model, claim.run.effort);
@@ -282,7 +297,7 @@ export class OpencodeDriver implements AgentDriver {
       clientVersion: runnerVersion() ?? UNKNOWN_CLIENT_VERSION,
       log: `${io.log} run ${claim.run.id}:`,
     });
-    const env = opencodeEnv(res.env, prepared.content);
+    const env = opencodeEnv(base, prepared.content);
     const args = guardArgv({
       deny: osReadDenyPaths({ platform: spec.platform.id, runId: claim.run.id }),
       own: opencodeOwnPaths(env),

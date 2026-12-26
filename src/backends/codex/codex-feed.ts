@@ -41,6 +41,9 @@ const SINGLE_QUOTED_RE = /^'([\s\S]*)'$/;
 const DOUBLE_QUOTED_RE = /^"([\s\S]*)"$/;
 const PLAN_STEP_RE = /^\s*(?:[-*]|\d+[.)])\s+\S/;
 const DELETED = 'borrado';
+const MCP_PREFIX = 'mcp__';
+// una tool de un recurso del run: el prefijo `res_` lo reserva el daemon (resources/lifecycle.ts).
+const RESOURCE_TOOL_RE = /^res_\w+?__/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -80,7 +83,9 @@ function startedContent(item: Obj, id: string, platformServer: string | undefine
     case CODEX_ITEM.dynamicToolCall: {
       const tool = str(item.tool);
       const args = isObj(item.arguments) ? item.arguments : {};
-      // las de leer del daemon (P9) ya se llaman como las canónicas; las demás son de la plataforma.
+      // las de leer del daemon (P9) ya se llaman como las canónicas; las de un recurso (t#893) llevan su servidor delante
+      // (local-mcp-tools.ts); las demás son de la plataforma.
+      if (tool !== null && RESOURCE_TOOL_RE.test(tool)) return [toolUse(`${MCP_PREFIX}${tool}`, args, id)];
       if (tool !== null && CodexReadTools.has(tool)) return [toolUse(tool, args, id)];
       return tool !== null && platformServer !== undefined ? [toolUse(`mcp__${platformServer}__${tool}`, args, id)] : [];
     }

@@ -33,8 +33,8 @@ export function codexModelsOf(result: unknown): { models: BackendModel[]; next: 
   return { models, next: isObj(result) ? str(result.nextCursor) : null };
 }
 
-/** lee el catálogo con `command` y el home `home`; lanza si el app-server no contesta a tiempo. */
-export async function readCodexCatalog(command: string, home: string, clientVersion: string): Promise<BackendModel[]> {
+/** un app-server de un solo uso con el home `home` y la sesión ya saludada para `use`; lanza si no contesta a tiempo. */
+export async function withCodexServer<T>(command: string, home: string, clientVersion: string, use: (rpc: CodexRpc) => Promise<T>): Promise<T> {
   const child = spawn(command, [...CODEX_APP_SERVER_ARGS], { env: { ...process.env, CODEX_HOME: home }, stdio: ['pipe', 'pipe', 'ignore'] });
   const timer = setTimeout(() => child.kill('SIGKILL'), CODEX_CATALOG_TIMEOUT_MS);
   const rpc = new CodexRpc(child.stdout, child.stdin, { onNotification: () => {} });
@@ -42,6 +42,18 @@ export async function readCodexCatalog(command: string, home: string, clientVers
   child.on('error', () => rpc.abort(CLOSED));
   try {
     await rpc.initialize({ clientInfo: { name: CODEX_CLIENT_NAME, version: clientVersion }, capabilities: { experimentalApi: true } });
+    return await use(rpc);
+  } finally {
+    clearTimeout(timer);
+    rpc.abort(CLOSED);
+    child.stdin.end();
+    child.kill('SIGTERM');
+  }
+}
+
+/** lee el catálogo con `command` y el home `home`; lanza si el app-server no contesta a tiempo. */
+export const readCodexCatalog = (command: string, home: string, clientVersion: string): Promise<BackendModel[]> =>
+  withCodexServer(command, home, clientVersion, async (rpc) => {
     const models: BackendModel[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < PAGES_MAX; page++) {
@@ -51,10 +63,4 @@ export async function readCodexCatalog(command: string, home: string, clientVers
       if (cursor === null) break;
     }
     return models;
-  } finally {
-    clearTimeout(timer);
-    rpc.abort(CLOSED);
-    child.stdin.end();
-    child.kill('SIGTERM');
-  }
-}
+  });

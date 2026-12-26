@@ -17,7 +17,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { pushesFreely } from '../../toolset/render.js';
-import { AGENT_AUTONOMY, TOOLSET_SHELL, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
+import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 
 export const OPENCODE_COMMAND = 'opencode';
 export const OPENCODE_ACP_ARGS = ['acp'] as const;
@@ -50,13 +50,14 @@ export interface OpencodeRule {
 export const opencodeRunServer = (platformServer: string): string => `${platformServer.replace(/[^A-Za-z0-9_-]/g, '_')}${RUN_SERVER_SUFFIX}`;
 
 /** los huecos que bloquean: sin toolset, auto (no hay clasificador), lectura (P9: la shell de lectura no se puede
- *  acotar) y grants que no son repos (aws y navegador: P12). [] = se puede lanzar. */
+ *  acotar) y un navegador (su servidor vive fuera del guard y opencode solo recibe el mcp de la plataforma). la aws va en el
+ *  env (aws-credentials.ts). [] = se puede lanzar. */
 export function opencodeGaps(t: ToolsetV1 | null): string[] {
   if (t === null) return ['no_toolset'];
   return [
     ...(t.autonomy === AGENT_AUTONOMY.auto ? ['autonomy_auto'] : []),
     ...(!t.fsWrite ? ['read_only'] : []),
-    ...[...new Set(t.grants.filter((g) => g.type !== 'repo').map((g) => `grant:${g.type}`))],
+    ...[...new Set(t.grants.filter((g) => g.type !== GRANT_TYPE.repo && g.type !== GRANT_TYPE.aws).map((g) => `grant:${g.type}`))],
   ];
 }
 

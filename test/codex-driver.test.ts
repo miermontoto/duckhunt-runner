@@ -140,7 +140,7 @@ test('verificado: se anuncia y corre un run de codex con las tools de la platafo
   const announced = internalsOf.drivers.announce(HOST_FACTS);
   const codex = announced?.find((b) => b.id === 'codex');
   assert.ok(codex, 'codex en los backends del claim');
-  assert.deepEqual(codex.capabilities, ['prompt', 'autonomy', 'autonomy_bypass', 'multi_repo', 'extra_repo_changes']);
+  assert.deepEqual(codex.capabilities, ['prompt', 'autonomy', 'autonomy_bypass', 'multi_repo', 'extra_repo_changes', 'slash_commands']);
   ['closed_policy', 'strict_mcp', 'control_private', 'process_contained', 'secret_paths'].forEach((a) => assert.ok(codex.attestations.some((x) => x.id === a), a));
   const auth = fakeMcp(t);
   const claim = codexClaim();

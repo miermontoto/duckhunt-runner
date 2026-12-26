@@ -16,6 +16,7 @@ import { ACP_ABORT, AcpRpc } from './acp-rpc.js';
 export const ACP_CONFIG = { model: 'model', effort: 'effort' } as const;
 export const ACP_SET_CONFIG = 'session/set_config_option';
 const SESSION_DELETE = 'session/delete';
+const SESSION_UPDATE = 'session/update';
 /** lo que espera una lectura entera del catálogo antes de cortar el proceso. */
 export const ACP_CATALOG_TIMEOUT_MS = 60_000;
 
@@ -43,11 +44,12 @@ export interface AcpCatalogSpawn {
   clientName: string;
 }
 
-/** lee el catálogo (ver cabecera); lanza si el agente no contesta a tiempo o no tiene la opción `model`. */
-export async function readAcpCatalog(s: AcpCatalogSpawn): Promise<BackendModel[]> {
+/** abre una sesión de un solo uso (ver cabecera) para `use` y la borra; `onUpdate` recibe sus session/update. lanza si el
+ *  agente no contesta a tiempo. */
+export async function withAcpSession<T>(s: AcpCatalogSpawn, onUpdate: (update: Obj) => void, use: (rpc: AcpRpc, sessionId: string, opened: unknown) => Promise<T>): Promise<T> {
   const child = spawn(s.command, [...s.args], { cwd: s.cwd, env: s.env, stdio: ['pipe', 'pipe', 'ignore'] });
   const timer = setTimeout(() => child.kill('SIGKILL'), ACP_CATALOG_TIMEOUT_MS);
-  const rpc = new AcpRpc(child.stdout, child.stdin, { onNotification: () => {} });
+  const rpc = new AcpRpc(child.stdout, child.stdin, { onNotification: (method, params) => (method === SESSION_UPDATE && isObj(params) && isObj(params.update) ? onUpdate(params.update) : undefined) });
   child.on('exit', () => rpc.abort(ACP_ABORT.closed));
   child.on('error', () => rpc.abort(ACP_ABORT.closed));
   let sessionId: string | null = null;
@@ -55,15 +57,8 @@ export async function readAcpCatalog(s: AcpCatalogSpawn): Promise<BackendModel[]
     await rpc.request('initialize', { protocolVersion: s.protocolVersion, clientCapabilities: {}, clientInfo: { name: s.clientName, version: s.clientVersion } });
     const opened = await rpc.request('session/new', { cwd: s.cwd, mcpServers: [] });
     sessionId = isObj(opened) ? str(opened.sessionId) : null;
-    const model = acpOption(opened, ACP_CONFIG.model);
-    if (sessionId === null || model === null) throw new Error('el agente no ofrece la opción model en su sesión');
-    const models: BackendModel[] = [];
-    for (const id of model.values) {
-      const set = id === model.current ? opened : await rpc.request(ACP_SET_CONFIG, { sessionId, configId: ACP_CONFIG.model, value: id }).catch(() => null);
-      if (set === null) continue;
-      models.push({ id, efforts: acpOption(set, ACP_CONFIG.effort)?.values ?? [], isDefault: id === model.current });
-    }
-    return models;
+    if (sessionId === null) throw new Error('el agente no dio sesión');
+    return await use(rpc, sessionId, opened);
   } finally {
     clearTimeout(timer);
     if (sessionId !== null && rpc.aborted === null) await rpc.request(SESSION_DELETE, { sessionId }).catch(() => undefined);
@@ -72,6 +67,20 @@ export async function readAcpCatalog(s: AcpCatalogSpawn): Promise<BackendModel[]
     child.kill('SIGTERM');
   }
 }
+
+/** lee el catálogo (ver cabecera); lanza si el agente no contesta a tiempo o no tiene la opción `model`. */
+export const readAcpCatalog = (s: AcpCatalogSpawn): Promise<BackendModel[]> =>
+  withAcpSession(s, () => {}, async (rpc, sessionId, opened) => {
+    const model = acpOption(opened, ACP_CONFIG.model);
+    if (model === null) throw new Error('el agente no ofrece la opción model en su sesión');
+    const models: BackendModel[] = [];
+    for (const id of model.values) {
+      const set = id === model.current ? opened : await rpc.request(ACP_SET_CONFIG, { sessionId, configId: ACP_CONFIG.model, value: id }).catch(() => null);
+      if (set === null) continue;
+      models.push({ id, efforts: acpOption(set, ACP_CONFIG.effort)?.values ?? [], isDefault: id === model.current });
+    }
+    return models;
+  });
 
 /** pone en la sesión el modelo y el esfuerzo pedidos (ver cabecera): lo que no se pudo aplicar y las opciones que
  *  quedan (las del último cambio, o las de la sesión). */

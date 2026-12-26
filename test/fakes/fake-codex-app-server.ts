@@ -98,6 +98,9 @@ export class FakeCodexAppServer {
   private reply(id: number, method: string, params: Msg): void {
     if (method === 'initialize') return this.send({ id, result: { userAgent: 'fake-codex/0.172.0', codexHome: '/fake/home', platformFamily: 'unix', platformOs: 'linux' } });
     if (method === 'thread/start') {
+      // como el de verdad (0.177.4): `mcp__` es suyo y una tool dinámica que empiece así tira la sesión.
+      const reserved = (Array.isArray(params.dynamicTools) ? (params.dynamicTools as Msg[]) : []).find((d) => String(d.name).startsWith('mcp__'));
+      if (reserved) return this.send({ id, error: { code: INVALID_REQUEST, message: `dynamic tool name is reserved: ${String(reserved.name)}` } });
       // el sandbox heredado que codex sigue devolviendo y el perfil elegido por nombre.
       this.send({ id, result: this.threadResult('thr_1', params) });
       return this.send({ method: 'thread/started', params: { thread: { id: 'thr_1' } } });

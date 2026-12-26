@@ -77,6 +77,9 @@ export interface PlatformConfig {
   // agotarla no reclama hasta medianoche. ausente = sin tope.
   budgetUsdPerDay?: number;
   runsPerDay?: number;
+  // (t#893) lo mismo en tokens nuevos (sin la caché) de los agentes que no dan su coste en usd (codex). con
+  // budgetUsdPerDay y sin esto, esos agentes no se ofrecen a la plataforma: su gasto no se podría contar.
+  tokensPerDay?: number;
   // (M7) solo la local: una escalada (más que lectura) sin tty vale con `--yes` solo si esto es true. ausente = false,
   // así una línea de cron no edita en silencio.
   unattendedEscalation?: boolean;

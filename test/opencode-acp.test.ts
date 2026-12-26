@@ -54,10 +54,10 @@ test('políticas: solo el mcp del run, ningún plugin, sin Code Mode ni subagent
   assert.deepEqual((content.agents as { build: { permissions: unknown } }).build.permissions, content.permissions);
 });
 
-test('huecos: sin toolset, auto, lectura y grants que no son repos', () => {
+test('huecos: sin toolset, auto, lectura y un navegador (la aws va en su env)', () => {
   assert.deepEqual(opencodeGaps(null), ['no_toolset']);
   assert.deepEqual(opencodeGaps(T()), []);
-  assert.deepEqual(opencodeGaps(T({ autonomy: AGENT_AUTONOMY.auto, fsWrite: false, grants: [{ type: 'aws', key: '1' }] })), ['autonomy_auto', 'read_only', 'grant:aws']);
+  assert.deepEqual(opencodeGaps(T({ autonomy: AGENT_AUTONOMY.auto, fsWrite: false, grants: [{ type: 'aws', key: '1' }, { type: 'browser', key: 'b' }] })), ['autonomy_auto', 'read_only', 'grant:browser']);
 });
 
 test('modo: opencode solo admite on; codex, shadow u on; un backend desconocido apaga con aviso', () => {

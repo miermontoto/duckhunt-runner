@@ -17,6 +17,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import type { AgentDriver, PreparedSegment, SegmentOutcome, SegmentSpec } from '../src/backends/agent-driver.js';
 import { ClaudeDriver } from '../src/backends/claude/claude-driver.js';
+import { UNBUDGETED } from '../src/backends/driver-registry.js';
 import { platformBackends } from '../src/backends/platform-backends.js';
 import { detectClaude, type ClaudeInfo } from '../src/claude.js';
 import { loadConfig, loadDaemonConfig } from '../src/config.js';
@@ -610,14 +611,13 @@ const announced = (id: string, attestations = ALL_ATTESTED): BackendAnnounce => 
 test('a una plataforma v0 solo se le ofrece un backend que atesta lectura y edición sin nadie delante, y ninguno con tope diario en usd', () => {
   const claude = announced(V0_BACKEND.claudeCode, []);
   const codex = announced(V0_BACKEND.codex);
-  assert.deepEqual(platformBackends([claude, codex], {}), [V0_BACKEND.codex]);
-  assert.deepEqual(platformBackends([claude, codex], undefined), [V0_BACKEND.codex]);
-  assert.deepEqual(platformBackends([claude, codex], { budgetUsdPerDay: 5 }), []);
-  assert.deepEqual(platformBackends([claude, { ...codex, unsupported: 'versión sin verificar' }], {}), []);
+  assert.deepEqual(platformBackends([claude, codex]), [V0_BACKEND.codex]);
+  assert.deepEqual(platformBackends([claude, { ...codex, unsupported: UNBUDGETED }]), []);
+  assert.deepEqual(platformBackends([claude, { ...codex, unsupported: 'versión sin verificar' }]), []);
   [BACKEND_ATTESTATION.noRepoExec, BACKEND_ATTESTATION.vcsPushDeny].forEach((id) =>
-    assert.deepEqual(platformBackends([claude, announced(V0_BACKEND.opencode, ALL_ATTESTED.filter((a) => a.id !== id))], {}), [], id),
+    assert.deepEqual(platformBackends([claude, announced(V0_BACKEND.opencode, ALL_ATTESTED.filter((a) => a.id !== id))]), [], id),
   );
-  assert.deepEqual(platformBackends(null, {}), []);
+  assert.deepEqual(platformBackends(null), []);
 });
 
 test('claim v0 (0.46): el backend del run solo si se ofrece y sin tope en usd; la sesión, solo si es de ese backend', () => {

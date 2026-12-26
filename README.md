@@ -129,7 +129,11 @@ What a run needs depends on its kind. This is what each agent can take when all 
 | Unattended edit run | `unattended_edit` | yes | no |
 | Investigation | `template` | no | no |
 
-Investigations need a spending cap, and neither agent enforces one yet. Neither reports its cost in dollars either, so `budgetUsdPerDay` doesn't count them.
+Investigations need a spending cap, and neither agent enforces one yet.
+
+Codex reports tokens instead of dollars, so a platform with a `budgetUsdPerDay` is not offered Codex until you also give it a `tokensPerDay` (new tokens; cached ones don't count).
+
+In both, a run with an AWS account gets that account's credentials in its environment while `~/.aws` stays out of reach, and `/` suggests your own skills (in OpenCode, your commands too). Browser sessions work in Codex, not in OpenCode.
 
 ## AWS accounts
 
@@ -169,9 +173,9 @@ A new platform starts with nothing exposed: no shell, no edits, no resources. Yo
 }
 ```
 
-A platform that can send work to several agents is also offered Codex, but only while it passes the checks for unattended reading and editing, and never if you gave the platform a `budgetUsdPerDay`. OpenCode is only for duckhunt for now.
+A platform that can send work to several agents is also offered Codex, but only while it passes the checks for unattended reading and editing, and never if the platform has a `budgetUsdPerDay` without a `tokensPerDay`. OpenCode is only for duckhunt for now.
 
-The `ceiling` is the most a platform can ever get; `slots`, `runsPerDay` and `budgetUsdPerDay` cap it within the machine. `status --platforms` and `audit` show what each one did.
+The `ceiling` is the most a platform can ever get; `slots`, `runsPerDay`, `budgetUsdPerDay` and `tokensPerDay` cap it within the machine. `status --platforms` and `audit` show what each one did.
 
 ## Browser sessions
 
