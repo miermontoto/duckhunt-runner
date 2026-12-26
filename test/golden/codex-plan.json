@@ -2167,7 +2167,9 @@
         "inherit": "run",
         "set": {
           "CODEX_HOME": "/runner/backends/codex/duckhunt.1",
-          "TMPDIR": "/tmp/duckhunt-runner-backends/duckhunt.1"
+          "TMPDIR": "/tmp/duckhunt-runner-backends/duckhunt.1",
+          "GOCACHE": "/tmp/duckhunt-runner-backends/duckhunt.1/go-build",
+          "npm_config_cache": "/tmp/duckhunt-runner-backends/duckhunt.1/npm"
         }
       },
       "home": {

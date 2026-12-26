@@ -8,7 +8,8 @@
 //   registro de `backends verify codex` para ESE binario y arnés con las puertas de las atestaciones base en PASS
 //   (codex-attest.ts). lo que no se demostró no se anuncia: el server lo ve como «sin soporte».
 // - el estado del binario se calcula al detectar y se recalcula, en segundo plano, cuando cambia (ruta real, tamaño y
-//   mtime): mientras tanto no se anuncia (falla cerrado).
+//   mtime): mientras tanto no se anuncia (falla cerrado). en el daemon (keepVerified), un binario sin medir se mide solo
+//   (backend-verifier.ts), y encendido en la config pero apagado se anuncia sin soporte, con su motivo (offReason).
 // - capabilities de P8: prompt, autonomía (manual y bypass; auto es un hueco del plan), multi-repo y sus cambios. sin
 //   shell de lectura, memoria, modelo, esfuerzo, volver atrás, subagentes, hablar en vivo, aws ni navegador.
 // - por segmento (prepare): el plan (planCodex, que lanza ante cualquier hueco o regla), el tmp propio del run (TMPDIR,
@@ -46,6 +47,7 @@ import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
 import { codexCatalogHome, codexHomePath, sandboxDenyPaths, writeCodexHome } from './codex-home.js';
 import { readCodexCatalog } from './codex-catalog.js';
 import { BackendCatalog } from '../backend-catalog.js';
+import { BACKEND_OFF, BackendVerifier, needsMeasure, verifyOffReason, type VerifyLaunch } from '../backend-verifier.js';
 import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
 import { codexToolError, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
@@ -109,7 +111,15 @@ export class CodexDriver implements AgentDriver {
   // los modelos de la cuenta de la persona (P12): se leen con el driver activo.
   private readonly catalog = new BackendCatalog(CODEX_COMMAND, () => readCodexCatalog(this.command, linkedCatalogHome(), runnerVersion() ?? UNKNOWN_CLIENT_VERSION));
 
-  constructor(private readonly backends: () => unknown = () => undefined) {}
+  private autoVerify = false;
+  private readonly verifier: BackendVerifier;
+
+  constructor(
+    private readonly backends: () => unknown = () => undefined,
+    launch?: VerifyLaunch,
+  ) {
+    this.verifier = new BackendVerifier(this.id, launch);
+  }
 
   /** la versión que dio la última guarda (null hasta la primera). */
   get version(): string | null {
@@ -162,9 +172,36 @@ export class CodexDriver implements AgentDriver {
     } catch {
       key = '';
     }
-    if (this.state !== null && this.state.key === key) return this.state;
+    if (this.state !== null && this.state.key === key) {
+      this.measure(this.state);
+      return this.state;
+    }
     void this.refresh();
     return null;
+  }
+
+  // mide el binario si el daemon lo pidió y le falta (una versión que la guarda no conoce no se mide).
+  private measure(s: CodexBinaryState): void {
+    if (!this.autoVerify || this.mode() !== CODEX_MODE.on || !s.guard.ok || !needsMeasure(s.record?.results ?? null)) return;
+    void this.verifier
+      .request(s.key, () => this.refresh())
+      ?.then(() => console.log(`[runner] codex: ${this.offReason() ?? 'verificado, se ofrece'}`));
+  }
+
+  /** mide solo lo que falte por verificar mientras viva el daemon (backend-verifier.ts). */
+  keepVerified(): void {
+    this.autoVerify = true;
+    this.current();
+  }
+
+  /** por qué no se ofrece estando encendido en la config; null = se ofrece, o está apagado o en sombra. */
+  offReason(): string | null {
+    if (this.mode() !== CODEX_MODE.on || this.enabled()) return null;
+    const s = this.current();
+    if (s === null) return BACKEND_OFF.checking;
+    if (!s.guard.ok) return s.guard.reason;
+    const attested = new Set(this.attestations().map((a) => a.id));
+    return verifyOffReason(s.record?.results ?? null, this.verifier.verifying, RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].filter((a) => !attested.has(a)));
   }
 
   /** las atestaciones de este binario (codex-attest.ts). */

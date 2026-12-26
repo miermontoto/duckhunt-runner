@@ -20,6 +20,7 @@ const UNMEASURED: Readonly<Record<string, string>> = {
   'backends/acp/verify/opencode-verify.js': 'ídem',
   'backends/backend-catalog.js': 'qué modelos se ofrecen',
   'backends/backend-mode.js': 'el modo de la config',
+  'backends/backend-verifier.js': 'cuándo se corren las puertas, no lo que miden',
   'backends/codex/verify/codex-verify.js': 'opencode solo toma de él dónde van los canarios',
   'backends/measured-code.js': 'la huella misma',
   'backends/spawn-agent.js': 'lanza el segmento de verdad: las puertas lanzan el suyo',

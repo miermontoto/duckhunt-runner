@@ -724,6 +724,7 @@ export class RunnerDaemon {
         `[runner] duckhunt-runner ${runnerVersion() ?? '?'} · ${this.label()} → ${this.serverTargets()} (${this.drivers.primary.command} ${this.drivers.primary.version}, aws cli ${this.hasAws ? 'sí' : 'no'}, ${Object.keys(this.cfg.repos).length} repos, ${Object.keys(this.cfg.aws).length} cuentas aws, capacidades ${this.capabilities().join(',')}, ${this.slots} slot${this.slots === 1 ? '' : 's'}, poll ${CLAIM_POLL_MS / 1000}s)`,
       );
       await this.refreshRepoHealth();
+      this.drivers.keepVerified();
     }
     // la salud de las sesiones de navegador (y odysea) antes del primer claim, también sin daemon (`runner run`).
     await this.refreshBrowserHealth();

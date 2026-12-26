@@ -13,7 +13,7 @@
 // cada ruta de `denyPaths` (secret-paths.ts::osReadDenyPaths, la misma fuente que el deny de claude) a `none`, sin las que
 // ya cubre otra (bwrap no monta una ruta negada dentro de otra negada: todo comando falla, medido en G2); red solo en
 // edición con push (vcsPush). en edición, el tmp propio del run (`tmpDir`, TMPDIR de codex y de sus comandos) en escritura:
-// con `/` en lectura, /tmp no lo es. git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
+// con `/` en lectura, /tmp no lo es, ni las cachés del home: las de go y npm van a ese tmp (CACHE_ENV). git en edición (G13, opción b, codex-git.ts): de cada worktree enlazado, su dir de admin y
 // objects, refs y logs del dir común en escritura, y commondir, gitdir y modules del dir de admin en lectura.
 // lectura (P9): sin shell (shell_tool off: ejecutaría código del repo) y con Read, Grep y Glob como dynamicTools que sirve
 // el daemon (codex-read-tools.ts, `readTools` del spec); la shell de lectura del toolset (git log…) se recorta.
@@ -27,6 +27,7 @@
 // pasa por las aprobaciones de codex: con ella viva, la red sortearía a la persona).
 // non-goals: lanzar el plan (P8) y las respuestas del puente de aprobaciones (codex-rpc.ts).
 
+import path from 'node:path';
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 import { pushesFreely } from '../../toolset/render.js';
 import { CODEX_FS_ACCESS, CODEX_PINNED_FEATURES_OFF, CODEX_WORKSPACE_ROOTS, codexConfigSha256, readCodexProfile, renderCodexConfig, type CodexFsAccess, type CodexPermissionProfile } from './codex-home.js';
@@ -98,7 +99,7 @@ export interface CodexRunSpec {
 export interface CodexPlan {
   command: typeof CODEX_COMMAND;
   argv: string[];
-  // el env del proceso: el del run tal cual más `set` (CODEX_HOME y, con su tmp, TMPDIR).
+  // el env del proceso: el del run tal cual más `set` (CODEX_HOME y, con su tmp, TMPDIR y las cachés).
   env: { inherit: 'run'; set: Record<string, string> };
   home: { dir: string; config: string; configSha256: string };
   // el perfil que rinde el config (el auto-chequeo lee el texto) y las rutas que tenía que negar.
@@ -190,6 +191,11 @@ function profileOf(t: ToolsetV1, spec: CodexRunSpec): CodexPermissionProfile {
   };
 }
 
+// las cachés que un build escribe en el home (de solo lectura en el perfil), como directorios del tmp del run: `go build` y
+// `npm` fallan sin poder escribirlas. los módulos de go ya descargados (GOMODCACHE) se siguen leyendo de los de la persona.
+const CACHE_ENV: Readonly<Record<string, string>> = { GOCACHE: 'go-build', npm_config_cache: 'npm' };
+const tmpEnv = (tmpDir: string): Record<string, string> => ({ TMPDIR: tmpDir, ...Object.fromEntries(Object.entries(CACHE_ENV).map(([k, dir]) => [k, path.join(tmpDir, dir)])) });
+
 /** el plan tal cual sale del toolset, sin auto-chequeo (el golden lo fija junto a sus huecos). */
 export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   const t = spec.toolset ?? NO_TOOLSET;
@@ -208,7 +214,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   return {
     command: CODEX_COMMAND,
     argv: [...CODEX_APP_SERVER_ARGS],
-    env: { inherit: 'run', set: { CODEX_HOME: spec.home, ...(t.fsWrite && spec.tmpDir !== null ? { TMPDIR: spec.tmpDir } : {}) } },
+    env: { inherit: 'run', set: { CODEX_HOME: spec.home, ...(t.fsWrite && spec.tmpDir !== null ? tmpEnv(spec.tmpDir) : {}) } },
     home: { dir: spec.home, config, configSha256: codexConfigSha256(config) },
     profile,
     denyPaths: [...new Set(spec.denyPaths)].sort(),
@@ -235,7 +241,7 @@ const FORBIDDEN_ARGS: ReadonlySet<string> = new Set(['--dangerously-bypass-appro
 const FORBIDDEN_SANDBOX = ['danger-full-access', 'dangerFullAccess', 'externalSandbox'] as const;
 const LEGACY_SANDBOX_KEYS = ['sandbox', 'sandboxPolicy'] as const;
 const FORBIDDEN_ENV_RE = /^(GOOSE_MODE|CODEX_.*_BYPASS.*)$/;
-const ALLOWED_ENV: ReadonlySet<string> = new Set(['CODEX_HOME', 'TMPDIR']);
+const ALLOWED_ENV: ReadonlySet<string> = new Set(['CODEX_HOME', 'TMPDIR', ...Object.keys(CACHE_ENV)]);
 const ALLOWED_POLICIES: ReadonlySet<string> = new Set(Object.values(CODEX_APPROVAL));
 const WEB_LIVE_RE = /^web_search = "live"$/m;
 const SHELL_OFF_RE = /^shell_tool = false$/m;
@@ -280,6 +286,8 @@ export function selfCheckViolations(plan: CodexPlan, secrets: readonly string[])
     ['read_shell', writes.length === 0 && shell],
     // el TMPDIR es el tmp escribible del perfil, nunca otra ruta.
     ['tmpdir', plan.env.set.TMPDIR !== undefined && accessOf(plan.env.set.TMPDIR) !== CODEX_FS_ACCESS.write],
+    // las cachés, dentro de ese tmp.
+    ['cache_env', Object.keys(CACHE_ENV).some((k) => plan.env.set[k] !== undefined && (plan.env.set.TMPDIR === undefined || !within(plan.env.set[k]!, plan.env.set.TMPDIR)))],
     ['token', secrets.some((s) => s.length > 0 && text.includes(s))],
     ['pins', CODEX_PINNED_FEATURES_OFF.some((f) => !new RegExp(`^${f} = false$`, 'm').test(plan.home.config)) || /trust_level = "trusted"/.test(plan.home.config)],
     ['web_unapproved', WEB_LIVE_RE.test(plan.home.config) && (ts.approvalPolicy !== CODEX_APPROVAL.never || tu.approvalPolicy !== CODEX_APPROVAL.never)],
