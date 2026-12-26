@@ -267,6 +267,7 @@ export class V0Platform implements Platform {
     const r = clampReport(report);
     const usage = {
       ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}),
+      ...(r.tokens !== undefined ? { tokens: r.tokens } : {}),
       ...(r.numTurns !== undefined ? { numTurns: r.numTurns } : {}),
       ...(r.toolCalls !== undefined ? { toolCalls: r.toolCalls } : {}),
       // el del segmento (t#682): en v0 viaja dentro de usage.

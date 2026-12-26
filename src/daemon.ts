@@ -125,7 +125,7 @@
 //   actualización la espera, y otro turno de edición de esa conversación o la parada la cortan.
 // - auditoría local (t#495, M6.6, audit.ts): claimed, rejected y closed de cada plataforma en
 //   <runnerHome>/audit/<id>/, sin prompts, resultados, argumentos, paths ni tokens; podada al arrancar y a diario.
-//   la cuota diaria de una plataforma (budgetUsdPerDay, runsPerDay) se cuenta ahí: agotada, no reclama hasta
+//   la cuota diaria de una plataforma (budgetUsdPerDay, tokensPerDay, runsPerDay) se cuenta ahí: agotada, no reclama hasta
 //   medianoche (estado budget).
 // - backends en sombra (t#440 P7a): tras materializar los recursos, cada otro driver con `shadow` (codex con
 //   defaults.backends.codex.mode "shadow") recibe el segmento sin que se le espere y su veredicto va a la auditoría como
@@ -196,7 +196,7 @@ import type { StatusReport } from './status-report.js';
 import { combineChanges, headOf, remainingLimits, runChanges, startSnapshot, turnChanges, type TurnStartSnapshot } from './turn-changes.js';
 import { assertRestorable, restoreTree } from './rewind-files.js';
 import { sameRepoKey } from './repo-key.js';
-import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidnight, outcomeCode, pruneAudit, rejectedRecord, retentionDays, shadowRecord, toolsetSummary, type AuditSubject, type ClaimedRecord } from './audit.js';
+import { AuditLog, AUDIT_OUTCOME, claimedRecord, closedRecord, DAY_MS, nextMidnight, outcomeCode, pruneAudit, quotaExhausted, rejectedRecord, retentionDays, shadowRecord, toolsetSummary, type AuditSubject, type ClaimedRecord } from './audit.js';
 import { clearLegacyTmpConfigs, clearRunMcpConfigs } from './run-mcp-config.js';
 import { CONVERSATION_GC_INTERVAL_MS, listWorktreeCandidates, removeWorktrees, selectForRemoval, type WorktreeCandidate } from './resources/repo/gc.js';
 import { attachmentFolders, removeAttachmentFolders, syncAttachments, withAttachmentsDir } from './attachments.js';
@@ -220,6 +220,7 @@ import { compareRunIds } from './run-id.js';
 import { attachmentsDir, attachmentsPath, LEGACY_PLATFORM_ID, LOCAL_PLATFORM_ID, logsDir, platformHome, runConfigDir, scratchDir, slashCommandsPath } from './paths.js';
 import { RepoFilesSync } from './repo-files.js';
 import { SlashCommandCatalog } from './slash-commands.js';
+import { boundedSlash, SLASH_READ_TTL_MS, type SlashRepo } from './backends/backend-slash.js';
 import { runnerVersion } from './version.js';
 import { processUpdater, UPDATE_MODE, UpdateError, type SelfUpdater } from './self-update.js';
 import { PlatformRejectedError, PROTOCOL, type ClaimAnnounce, type Platform, type PlatformContext, type PlatformFactories, type Protocol, type RunProgressExtra, type RunSegment } from './platforms/platform.js';
@@ -469,6 +470,9 @@ export class RunnerDaemon {
   // están subiendo el suyo.
   private readonly slashCatalogs = new Map<string, SlashCommandCatalog>();
   private readonly slashUploads = new Set<string>();
+  // cuándo se leyeron por última vez los de los demás backends (t#893) y las plataformas con una lectura en marcha.
+  private readonly backendSlashAt = new WeakMap<PlatformSupervisor, Map<string, number>>();
+  private readonly backendSlashReading = new WeakSet<PlatformSupervisor>();
   // índice de ficheros de los repos de cada plataforma (t#678, repo-files.ts): por supervisor, así un login nuevo (que
   // puede ser otro server) empieza sin huellas.
   private readonly repoFiles = new WeakMap<PlatformSupervisor, RepoFilesSync>();
@@ -813,6 +817,7 @@ export class RunnerDaemon {
     // índice de ficheros de los repos que toquen (la vuelta entera, los nuevos o los reintentos).
     void this.syncSlashCommands(sup);
     void this.syncRepoFiles(sup, (index, announced) => index.due(announced));
+    void this.syncBackendSlash(sup);
     void this.lookAtLocalTrunk(sup);
     if (!claim) {
       this.scheduler.release(sup.id);
@@ -901,11 +906,8 @@ export class RunnerDaemon {
   // qué cuota del día agotó la plataforma, o null (sin cuota configurada, nunca: ni se lee la auditoría).
   private overBudget(sup: PlatformSupervisor): string | null {
     const cfg = this.platformsCfg[sup.id];
-    if (cfg?.budgetUsdPerDay === undefined && cfg?.runsPerDay === undefined) return null;
-    const used = this.audit.usageToday(sup.id);
-    if (cfg.runsPerDay !== undefined && used.runs >= cfg.runsPerDay) return `${used.runs}/${cfg.runsPerDay} segmentos`;
-    if (cfg.budgetUsdPerDay !== undefined && used.costUsd >= cfg.budgetUsdPerDay) return `${used.costUsd.toFixed(2)}/${cfg.budgetUsdPerDay} usd`;
-    return null;
+    if (cfg?.budgetUsdPerDay === undefined && cfg?.runsPerDay === undefined && cfg?.tokensPerDay === undefined) return null;
+    return quotaExhausted(cfg, this.audit.usageToday(sup.id));
   }
 
   // poda la auditoría de todas las plataformas (al arrancar y una vez al día). nunca lanza.
@@ -1054,8 +1056,14 @@ export class RunnerDaemon {
       browsers: this.browsersFor(sup),
       kept: sup.keptWorktrees,
       updateFailed: legacy ? this.updateFailed : null,
-      backends: this.drivers.announce(this.hostFacts()),
+      backends: this.drivers.announce(this.hostFacts(), this.pricedOnly(sup)),
     };
+  }
+
+  // ¿tiene un tope en usd y ninguno en tokens? entonces un agente que no da su coste no se le ofrece (t#893).
+  private pricedOnly(sup: PlatformSupervisor): boolean {
+    const cfg = this.platformsCfg[sup.id];
+    return cfg?.budgetUsdPerDay !== undefined && cfg.tokensPerDay === undefined;
   }
 
   // las sesiones de navegador expuestas a una plataforma y su salud (t#495, M7): solo con el flip (el interruptor deja
@@ -1716,6 +1724,7 @@ export class RunnerDaemon {
     console.log(`${log} ${tag} terminado (${report.status}${report.error ? `: ${report.error}` : ''})`);
     if (fixHead !== null && report.status !== 'canceled') this.queueProof(sup, launched, fixHead, res.env);
     void this.syncSlashCommands(sup);
+    void this.syncBackendSlash(sup, driver.id);
     void this.syncRepoFiles(sup, (_, announced) => announced.filter((repo) => run.repo !== null && sameRepoKey(repo, run.repo)));
   }
 
@@ -1797,6 +1806,44 @@ export class RunnerDaemon {
     }
   }
 
+  // lee los slash commands de los demás backends (t#893, backend-slash.ts) y sube el catálogo si cambió: si caducó la última
+  // lectura, o ya si acaba de correr un run de `ran`. una lectura a la vez por plataforma; nunca lanza.
+  private async syncBackendSlash(sup: PlatformSupervisor, ran: string | null = null): Promise<void> {
+    if (!sup.platform.slashCommands || !sup.claimedRepos || this.stopping || this.backendSlashReading.has(sup)) return;
+    const readAt = this.backendSlashAt.get(sup) ?? new Map<string, number>();
+    this.backendSlashAt.set(sup, readAt);
+    const now = Date.now();
+    const drivers = this.drivers.drivers.filter((d) => d.slashCommands !== undefined && (d.id === ran || now - (readAt.get(d.id) ?? -Infinity) >= SLASH_READ_TTL_MS));
+    if (drivers.length === 0) return;
+    this.backendSlashReading.add(sup);
+    const repos = this.checkoutsOf(sup, sup.claimedRepos);
+    const read = async (d: AgentDriver): Promise<void> => {
+      try {
+        const commands = await d.slashCommands!(repos);
+        // uno que ahora no se ofrece (apagado, o midiéndose) deja los de antes y se vuelve a preguntar en el siguiente claim.
+        if (commands === null) return;
+        this.slashCatalogOf(sup.id).recordBackend(d.id, boundedSlash(commands));
+      } catch (err) {
+        console.error(`${this.tagOf(sup)} slash commands de ${d.id}: ${(err as Error).message}`);
+      }
+      readAt.set(d.id, now);
+    };
+    try {
+      await Promise.all(drivers.map(read));
+    } finally {
+      this.backendSlashReading.delete(sup);
+    }
+    await this.syncSlashCommands(sup);
+  }
+
+  // los checkouts del mapa de unos repos que la plataforma ve.
+  private checkoutsOf(sup: PlatformSupervisor, repos: readonly string[]): SlashRepo[] {
+    return repos.flatMap((repo) => {
+      const ref = this.refOf(sup, RESOURCE_TYPE.repo, repo) as RepoConfig | null;
+      return ref ? [{ repo, dir: ref.path }] : [];
+    });
+  }
+
   // sube el índice de ficheros (t#678, repo-files.ts) de los repos que `pick` elige entre los que anunció el último claim
   // si tuvo respuesta (los que su server tiene en el mapa), cada uno con su checkout del mapa: nunca el
   // worktree de una conversación. solo las plataformas que lo guardan; nunca lanza.
@@ -1805,11 +1852,7 @@ export class RunnerDaemon {
     if (!upload || !sup.claimedRepos) return Promise.resolve();
     const index = this.repoFiles.get(sup) ?? new RepoFilesSync(upload, scrubEnv(process.env));
     this.repoFiles.set(sup, index);
-    const checkouts = pick(index, sup.claimedRepos).flatMap((repo) => {
-      const ref = this.refOf(sup, RESOURCE_TYPE.repo, repo) as RepoConfig | null;
-      return ref ? [{ repo, dir: ref.path }] : [];
-    });
-    return index.sync(checkouts);
+    return index.sync(this.checkoutsOf(sup, pick(index, sup.claimedRepos)));
   }
 
   // mira qué runs entraron en el tronco de su checkout (local-trunk.ts), tras un claim con respuesta: hasta entonces el server

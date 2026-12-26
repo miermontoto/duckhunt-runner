@@ -18,8 +18,10 @@ const IMPORT_RE = /^(?:import|export)\b[^;]*?from '(\.[^']+)';/gm;
 const UNMEASURED: Readonly<Record<string, string>> = {
   'backends/acp/opencode-driver.js': 'el cli de verify de codex despacha el de opencode, que lleva su huella',
   'backends/acp/verify/opencode-verify.js': 'ídem',
+  'backends/aws-credentials.js': 'la aws del run va en el env, que G12 mide que llega; ~/.aws sigue negado (G2)',
   'backends/backend-catalog.js': 'qué modelos se ofrecen',
   'backends/backend-mode.js': 'el modo de la config',
+  'backends/backend-slash.js': 'qué slash commands se ofrecen',
   'backends/backend-verifier.js': 'cuándo se corren las puertas, no lo que miden',
   'backends/codex/verify/codex-verify.js': 'opencode solo toma de él dónde van los canarios',
   'backends/measured-code.js': 'la huella misma',
@@ -32,6 +34,7 @@ const UNMEASURED: Readonly<Record<string, string>> = {
   'conformance/conformance-report.js': 'la tabla del informe',
   'feed.js': 'el feed de la conversación',
   'local/mcp.js': 'constantes de json-rpc',
+  'local-mcp-tools.js': 'lanza los servidores de los recursos fuera del sandbox: las puertas no llevan ninguno',
   'permission-server.js': 'pregunta a la plataforma: las puertas ponen su puente',
   'platform-mcp-proxy.js': 'habla con la plataforma: las puertas ponen la suya',
   'ptrace-scope.js': 'un dato de la máquina, leído al atestar',

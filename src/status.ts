@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { concurrency, configPath, deprecatedRepoFlags, loadConfigV2, loadStoredConfig, pairedPlatforms, REPO_FLAGS_DEPRECATED, type StoredConfig } from './config.js';
-import { AUDIT_EVENT, DAY_MS, dayUsage, readAudit } from './audit.js';
+import { AUDIT_EVENT, DAY_MS, dayUsage, quotaExhausted, readAudit, USD_DECIMALS } from './audit.js';
 import { PLATFORM_FACTORIES } from './platforms/factories.js';
 import { PROTOCOL } from './platforms/platform.js';
 import { EXPOSE_ALL, PLATFORM_DEFAULT_SLOTS, type PlatformConfig } from './platforms/types.js';
@@ -113,7 +113,6 @@ async function credentialSummary(): Promise<string> {
 
 // flag de la vista por plataformas.
 const PLATFORMS_FLAG = '--platforms';
-const USD_DECIMALS = 2;
 // el ancho de las etiquetas de `status`, con las que se alinea cada valor.
 const LABEL_WIDTH = 11;
 const line = (label: string, value: string): void => console.log(`${label.padEnd(LABEL_WIDTH)} ${value}`);
@@ -131,8 +130,7 @@ function localState(id: string, p: PlatformConfig, credentialId: string | undefi
   if (said?.state === CLAIM_OUTCOME.unpaired && said.clientId === credentialId) return m.rejected;
   if (p.paused) return m.pausedConfig;
   const used = dayUsage(id, now);
-  const over = (p.runsPerDay !== undefined && used.runs >= p.runsPerDay) || (p.budgetUsdPerDay !== undefined && used.costUsd >= p.budgetUsdPerDay);
-  return over ? m.overQuota : m.active;
+  return quotaExhausted(p, used) !== null ? m.overQuota : m.active;
 }
 
 // lo que ve una plataforma de un tipo de recurso: todo (con cuántas claves hay) o su lista.
@@ -159,6 +157,7 @@ export function platformsStatus(cfg: StoredConfig, findings: readonly RepoFindin
     const limits = [
       m.segments(used.runs, p.runsPerDay),
       p.budgetUsdPerDay !== undefined ? `${used.costUsd.toFixed(USD_DECIMALS)}/${p.budgetUsdPerDay} usd` : `${used.costUsd.toFixed(USD_DECIMALS)} usd`,
+      ...(p.tokensPerDay !== undefined ? [`${used.tokens}/${p.tokensPerDay} tokens`] : []),
     ];
     const c = p.ceiling;
     const access = Object.entries(c.access).map(([type, a]) => `${type}:${a}`).join(' ') || m.none;

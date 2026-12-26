@@ -26,6 +26,7 @@ import type { AttemptFacts } from '../audit.js';
 import type { ClaimResponse } from '../claim.js';
 import type { EventUploader } from '../event-uploader.js';
 import type { FeedContext } from '../feed.js';
+import type { BackendSlashCommands, SlashRepo } from './backend-slash.js';
 import type { MaterializedRun, RunMcp } from '../resources/lifecycle.js';
 import type { RunLease } from '../run-lease.js';
 import type { BackendAttestationClaim, SlashCommand, ToolsetV1, V0BackendInfo } from '../vendor/runner-protocol/index.js';
@@ -156,6 +157,8 @@ export interface AgentDriver {
   readonly version: string | null;
   // la shell del agente es la de la máquina, sin sandbox del cli: la prueba de un arreglo (fix-proof.ts) puede correr igual.
   readonly hostShell?: true;
+  // no dice su coste en usd, solo tokens (t#893): una plataforma con budgetUsdPerDay no lo ofrece sin tokensPerDay.
+  readonly unpriced?: true;
   /** detecta el cli instalado (versión y flags). */
   detect(): Promise<void>;
   /** comprobaciones y cálculos del arranque del daemon; lanza si el driver no puede trabajar. */
@@ -173,6 +176,9 @@ export interface AgentDriver {
   backendInfo?(): Promise<V0BackendInfo | null>;
   /** los modelos que acepta en `run.model` (t#440 P12, backend-catalog.ts); vacío o ausente = solo el suyo. */
   models?(): readonly string[];
+  /** sus slash commands, leídos ahora (backend-slash.ts): los de la persona y los de cada checkout; null = no se ofrece.
+   *  ausente = no tiene, o salen de sus runs (claude). lanza si el cli no contesta. */
+  slashCommands?(repos: readonly SlashRepo[]): Promise<BackendSlashCommands | null>;
   /** las atestaciones que demuestra su versión (backends.ts del protocolo); ausente = ninguna. */
   attestations?(facts: HostFacts): readonly BackendAttestationClaim[];
   /** lo de un segmento que vive en disco mientras corre (y que `dispose` borra); lanza si no se puede preparar. */

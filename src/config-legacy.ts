@@ -133,6 +133,7 @@ function platformOf(id: string, v: unknown, base: PlatformConfig): PlatformConfi
     throw invalid(`${where}.budgetUsdPerDay: un número desde 0`);
   }
   if (v.runsPerDay !== undefined && !(typeof v.runsPerDay === 'number' && Number.isSafeInteger(v.runsPerDay) && v.runsPerDay >= 0)) throw invalid(`${where}.runsPerDay: un entero desde 0`);
+  if (v.tokensPerDay !== undefined && !(typeof v.tokensPerDay === 'number' && Number.isSafeInteger(v.tokensPerDay) && v.tokensPerDay >= 0)) throw invalid(`${where}.tokensPerDay: un entero desde 0`);
   if (v.unattendedEscalation !== undefined && typeof v.unattendedEscalation !== 'boolean') throw invalid(`${where}.unattendedEscalation no es booleano`);
   return {
     ...(credential ? { credential } : {}),
@@ -147,6 +148,7 @@ function platformOf(id: string, v: unknown, base: PlatformConfig): PlatformConfi
     ...(v.label !== undefined ? { label: v.label as string } : {}),
     ...(v.budgetUsdPerDay !== undefined ? { budgetUsdPerDay: v.budgetUsdPerDay as number } : {}),
     ...(v.runsPerDay !== undefined ? { runsPerDay: v.runsPerDay as number } : {}),
+    ...(v.tokensPerDay !== undefined ? { tokensPerDay: v.tokensPerDay as number } : {}),
     ...(v.unattendedEscalation !== undefined ? { unattendedEscalation: v.unattendedEscalation as boolean } : {}),
   };
 }

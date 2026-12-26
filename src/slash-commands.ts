@@ -19,12 +19,15 @@
 //   antes del primer run): cada una recibe solo lo que cargaron SUS runs, nunca los comandos del proyecto de un repo
 //   que trabajó otra. se sube entero cuando cambia lo que su server tiene (huella sha256), con un reintento espaciado
 //   si falla y sin reintentar ante un server que no conoce la ruta hasta que el catálogo cambie.
+// - los de otros backends (t#893, backends/backend-slash.ts) van aparte en el mismo catálogo (`backends`) y se guardan con él:
+//   subirlo sin ellos al arrancar se los quitaría al server hasta la siguiente lectura.
 // - nunca tumba un run: un fichero ilegible es un comando sin descripción; un fallo al guardar o al subir, un log.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { BackendSlashCommands, NamedBackendSlash } from './backends/backend-slash.js';
 import { maskSecrets } from './secret-mask.js';
 import {
   SLASH_COMMAND_ARGUMENT_HINT_MAX_CHARS,
@@ -290,6 +293,8 @@ interface Stored {
   // la lista del usuario salió de un segmento de lectura (la exacta: solo carga los del usuario).
   userFromRead: boolean;
   repos: Record<string, SlashCommand[]>;
+  // los de los demás backends; ausente = ninguno.
+  backends?: NamedBackendSlash[];
 }
 
 /** lo que se sube, con su huella. */
@@ -315,7 +320,7 @@ function loadStored(file: string): Stored {
   try {
     const v = JSON.parse(raw) as Partial<Stored>;
     if (v.v !== STORE_VERSION || !Array.isArray(v.user) || typeof v.repos !== 'object' || v.repos === null) return EMPTY;
-    return { v: STORE_VERSION, user: v.user, userFromRead: v.userFromRead === true, repos: v.repos };
+    return { v: STORE_VERSION, user: v.user, userFromRead: v.userFromRead === true, repos: v.repos, ...(Array.isArray(v.backends) ? { backends: v.backends } : {}) };
   } catch (err) {
     console.warn(`[runner] slash commands: ${file} ilegible, se rehace con el siguiente run: ${(err as Error).message}`);
     return EMPTY;
@@ -341,12 +346,24 @@ export class SlashCommandCatalog {
     // en edición con repo, los del proyecto de ese repo se reemplazan (sin ninguno, el repo sale del catálogo).
     const otherRepos = Object.fromEntries(Object.entries(this.stored.repos).filter(([repo]) => repo !== seg.repo));
     const repos = seg.edit && seg.repo ? { ...otherRepos, ...(projectCmds.length > 0 ? { [seg.repo]: projectCmds } : {}) } : this.stored.repos;
-    const next: Stored = {
-      v: STORE_VERSION,
+    return this.store({
+      ...this.stored,
       user: takeUser ? userCmds : this.stored.user,
       userFromRead: this.stored.userFromRead || !seg.edit,
       repos: Object.fromEntries(Object.entries(repos).slice(-SLASH_COMMAND_REPOS_MAX)),
-    };
+    });
+  }
+
+  /** registra los de `backend`; true si el catálogo cambió. */
+  recordBackend(backend: string, commands: BackendSlashCommands): boolean {
+    const others = (this.stored.backends ?? []).filter((b) => b.backend !== backend);
+    const has = commands.user.length > 0 || commands.repos.length > 0;
+    const backends = [...others, ...(has ? [{ backend, ...commands }] : [])].sort((a, b) => a.backend.localeCompare(b.backend));
+    const { backends: _, ...rest } = this.stored;
+    return this.store(backends.length > 0 ? { ...rest, backends } : rest);
+  }
+
+  private store(next: Stored): boolean {
     if (JSON.stringify(next) === JSON.stringify(this.stored)) return false;
     this.stored = next;
     this.save();
@@ -355,8 +372,9 @@ export class SlashCommandCatalog {
 
   /** lo que hay que subir (null si el server ya lo tiene, si está vacío o si falló hace poco). */
   pending(now = Date.now()): SlashCommandsUpload | null {
-    if (this.stored.user.length === 0 && Object.keys(this.stored.repos).length === 0) return null;
-    const catalog: RunnerSlashCommands = { user: this.stored.user, repos: Object.entries(this.stored.repos).map(([repo, commands]) => ({ repo, commands })) };
+    const { backends } = this.stored;
+    if (this.stored.user.length === 0 && Object.keys(this.stored.repos).length === 0 && !backends) return null;
+    const catalog: RunnerSlashCommands & { backends?: NamedBackendSlash[] } = { user: this.stored.user, repos: Object.entries(this.stored.repos).map(([repo, commands]) => ({ repo, commands })), ...(backends ? { backends } : {}) };
     const hash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
     if (this.uploaded === hash || now - this.failedAt < SLASH_COMMANDS_RETRY_MS) return null;
     return { catalog, hash };

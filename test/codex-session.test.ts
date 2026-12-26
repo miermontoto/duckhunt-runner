@@ -155,3 +155,13 @@ test('contextOf: last.totalTokens y la ventana; sin ventana, null', () => {
   assert.deepEqual(contextOf({ last: { totalTokens: 10 }, total: {}, modelContextWindow: null }, 0), { usedTokens: 10, windowTokens: null });
   assert.equal(contextOf({ total: {} }, 0), null);
 });
+
+test('tokens del segmento: el total del hilo menos lo que llevaba al empezar el turno, sin sumar repetidos ni turnos de antes', async () => {
+  const usage = (turnId: string, total: number, last: number): ScriptedRequest => {
+    const b = (n: number): object => ({ totalTokens: n * 11, inputTokens: n * 10, cachedInputTokens: n * 4, outputTokens: n, reasoningOutputTokens: 0 });
+    return { method: 'thread/tokenUsage/updated', params: { threadId: 'thr_1', turnId, tokenUsage: { last: b(last), total: b(total), modelContextWindow: null } }, notification: true };
+  };
+  const { result } = await segment(new FakeCodexAppServer([usage('turn_viejo', 100, 30), usage('turn_1', 120, 20), usage('turn_1', 120, 20), usage('turn_1', 150, 30)]));
+  assert.deepEqual(result.tokens, { inputTokens: 500, cachedInputTokens: 200, outputTokens: 50 });
+  assert.deepEqual(codexReport({ exitCode: 0, killedBy: null, stderrTail: '', result }, undefined).tokens, result.tokens);
+});

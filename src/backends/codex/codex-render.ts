@@ -19,17 +19,20 @@
 // el daemon (codex-read-tools.ts, `readTools` del spec); la shell de lectura del toolset (git log…) se recorta.
 // huecos (bloquean): sin toolset, autonomía auto, lectura sin quien sirva sus tools (sombra), sin fsRead con shell, shell sin rutas que negar (deny_read: el plan no lleva el deny a nivel de SO),
 // tools de la plataforma sin quien las sirva (P8: `dynamicTools` del spec, que el daemon atiende con el token en su
-// memoria, G1; null = nadie, como en sombra) y grants que no son repos (aws y navegador: P12).
+// memoria, G1; null = nadie, como en sombra) y los grants que no son repos sin quien los sirva (`serves` del spec: en
+// sombra, nadie). la aws (t#893) llega en el env del proceso (aws-credentials.ts), nunca en el plan: ~/.aws sigue a `none`.
+// las tools de un navegador o de la lectura s3 las sirve el daemon como dynamicTools (`localTools`).
 // reanudar (P8): thread/resume con el mismo perfil, cwd y aprobaciones que thread/start; sus `dynamicTools` no se reenvían
 // (thread/resume no los admite): viajan con el hilo, y G14 lo mide.
 // recortes (no bloquean, el plan es más estrecho): memoria nativa, subagentes, workflows, monitor, approvals «siempre
 // aquí», un modelo que codex no acepta, un esfuerzo que no conoce y la web cuando la autonomía pregunta (web_search no
-// pasa por las aprobaciones de codex: con ella viva, la red sortearía a la persona).
+// pasa por las aprobaciones de codex: con ella viva, la red sortearía a la persona) y la aws sin red (lectura o sin push).
 // non-goals: lanzar el plan (P8) y las respuestas del puente de aprobaciones (codex-rpc.ts).
 
 import path from 'node:path';
 import { AGENT_AUTONOMY, GRANT_TYPE, TOOLSET_SHELL, TOOLSET_V1, type ToolsetV1 } from '../../vendor/runner-protocol/index.js';
 import { pushesFreely } from '../../toolset/render.js';
+import { wantsAws } from '../aws-credentials.js';
 import { CODEX_FS_ACCESS, CODEX_PINNED_FEATURES_OFF, CODEX_WORKSPACE_ROOTS, codexConfigSha256, readCodexProfile, renderCodexConfig, type CodexFsAccess, type CodexPermissionProfile } from './codex-home.js';
 import { codexGitEntries, type CodexGitAdmin } from './codex-git.js';
 import { CODEX_READ_TOOLS } from './codex-read-tools.js';
@@ -87,6 +90,10 @@ export interface CodexRunSpec {
   gitAdmin: readonly CodexGitAdmin[];
   // las tools de la plataforma que sirve el daemon (codex-tools.ts); null = nadie las sirve (sombra).
   dynamicTools: readonly CodexDynamicTool[] | null;
+  // las tools de los servidores mcp de los recursos del run (local-mcp-tools.ts); ausente = ninguna.
+  localTools?: readonly CodexDynamicTool[];
+  // los tipos de grant que sirve quien ejecuta el plan, además de los repos; ausente = ninguno (sombra).
+  serves?: readonly string[];
   // el tmp propio del run (home-gc.ts::backendTmpDir); null = ninguno (sombra, verify).
   tmpDir: string | null;
   // el daemon sirve Read, Grep y Glob a un run de lectura (P9); false = nadie (sombra).
@@ -136,7 +143,7 @@ export class CodexPlanRefused extends Error {
 const NO_TOOLSET: ToolsetV1 = { v: TOOLSET_V1, shell: TOOLSET_SHELL.none, fsWrite: false, memory: false, web: false, vcsPush: false, grants: [], platformTools: [] };
 
 /** lo que el plan no puede cumplir del toolset con esas rutas que negar y esas tools servidas (ver cabecera). [] = nada. */
-export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dynamicTools: readonly CodexDynamicTool[] | null, readTools = false): string[] {
+export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dynamicTools: readonly CodexDynamicTool[] | null, readTools = false, serves: readonly string[] = []): string[] {
   if (t === null) return [CODEX_GAP.noToolset];
   const reads = t.fsRead !== false;
   return [
@@ -145,7 +152,7 @@ export function codexGaps(t: ToolsetV1 | null, denyPaths: readonly string[], dyn
     ...(!reads && t.shell !== TOOLSET_SHELL.none ? [CODEX_GAP.fsReadOff] : []),
     ...(t.shell !== TOOLSET_SHELL.none && denyPaths.length === 0 ? [CODEX_GAP.denyRead] : []),
     ...(t.platformTools.length > 0 && dynamicTools === null ? [CODEX_GAP.platformTools] : []),
-    ...[...new Set(t.grants.filter((g) => g.type !== GRANT_TYPE.repo).map((g) => `${GRANT_GAP_PREFIX}${g.type}`))],
+    ...[...new Set(t.grants.filter((g) => g.type !== GRANT_TYPE.repo && !serves.includes(g.type)).map((g) => `${GRANT_GAP_PREFIX}${g.type}`))],
   ];
 }
 
@@ -158,6 +165,7 @@ const droppedOf = (t: ToolsetV1, spec: CodexRunSpec, asks: boolean): string[] =>
   ...(t.workflows ? ['workflows'] : []),
   ...(t.monitor ? ['monitor'] : []),
   ...((t.approvals?.length ?? 0) > 0 ? ['approvals'] : []),
+  ...(spec.serves?.includes(GRANT_TYPE.aws) && t.grants.some((g) => g.type === GRANT_TYPE.aws) && !wantsAws(t) ? [GRANT_TYPE.aws] : []),
   ...(spec.model !== null && !CODEX_MODEL_RE.test(spec.model) ? ['model'] : []),
   ...(spec.effort !== null && !CODEX_EFFORTS.has(spec.effort) ? ['effort'] : []),
 ];
@@ -207,7 +215,7 @@ export function renderCodexPlan(spec: CodexRunSpec): CodexPlan {
   const profile = profileOf(t, spec);
   // solo las tools de la plataforma que concede el toolset, en su orden; en lectura, delante, las de leer del daemon.
   const reading = !t.fsWrite && t.fsRead !== false && spec.readTools;
-  const tools = [...(reading ? CODEX_READ_TOOLS : []), ...(spec.dynamicTools ?? []).filter((d) => t.platformTools.includes(d.name))];
+  const tools = [...(reading ? CODEX_READ_TOOLS : []), ...(spec.dynamicTools ?? []).filter((d) => t.platformTools.includes(d.name)), ...(spec.localTools ?? [])];
   const session = { cwd: spec.cwd, permissions: profile.id, approvalPolicy, approvalsReviewer: REVIEWER_USER, ...model };
   // la shell de codex solo con la shell entera: en lectura nunca (ver cabecera).
   const config = renderCodexConfig({ web: t.web && !asks, shell: t.shell === TOOLSET_SHELL.full, projectDocs: t.fsWrite, roots: [spec.cwd, ...spec.addDirs.map((a) => a.dir)], permissions: profile });
@@ -305,7 +313,7 @@ export function assertCodexPlan(plan: CodexPlan, secrets: readonly string[]): vo
 
 /** el plan de un run listo para lanzar: sin huecos y con el auto-chequeo limpio; si no, lanza CodexPlanRefused. */
 export function planCodex(spec: CodexRunSpec, secrets: readonly string[]): CodexPlan {
-  const gaps = codexGaps(spec.toolset, spec.denyPaths, spec.dynamicTools, spec.readTools);
+  const gaps = codexGaps(spec.toolset, spec.denyPaths, spec.dynamicTools, spec.readTools, spec.serves);
   if (gaps.length > 0) throw new CodexPlanRefused(gaps);
   const plan = renderCodexPlan(spec);
   assertCodexPlan(plan, secrets);

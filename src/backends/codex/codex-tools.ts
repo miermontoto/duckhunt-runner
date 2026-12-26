@@ -6,12 +6,15 @@
 // - solo las que concede el toolset (`platformTools`), con un nombre que codex acepta como función; una repetida entre
 //   servidores, la del primero (el de la plataforma del run va delante).
 // - una llamada a una tool que no se listó, o con argumentos que no son un objeto, falla sin salir de la máquina.
-// - el resultado vuelve como texto (`inputText`); lo que no es texto (imágenes, recursos) se dice, no se pasa.
+// - el resultado vuelve como texto (`inputText`) o imagen (`inputImage`, un adjunto o la captura de un navegador); lo
+//   demás (recursos, audio) se dice, no se pasa.
+// - las tools de los recursos del run (navegador, lectura s3: local-mcp-tools.ts) se contestan igual (localToolHandler).
 // - nunca lanza: un fallo del servidor es `success: false` con su motivo (sin el cuerpo ni cabeceras: PlatformMcpProxy).
-// non-goals: los servidores mcp de los recursos (aws, navegador: P12) y la paginación más allá de MAX_PAGES.
+// non-goals: la paginación más allá de MAX_PAGES.
 
 import type { McpServer } from '../../claim.js';
 import { JSONRPC_VERSION } from '../../local/mcp.js';
+import type { LocalMcpTools } from '../../local-mcp-tools.js';
 import { PlatformMcpProxy, type JsonRpcMessage } from '../../platform-mcp-proxy.js';
 import type { CodexDynamicTool } from './codex-render.js';
 import { codexToolError, type CodexToolCall, type CodexToolHandler } from './codex-rpc.js';
@@ -90,8 +93,25 @@ async function listTools(proxy: PlatformMcpProxy): Promise<CodexDynamicTool[]> {
 function resultOf(reply: JsonRpcMessage | null): Json {
   if (reply === null) return codexToolError('el mcp de la plataforma no contestó');
   if (isObj(reply.error)) return codexToolError(typeof reply.error.message === 'string' ? reply.error.message : 'error del mcp de la plataforma');
-  const result = isObj(reply.result) ? reply.result : {};
-  const content = (Array.isArray(result.content) ? result.content : []).filter(isObj);
-  const contentItems = content.map((c) => ({ type: 'inputText', text: c.type === 'text' && typeof c.text === 'string' ? c.text : NON_TEXT(String(c.type)) }));
-  return { contentItems, success: result.isError !== true };
+  return contentOf(isObj(reply.result) ? reply.result : {});
 }
+
+const IMAGE_MIME_RE = /^image\/[a-z0-9.+-]+$/;
+// un bloque de contenido mcp como DynamicToolCallOutputContentItem.
+function contentItem(c: Obj): { type: string; text: string } | { type: string; imageUrl: string } {
+  if (c.type === 'text' && typeof c.text === 'string') return { type: 'inputText', text: c.text };
+  if (c.type === 'image' && typeof c.data === 'string' && typeof c.mimeType === 'string' && IMAGE_MIME_RE.test(c.mimeType)) return { type: 'inputImage', imageUrl: `data:${c.mimeType};base64,${c.data}` };
+  return { type: 'inputText', text: NON_TEXT(String(c.type)) };
+}
+
+// el resultado de tools/call como DynamicToolCallResponse.
+function contentOf(result: Obj): Json {
+  const content = (Array.isArray(result.content) ? result.content : []).filter(isObj);
+  return { contentItems: content.map(contentItem), success: result.isError !== true };
+}
+
+/** atiende las tools de los recursos del run (ver cabecera). */
+export const localToolHandler =
+  (local: LocalMcpTools): CodexToolHandler =>
+  async (call) =>
+    isObj(call.arguments) ? contentOf(await local.call(call.tool, call.arguments)) : codexToolError('los argumentos de una tool son un objeto');

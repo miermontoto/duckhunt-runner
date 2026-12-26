@@ -11,6 +11,8 @@
 //   informe no lleva costUsd (desconocido, nunca 0).
 // - el contexto: `last.totalTokens` del último thread/tokenUsage/updated y su ventana (null si codex no la dice); las
 //   compactaciones, los items contextCompaction.
+// - los tokens del segmento (t#893): `total` es el acumulado del hilo, también al reanudarlo, así que se resta el que había
+//   al empezar el turno (el primer `total` del turno menos su `last`); sumar cada `last` contaría los repetidos.
 // - nunca lanza: lo que falla queda en el resultado.
 // non-goals: el proceso (spawn-agent.ts), hablar a mitad de turno y los turnos en el mismo proceso (live_input: siguiente
 // fase), volver atrás (rewind) y el árbol de subagentes.
@@ -20,6 +22,7 @@ import type { FeedContext } from '../../feed.js';
 import type { EventUploader } from '../../event-uploader.js';
 import type { RunContextUsage } from '../../vendor/runner-protocol/index.js';
 import type { ProcessSession } from '../spawn-agent.js';
+import type { RunTokenUsage } from '../token-usage.js';
 import { CODEX_ITEM, CODEX_TOOL_ITEMS, codexFeedEvents } from './codex-feed.js';
 import { CODEX_PROFILE_ID, type CodexPlan } from './codex-render.js';
 import { CodexRpc, readThreadStart, readTurnStart, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
@@ -64,6 +67,8 @@ export interface CodexSegmentResult {
   toolCalls: number;
   toolsByName: Record<string, number>;
   context: RunContextUsage | undefined;
+  // lo gastado en el segmento; undefined = codex no lo dijo.
+  tokens: RunTokenUsage | undefined;
 }
 
 /** la sesión json-rpc de un segmento (ver cabecera); `open` la conecta al stdin del proceso que lanza spawnAgent. */
@@ -82,7 +87,11 @@ export class CodexSegment {
     toolCalls: 0,
     toolsByName: {},
     context: undefined,
+    tokens: undefined,
   };
+  // el total del hilo antes de este turno (ver cabecera).
+  private tokensBefore: Required<RunTokenUsage> | null = null;
+  private tokensTurn: string | null = null;
   private compactions = 0;
   private turnId: string | null = null;
   private finished = false;
@@ -172,7 +181,10 @@ export class CodexSegment {
       if (item.type === CODEX_ITEM.agentMessage && typeof item.text === 'string' && item.text.trim() !== '') this.out.text = item.text;
       if (item.type === CODEX_ITEM.contextCompaction) this.compactions++;
     }
-    if (method === CODEX_NOTIFICATION.tokenUsage) this.out.context = contextOf(p.tokenUsage, this.compactions) ?? this.out.context;
+    if (method === CODEX_NOTIFICATION.tokenUsage) {
+      this.out.context = contextOf(p.tokenUsage, this.compactions) ?? this.out.context;
+      this.spent(str(p.turnId), p.tokenUsage);
+    }
     if (method === CODEX_NOTIFICATION.turnCompleted && isObj(p.turn) && (this.turnId === null || p.turn.id === this.turnId)) {
       this.out.turnStatus = str(p.turn.status);
       const error = isObj(p.turn.error) ? str(p.turn.error.message) : null;
@@ -185,6 +197,17 @@ export class CodexSegment {
     }
   }
 
+  // lo gastado hasta aquí en el segmento (ver cabecera).
+  private spent(turn: string | null, usage: unknown): void {
+    const [total, last] = isObj(usage) ? [breakdownOf(usage.total), breakdownOf(usage.last)] : [null, null];
+    if (total === null || last === null) return;
+    // uno de un turno anterior (al reanudar) no cuenta: la base es la del turno que habla, que puede hacerlo antes de que
+    // llegue la respuesta de turn/start.
+    if (this.tokensBefore === null || turn !== this.tokensTurn) this.tokensBefore = minus(total, last);
+    this.tokensTurn = turn;
+    this.out.tokens = minus(total, this.tokensBefore);
+  }
+
   // sin nada más que pedirle: stdin cerrado, el app-server sale.
   private finish(): void {
     if (this.finished) return;
@@ -192,6 +215,19 @@ export class CodexSegment {
     if (this.stdin?.writable) this.stdin.end();
   }
 }
+
+// un TokenUsageBreakdown de codex; null si no se entiende.
+function breakdownOf(v: unknown): Required<RunTokenUsage> | null {
+  if (!isObj(v)) return null;
+  const [inputTokens, outputTokens] = [count(v.inputTokens), count(v.outputTokens)];
+  return inputTokens !== null && outputTokens !== null ? { inputTokens, cachedInputTokens: count(v.cachedInputTokens) ?? 0, outputTokens } : null;
+}
+
+const minus = (a: Required<RunTokenUsage>, b: Required<RunTokenUsage>): Required<RunTokenUsage> => ({
+  inputTokens: Math.max(0, a.inputTokens - b.inputTokens),
+  cachedInputTokens: Math.max(0, a.cachedInputTokens - b.cachedInputTokens),
+  outputTokens: Math.max(0, a.outputTokens - b.outputTokens),
+});
 
 /** el contexto del hilo principal de un thread/tokenUsage/updated; null si no se entiende. */
 export function contextOf(usage: unknown, compactions: number): RunContextUsage | null {

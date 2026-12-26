@@ -10,6 +10,9 @@ import type { AgentDriver, HostFacts } from './agent-driver.js';
 
 const SCOPED: ReadonlySet<string> = new Set(BACKEND_SCOPED_CAPABILITIES);
 
+/** el motivo de un backend sin coste en usd ante una plataforma que solo tiene tope en usd (platforms/types.ts). */
+export const UNBUDGETED = 'needs_token_budget';
+
 export class DriverRegistry {
   private readonly byId: ReadonlyMap<string, AgentDriver>;
 
@@ -39,11 +42,12 @@ export class DriverRegistry {
     return driver !== undefined && this.active(driver) ? driver : null;
   }
 
-  /** los backends del claim (t#440 P4a): null salvo con algún driver activo, o apagado con motivo, además del principal. */
-  announce(facts: HostFacts): BackendAnnounce[] | null {
-    const active = this.drivers.filter((d) => this.active(d));
+  /** los backends del claim (t#440 P4a): null salvo con algún driver activo, o apagado con motivo, además del principal.
+   *  `pricedOnly`: la plataforma tiene un tope en usd y ninguno en tokens (t#893), así que uno sin coste no se le ofrece. */
+  announce(facts: HostFacts, pricedOnly = false): BackendAnnounce[] | null {
+    const active = this.drivers.filter((d) => this.active(d) && !this.unbudgeted(d, pricedOnly));
     const off = this.drivers.flatMap((d) => {
-      const reason = active.includes(d) ? null : (d.offReason?.() ?? null);
+      const reason = active.includes(d) ? null : this.active(d) ? UNBUDGETED : (d.offReason?.() ?? null);
       return reason === null ? [] : [{ id: d.id, version: this.shownVersion(d), capabilities: [], attestations: [], unsupported: reason.slice(0, BACKEND_UNSUPPORTED_MAX_CHARS) }];
     });
     if (active.length + off.length < 2) return null;
@@ -62,6 +66,10 @@ export class DriverRegistry {
 
   private shownVersion(driver: AgentDriver): string | null {
     return driver.version?.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) ?? null;
+  }
+
+  private unbudgeted(driver: AgentDriver, pricedOnly: boolean): boolean {
+    return pricedOnly && driver.unpriced === true && driver !== this.primary;
   }
 
   private active(driver: AgentDriver): boolean {
