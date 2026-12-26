@@ -24,7 +24,8 @@
 // lectura (t#738, read-git.ts): git fetch y cambiar de rama en su worktree. la aws en lectura por operación exacta (0.40,
 // R1b: aws.ts y su tabla, aws-read-operations.ts), con el matcher que comparten el server y el daemon.
 // la prueba de un arreglo medida por la máquina (0.41, fix-proof.ts). lo que se fusiona en local, sin llegar al server (0.44,
-// local-trunk.ts).
+// local-trunk.ts). lo que informa un backend que no es claude (0.45, t#440 P4b): sus tokens y qué cubre su coste (usage.ts), la
+// clase y el nombre propio de sus tools (events.ts), dónde acabó un turno (rewind.ts) y su catálogo slash (slash-commands.ts).
 // non-goals por ahora: validación (zod), que cada lado hace con lo suyo.
 
 export * from './agent-credentials.js';

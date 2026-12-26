@@ -56,6 +56,27 @@ export interface AgentRunEventTask {
 // topes del modelo y del esfuerzo de una tarea, y de sus tokens (un entero positivo razonable).
 export const AGENT_RUN_TASK_POWER_MAX_CHARS = 80;
 export const AGENT_RUN_TASK_TOKENS_MAX = 1_000_000_000;
+// de qué clase es una tool call y cómo la llama su cli (t#440 P4b). `tool` sigue siendo el nombre canónico (el de claude),
+// que es lo que saben pintar los clientes anteriores; `toolKind` clasifica también una tool sin nombre canónico y
+// `nativeTool` es el nombre del cli cuando no coincide (codex: `apply_patch`). opcionales: claude no los manda.
+export const AGENT_RUN_TOOL_KIND = {
+  read: 'read',
+  edit: 'edit',
+  shell: 'shell',
+  search: 'search',
+  web: 'web',
+  plan: 'plan',
+  agent: 'agent',
+  mcp: 'mcp',
+  other: 'other',
+} as const;
+export type AgentRunToolKind = (typeof AGENT_RUN_TOOL_KIND)[keyof typeof AGENT_RUN_TOOL_KIND];
+export interface AgentRunEventToolFields {
+  toolKind?: AgentRunToolKind;
+  // como mucho AGENT_RUN_EVENT_TOOL_MAX_CHARS.
+  nativeTool?: string;
+}
+
 // tope del body de un evento (el server recorta tras enmascarar) y del nombre de la tool.
 export const AGENT_RUN_EVENT_BODY_MAX_CHARS = 4000;
 // body crudo más largo que esto se rechaza (400) en vez de recortarse: el daemon ya recorta.

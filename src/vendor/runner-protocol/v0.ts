@@ -30,9 +30,9 @@ import { RUNNER_BACKEND, type BackendAnnounce, type BackendAttestationClaim } fr
 import { RUNNER_CAPABILITY, type RunnerCapability } from './capabilities.js';
 import type { RunEffort } from './effort.js';
 import { AGENT_RUN_ERROR_CODE } from './errors.js';
-import type { AgentRunEventKind } from './events.js';
+import type { AgentRunEventKind, AgentRunEventToolFields } from './events.js';
 import type { ToolsetShadow, ToolsetV1 } from './toolset.js';
-import type { RunContextFields, RunContextUsage } from './usage.js';
+import type { RunContextFields, RunContextUsage, RunSpendFields } from './usage.js';
 import type { BackendUsageLimits, UsageLimitsFields } from './usage-limits.js';
 
 /** nombre del protocolo en el documento de discovery. */
@@ -347,7 +347,7 @@ export interface LeaseResponseV0 {
 
 export interface EventsRequestV0 {
   segment: number;
-  events: { seq: number; kind: AgentRunEventKind; tool?: string | null; body: string }[];
+  events: ({ seq: number; kind: AgentRunEventKind; tool?: string | null; body: string } & AgentRunEventToolFields)[];
 }
 export interface EventsResponseV0 {
   accepted: number;
@@ -364,7 +364,8 @@ export interface ResultRequestV0 {
   result?: string;
   error?: string;
   // context: el del segmento (usage.ts, t#682).
-  usage?: { costUsd?: number; numTurns?: number; toolCalls?: number; context?: RunContextUsage };
+  // tokens y costScope: lo gastado (usage.ts, t#440 P4b).
+  usage?: { costUsd?: number; numTurns?: number; toolCalls?: number; context?: RunContextUsage } & RunSpendFields;
   // los límites de la suscripción del backend en su última lectura (usage-limits.ts): de la cuenta, no del segmento.
   limits?: BackendUsageLimits;
   model?: string;

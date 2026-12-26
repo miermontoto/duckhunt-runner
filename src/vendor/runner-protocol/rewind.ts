@@ -17,6 +17,9 @@
 // - repos adicionales (t#597, RUNNER_CAPABILITY.extraRepoChanges): el status trae además la foto y el HEAD de cada uno
 //   (`extraStarts`) y el claim los pide en `restore.extras`; el daemon restaura cada worktree con las mismas
 //   comprobaciones y, si uno no puede, el segmento falla igual (todo o nada).
+// - otros backends (t#440 P4b): donde claude da un uuid, el suyo da un `checkpoint`: una marca opaca de dónde acabó el turno
+//   en SU sesión (codex: el id del turno). el server la guarda por segmento y la devuelve en `run.checkpoint` del claim
+//   (nunca junto a `resumeAt`) solo a un backend que anuncia `rewind`; cómo se retoma ahí es cosa de su driver.
 // non-goals: deshacer lo que el agente hizo FUERA del worktree (duckhunt, jira, un push) y volver atrás en el cable v0.
 
 /** cli mínimo con --resume-session-at y --fork-session (flag oculto del --help: el daemon lo decide por versión). */
@@ -24,6 +27,8 @@ export const REWIND_CLI_MIN_VERSION = '2.1.311';
 
 /** uuid de un mensaje del cli (el `uuid` de los eventos assistant del stream-json). */
 export const RUN_MESSAGE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** marca opaca de dónde acabó un turno en la sesión de un backend que no es claude. */
+export const RUN_CHECKPOINT_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 /** id de un objeto git (sha-1 o sha-256). */
 export const GIT_OBJECT_ID_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -46,6 +51,8 @@ export interface RewindRepoSnapshot {
 export interface RewindStatusFields {
   // uuid del último mensaje assistant del segmento (dónde se puede volver).
   lastMessageUuid?: string;
+  // lo mismo en un backend que no es claude (RUN_CHECKPOINT_RE).
+  checkpoint?: string;
   // con rewind_files y en un segmento de edición con repo: el árbol y el HEAD al empezarlo.
   startTree?: string;
   startHead?: string;

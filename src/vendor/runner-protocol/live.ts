@@ -19,7 +19,7 @@
 //   segmento con el informe de ese turno y abre el siguiente, marcado como continuación del proceso. un mensaje tomado a
 //   mitad de turno se acusa con POST …/delivered. el coste, el diff y la vuelta atrás siguen siendo por segmento.
 
-import type { RunContextFields } from './usage.js';
+import type { RunContextFields, RunSpendFields } from './usage.js';
 import type { UsageLimitsFields } from './usage-limits.js';
 
 export const RUN_INBOX_KIND = {
@@ -53,8 +53,8 @@ export interface LegacyClaimLive {
 }
 
 /** lo que el daemon cuenta de un turno al cerrarlo dentro del proceso (los campos del status de un segmento). */
-export interface RunTurnReport extends RunContextFields, UsageLimitsFields {
-  // el total de la sesión hasta ese `result` (como en el status: el server pone la base).
+export interface RunTurnReport extends RunContextFields, RunSpendFields, UsageLimitsFields {
+  // el total de la sesión hasta ese `result` (como en el status: el server pone la base), salvo que costScope diga otra cosa.
   costUsd?: number;
   numTurns?: number;
   // las tool calls de ESE turno.
@@ -63,6 +63,8 @@ export interface RunTurnReport extends RunContextFields, UsageLimitsFields {
   model?: string;
   result?: string;
   lastMessageUuid?: string;
+  // dónde acabó en un backend que no es claude (rewind.ts).
+  checkpoint?: string;
   startTree?: string;
   startHead?: string;
   extraStarts?: Array<{ repo: string; tree: string; head: string }>;
