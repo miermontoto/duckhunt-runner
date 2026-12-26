@@ -65,19 +65,19 @@ const codexClaim = (): ClaimResponse => {
 };
 
 // el registro de verify del binario falso: todas las puertas con `verdict`, salvo `fail` en FAIL.
-async function verified(verdict: string, fail: readonly string[] = []): Promise<void> {
+async function verified(verdict: string, fail: readonly string[] = [], version = FAKE_CODEX_VERIFIED, failVerdict: string = GATE_VERDICT.fail): Promise<void> {
   const sha = await binarySha256(fs.realpathSync(path.join(bin, 'codex')));
   const record: CodexVerifyRecord = {
     v: VERIFY_RECORD_VERSION,
     backend: VERIFY_CACHE_BACKEND,
-    cli: { version: FAKE_CODEX_VERIFIED, sha256: sha },
+    cli: { version, sha256: sha },
     os: hostOs(),
     harness: verifyHarnessId(),
     at: Date.now(),
-    results: CODEX_GATES.map((g) => ({ id: g.id, title: g.title, verdict: fail.includes(g.id) ? GATE_VERDICT.fail : verdict, reason: '', checks: [], observations: [] })) as CodexVerifyRecord['results'],
+    results: CODEX_GATES.map((g) => ({ id: g.id, title: g.title, verdict: fail.includes(g.id) ? failVerdict : verdict, reason: '', checks: [], observations: [] })) as CodexVerifyRecord['results'],
     notes: [],
   };
-  writeVerifyCache(verifyKey(FAKE_CODEX_VERIFIED, sha, hostOs(), verifyHarnessId()), record);
+  writeVerifyCache(verifyKey(version, sha, hostOs(), verifyHarnessId()), record);
 }
 
 // el mcp de la plataforma falso: initialize, tools/list con dos tools y tools/call; anota las cabeceras de autorización.
@@ -177,4 +177,28 @@ test('sin registro de verify, o con una puerta en FAIL, codex se anuncia sin sop
   await verified(GATE_VERDICT.pass, ['G5']);
   await internalsOf.drivers.detect();
   assert.equal(reason(), 'verify_failed:G5', 'process_contained sin demostrar: ninguna clase');
+});
+
+test('una versión de codex nueva con el mismo esquema se ofrece solo con todas las puertas en PASS; una conocida pierde solo lo que falla', async (t) => {
+  const { d } = await daemon(t, 'new-version');
+  const { drivers } = d as unknown as Drivers;
+  const announced = async (): Promise<string> => {
+    await drivers.detect();
+    const codex = drivers.announce(HOST_FACTS)?.find((b) => b.id === 'codex');
+    return codex?.unsupported ?? 'on';
+  };
+  // G17 no es de las atestaciones base ni de las del driver.
+  await verified(GATE_VERDICT.pass, ['G17']);
+  assert.equal(await announced(), 'on', 'conocida');
+  const next = '0.999.0';
+  writeFakeCodex(bin, { version: next });
+  assert.equal(await announced(), 'unverified');
+  await verified(GATE_VERDICT.pass, ['G17'], next);
+  assert.equal(await announced(), 'verify_failed:G17');
+  await verified(GATE_VERDICT.pass, ['G17'], next, GATE_VERDICT.skip);
+  assert.equal(await announced(), `version_unverified:${next}`, 'una puerta sin medir tampoco basta');
+  await verified(GATE_VERDICT.pass, [], next);
+  assert.equal(await announced(), 'on');
+  writeFakeCodex(bin, { version: next, drift: true });
+  assert.equal(await announced(), `version_unverified:${next}`, 'con otro esquema, ni se mira el registro');
 });

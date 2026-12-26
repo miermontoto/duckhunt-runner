@@ -4,7 +4,7 @@
 // veredicto para la auditoría local. con `on`, además se anuncia como backend del claim y corre los runs que el server
 // le manda (`run.backend: codex`).
 // decisiones:
-// - solo se anuncia (enabled) con el binario verificado: su esquema en CODEX_VERIFIED (codex-schema-guard.ts) y un
+// - solo se anuncia (enabled) con el binario verificado: el esquema vendorizado (codex-schema-guard.ts) y un
 //   registro de `backends verify codex` para ESE binario y arnés con las puertas de las atestaciones base en PASS
 //   (codex-attest.ts). lo que no se demostró no se anuncia: el server lo ve como «sin soporte».
 // - el estado del binario se calcula al detectar y se recalcula, en segundo plano, cuando cambia (ruta real, tamaño y
@@ -41,7 +41,7 @@ import { runnerVersion } from '../../version.js';
 import type { AgentDriver, HostFacts, PreparedSegment, SegmentIo, SegmentOutcome, SegmentSpec, ShadowInput, ShadowVerdict } from '../agent-driver.js';
 import { spawnAgent } from '../spawn-agent.js';
 import { backendTmpDir, makeBackendTmpDir } from '../home-gc.js';
-import { codexAttestations, codexDriverReady } from './codex-attest.js';
+import { codexAttestations, codexDriverReady, codexUsableRecord } from './codex-attest.js';
 import { unwrapCommand } from './codex-feed.js';
 import { codexGitAdmins, ensureCodexGitAdmin } from './codex-git.js';
 import { codexCatalogHome, codexHomePath, sandboxDenyPaths, writeCodexHome } from './codex-home.js';
@@ -52,9 +52,10 @@ import { CODEX_MODE, codexModeOf } from './codex-mode.js';
 import { CODEX_COMMAND, CodexPlanRefused, planCodex, renderCodexPlan, type CodexDynamicTool, type CodexPlan, type CodexRunSpec } from './codex-render.js';
 import { codexToolError, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';
 import { CodexReadTools } from './codex-read-tools.js';
-import { codexSchemaGuard, type CodexGuard } from './codex-schema-guard.js';
+import { CODEX_UNSUPPORTED, codexSchemaGuard, type CodexGuard } from './codex-schema-guard.js';
 import { CODEX_TURN_STATUS, CodexSegment, type CodexSegmentResult } from './codex-session.js';
 import { CodexPlatformTools } from './codex-tools.js';
+import { GATE_VERDICT } from './verify/codex-gate-verdict.js';
 import { readVerifyCache, verifyHarnessId, verifyKey, type CodexVerifyRecord } from './verify/codex-verify.js';
 
 /** los resultados de una sombra. */
@@ -180,7 +181,13 @@ export class CodexDriver implements AgentDriver {
     return null;
   }
 
-  // mide el binario si el daemon lo pidió y le falta (una versión que la guarda no conoce no se mide).
+  // el registro que vale para este binario; null = ninguno (codex-attest.ts::codexUsableRecord).
+  private usable(): CodexVerifyRecord | null {
+    const s = this.current();
+    return s !== null && s.guard.ok ? codexUsableRecord(s.record, s.guard.known) : null;
+  }
+
+  // mide el binario si el daemon lo pidió y le falta (uno con otro esquema no se mide: la guarda ya lo apaga).
   private measure(s: CodexBinaryState): void {
     if (!this.autoVerify || this.mode() !== CODEX_MODE.on || !s.guard.ok || !needsMeasure(s.record?.results ?? null)) return;
     void this.verifier
@@ -200,19 +207,21 @@ export class CodexDriver implements AgentDriver {
     const s = this.current();
     if (s === null) return BACKEND_OFF.checking;
     if (!s.guard.ok) return s.guard.reason;
+    // una versión nueva con alguna puerta que ni pasó ni falló (SKIP): no basta para darla por buena.
+    const conclusive = s.record === null || s.record.results.some((r) => r.verdict === GATE_VERDICT.fail || r.verdict === GATE_VERDICT.error);
+    if (!s.guard.known && !conclusive && this.usable() === null) return `${CODEX_UNSUPPORTED.versionUnverified}:${s.guard.version}`;
     const attested = new Set(this.attestations().map((a) => a.id));
     return verifyOffReason(s.record?.results ?? null, this.verifier.verifying, RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].filter((a) => !attested.has(a)));
   }
 
   /** las atestaciones de este binario (codex-attest.ts). */
   attestations(_facts?: HostFacts): readonly BackendAttestationClaim[] {
-    const s = this.current();
-    return s !== null && s.guard.ok ? codexAttestations(s.record, ptraceScope()) : [];
+    return codexAttestations(this.usable(), ptraceScope());
   }
 
   // corre runs: modo on, binario verificado (con las puertas del driver) y las atestaciones de toda clase (las base).
   enabled(): boolean {
-    if (this.mode() !== CODEX_MODE.on || !codexDriverReady(this.current()?.record ?? null)) return false;
+    if (this.mode() !== CODEX_MODE.on || !codexDriverReady(this.usable())) return false;
     const attested = new Set(this.attestations().map((a) => a.id));
     return RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].every((a) => attested.has(a));
   }

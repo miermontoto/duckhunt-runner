@@ -7,7 +7,7 @@
 // - nada se da por bueno aquí: el proceso guarda su registro y el driver lo vuelve a leer. un FAIL es definitivo para ese
 //   binario y código; un ERROR (el arnés no pudo medir) o un proceso que no dejó registro se reintenta, con tope.
 // - el motivo es un código corto (`codigo` o `codigo:detalle`, como los de la guarda de codex): la web lo traduce.
-// non-goals: aflojar la guarda de esquema de codex: una versión que este runner no conoce no se mide sola.
+// non-goals: medir un codex con otro esquema que el vendorizado: su guarda ya lo apaga.
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

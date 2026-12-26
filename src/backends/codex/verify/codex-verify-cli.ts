@@ -82,7 +82,9 @@ export async function backendsCommand(args: readonly string[]): Promise<number> 
   const key = verifyKey(guard.version, await binarySha256(binary), hostOs(), harness);
   const partial = p.gates.length > 0;
   const cached = p.refresh || partial ? null : readVerifyCache(key);
-  const guardNote = guard.ok ? `esquema del app-server: el verificado para ${guard.version}` : `esquema del app-server: ${guard.reason} (el driver lo dejaría unsupported)`;
+  const guardNote = guard.ok
+    ? `esquema del app-server: ${guard.known ? `el verificado para ${guard.version}` : `el de una versión verificada; ${guard.version} es nueva para este runner: el driver le pide todas las puertas en PASS`}`
+    : `esquema del app-server: ${guard.reason} (el driver lo dejaría unsupported)`;
   const version = guard.version;
   const record: CodexVerifyRecord =
     cached ??
