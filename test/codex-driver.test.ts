@@ -112,7 +112,7 @@ async function daemon(t: TestContext, name: string): Promise<{ d: ReturnType<typ
   return { d, created };
 }
 
-type Drivers = { drivers: { detect(): Promise<void>; announce(f: object): { id: string; capabilities: string[]; attestations: { id: string }[] }[] | null } };
+type Drivers = { drivers: { detect(): Promise<void>; announce(f: object): { id: string; capabilities: string[]; attestations: { id: string }[]; unsupported?: string }[] | null } };
 
 before(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'duckhunt-runner-codex-driver-'));
@@ -165,15 +165,16 @@ test('verificado: se anuncia y corre un run de codex con las tools de la platafo
   assert.ok(!calls.includes(TOKEN), 'ni en el argv ni en el env');
 });
 
-test('sin registro de verify, o con una puerta en FAIL, codex no se anuncia y su run falla neutral', async (t) => {
+test('sin registro de verify, o con una puerta en FAIL, codex se anuncia sin soporte, con su motivo, y su run falla neutral', async (t) => {
   const { d, created } = await daemon(t, 'unverified');
   const internalsOf = d as unknown as Drivers;
   await internalsOf.drivers.detect();
-  assert.equal(internalsOf.drivers.announce(HOST_FACTS), null);
+  const reason = (): string | undefined => internalsOf.drivers.announce(HOST_FACTS)?.find((b) => b.id === 'codex')?.unsupported;
+  assert.equal(reason(), 'unverified');
   const claim = codexClaim();
   await d.executeRun(legacyOf(d), claim, new RunLease(claim.run.id));
   assert.equal((created.get('duckhunt') as FakePlatform).results.at(-1)!.report.status, 'failed');
   await verified(GATE_VERDICT.pass, ['G5']);
   await internalsOf.drivers.detect();
-  assert.equal(internalsOf.drivers.announce(HOST_FACTS), null, 'process_contained sin demostrar: ninguna clase');
+  assert.equal(reason(), 'verify_failed:G5', 'process_contained sin demostrar: ninguna clase');
 });

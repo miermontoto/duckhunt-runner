@@ -164,6 +164,10 @@ export interface AgentDriver {
   capabilities(facts: HostFacts): string[];
   /** ¿corre runs ahora? ausente = sí. el principal corre siempre. */
   enabled?(): boolean;
+  /** por qué no corre runs estando encendido en la config (un código, backend-verifier.ts); null o ausente = nada que decir. */
+  offReason?(): string | null;
+  /** en el daemon: mantiene al día por su cuenta lo que el driver necesita verificar para correr. */
+  keepVerified?(): void;
   /** la cuenta del cli para `backend.info` (0.39): solo método de auth y proveedor; null = no se sabe. ausente = no la
    *  da. nunca lanza. */
   backendInfo?(): Promise<V0BackendInfo | null>;

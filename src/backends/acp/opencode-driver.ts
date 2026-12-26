@@ -3,6 +3,8 @@
 // decisiones:
 // - solo se anuncia con el binario verificado: su versión medida por `backends verify opencode` (las puertas O1-On,
 //   opencode-gates.ts) para ese binario y arnés, con las de las atestaciones base en PASS, y el guard disponible.
+// - en el daemon (keepVerified), un binario sin medir se mide solo (backend-verifier.ts), y encendido en la config pero
+//   apagado se anuncia sin soporte, con su motivo (offReason).
 // - por segmento: el relé mcp del run (mcp-relay.ts: el token se queda en el daemon), la política de opencode-profile.ts
 //   en su env, y `opencode acp` dentro de bwrap con las rutas negadas tapadas (salvo el almacén del propio opencode, que
 //   comparte con la persona: decisión de Juan 2026-12-14) y su propio espacio de pids.
@@ -33,6 +35,7 @@ import { spawnAgent } from '../spawn-agent.js';
 import { ACP_CLIENT_NAME, ACP_PROTOCOL_VERSION, ACP_STOP, AcpSegment, type AcpApprovalBridge, type AcpSegmentResult } from './acp-session.js';
 import { readAcpCatalog } from './acp-config.js';
 import { BackendCatalog } from '../backend-catalog.js';
+import { BACKEND_OFF, BackendVerifier, needsMeasure, verifyOffReason, type VerifyLaunch } from '../backend-verifier.js';
 import { backendsRoot } from '../../paths.js';
 import { openMcpRelay, type McpRelay } from './mcp-relay.js';
 import { opencodeAttestations, opencodeDriverReady } from './opencode-attest.js';
@@ -116,7 +119,15 @@ export class OpencodeDriver implements AgentDriver {
     }),
   );
 
-  constructor(private readonly backends: () => unknown = () => undefined) {}
+  private autoVerify = false;
+  private readonly verifier: BackendVerifier;
+
+  constructor(
+    private readonly backends: () => unknown = () => undefined,
+    launch?: VerifyLaunch,
+  ) {
+    this.verifier = new BackendVerifier(this.id, launch);
+  }
 
   get version(): string | null {
     return this.state?.version ?? null;
@@ -168,9 +179,38 @@ export class OpencodeDriver implements AgentDriver {
     } catch {
       key = '';
     }
-    if (this.state !== null && this.state.key === key) return this.state;
+    if (this.state !== null && this.state.key === key) {
+      this.measure(this.state);
+      return this.state;
+    }
     void this.refresh();
     return null;
+  }
+
+  // mide el binario si el daemon lo pidió, le falta y hay con qué (guard y versión).
+  private measure(s: OpencodeState): void {
+    if (!this.autoVerify || this.mode() !== BACKEND_MODE.on || s.version === null || s.guard !== null || !needsMeasure(s.record?.results ?? null)) return;
+    void this.verifier
+      .request(s.key, () => this.refresh())
+      ?.then(() => console.log(`[runner] opencode: ${this.offReason() ?? 'verificado, se ofrece'}`));
+  }
+
+  /** mide solo lo que falte por verificar mientras viva el daemon (backend-verifier.ts). */
+  keepVerified(): void {
+    this.autoVerify = true;
+    this.current();
+  }
+
+  /** por qué no se ofrece estando encendido en la config; null = se ofrece o está apagado. */
+  offReason(): string | null {
+    if (this.mode() !== BACKEND_MODE.on || this.enabled()) return null;
+    const s = this.current();
+    if (s === null) return BACKEND_OFF.checking;
+    if (s.key === '') return BACKEND_OFF.notInstalled;
+    if (s.version === null) return BACKEND_OFF.versionUnknown;
+    if (s.guard !== null) return `${BACKEND_OFF.guard}:${s.guard}`;
+    const attested = new Set(this.attestations().map((a) => a.id));
+    return verifyOffReason(s.record?.results ?? null, this.verifier.verifying, RUN_CLASS_ATTESTATIONS[RUN_CLASS.attendedEdit].filter((a) => !attested.has(a)));
   }
 
   attestations(_facts?: HostFacts): readonly BackendAttestationClaim[] {

@@ -2,9 +2,10 @@
 // el principal: el que anuncia las capabilities planas del cable legacy y ejecuta todo run hasta que el claim diga su
 // backend (P4). en producción es claude code; las pruebas inyectan los suyos (DaemonOptions.drivers).
 // P4a: el anuncio de `backends` (y su capability) solo sale con algún driver activo además del principal; sin ninguno el
-// cable es el de siempre byte a byte. P12: con su catálogo, los modelos de cada uno (ya acotados por backend-catalog.ts).
+// cable es el de siempre byte a byte. uno encendido en la config que no puede correr también se anuncia, `unsupported`
+// con su motivo (offReason): no ofrece nada, pero la persona lo ve. P12: con su catálogo, los modelos de cada uno (ya acotados por backend-catalog.ts).
 
-import { BACKEND_SCOPED_CAPABILITIES, RUNNER_BACKENDS_MAX, RUNNER_CLAUDE_VERSION_MAX_CHARS, type BackendAnnounce } from '../vendor/runner-protocol/index.js';
+import { BACKEND_SCOPED_CAPABILITIES, BACKEND_UNSUPPORTED_MAX_CHARS, RUNNER_BACKENDS_MAX, RUNNER_CLAUDE_VERSION_MAX_CHARS, type BackendAnnounce } from '../vendor/runner-protocol/index.js';
 import type { AgentDriver, HostFacts } from './agent-driver.js';
 
 const SCOPED: ReadonlySet<string> = new Set(BACKEND_SCOPED_CAPABILITIES);
@@ -38,20 +39,29 @@ export class DriverRegistry {
     return driver !== undefined && this.active(driver) ? driver : null;
   }
 
-  /** los backends del claim (t#440 P4a): null salvo con algún driver activo además del principal. */
+  /** los backends del claim (t#440 P4a): null salvo con algún driver activo, o apagado con motivo, además del principal. */
   announce(facts: HostFacts): BackendAnnounce[] | null {
     const active = this.drivers.filter((d) => this.active(d));
-    if (active.length < 2) return null;
-    return active.slice(0, RUNNER_BACKENDS_MAX).map((d) => {
+    const off = this.drivers.flatMap((d) => {
+      const reason = active.includes(d) ? null : (d.offReason?.() ?? null);
+      return reason === null ? [] : [{ id: d.id, version: this.shownVersion(d), capabilities: [], attestations: [], unsupported: reason.slice(0, BACKEND_UNSUPPORTED_MAX_CHARS) }];
+    });
+    if (active.length + off.length < 2) return null;
+    const offered = active.map((d) => {
       const models = d.models?.() ?? [];
       return {
         id: d.id,
-        version: d.version?.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) ?? null,
+        version: this.shownVersion(d),
         capabilities: d.capabilities(facts).filter((c) => SCOPED.has(c)),
         attestations: d.attestations?.(facts) ?? [],
         ...(models.length > 0 ? { models: [...models] } : {}),
       };
     });
+    return [...offered, ...off].slice(0, RUNNER_BACKENDS_MAX);
+  }
+
+  private shownVersion(driver: AgentDriver): string | null {
+    return driver.version?.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) ?? null;
   }
 
   private active(driver: AgentDriver): boolean {
@@ -61,6 +71,11 @@ export class DriverRegistry {
   /** la versión del cli de un backend; null si no está o el daemon no tiene su driver. */
   versionOf(id: string): string | null {
     return this.byId.get(id)?.version ?? null;
+  }
+
+  /** en el daemon: cada driver mide solo lo que le falte para correr. */
+  keepVerified(): void {
+    this.drivers.forEach((d) => d.keepVerified?.());
   }
 
   /** detecta el cli de cada driver. */
