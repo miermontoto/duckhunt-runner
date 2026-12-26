@@ -1,6 +1,6 @@
 {
   "name": "duckhunt-runner",
-  "version": "0.67.0",
+  "version": "0.68.0",
   "description": "Local daemon for duckhunt agent runs: claims runs and launches Claude Code (or, if you turn them on, Codex and OpenCode) headless on your own machine, with your login, your repos and your AWS CLI.",
   "type": "module",
   "license": "PolyForm-Noncommercial-1.0.0",
