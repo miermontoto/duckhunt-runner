@@ -2,7 +2,7 @@
 
 A small daemon that runs [duckhunt](https://duckhunt.info) agents on your own machine.
 
-When something needs investigating, a CloudWatch alarm, a failing check, an issue, duckhunt queues an agent run. The daemon picks it up and launches Claude Code headless, with your Claude subscription, your git repos and your AWS CLI. The agent answers in the run's conversation on duckhunt, and duckhunt pushes the answer to your phone.
+When something needs investigating, a CloudWatch alarm, a failing check, an issue, duckhunt queues an agent run. The daemon picks it up and launches Claude Code headless, with your Claude subscription, your git repos and your AWS CLI. It can also run [Codex and OpenCode](#other-agents) if you turn them on. The agent answers in the run's conversation on duckhunt, and duckhunt pushes the answer to your phone.
 
 You can also start a run yourself. The Agents page on duckhunt is a chat with an agent running on this machine, in one of your repos.
 
@@ -11,6 +11,7 @@ You can also start a run yourself. The Agents page on duckhunt is a chat with an
 - Node 22 or newer
 - [Claude Code](https://claude.com/claude-code) installed and logged in
 - An account on your duckhunt instance
+- Optional: [Codex or OpenCode](#other-agents), installed and logged in
 
 One gotcha: if `ANTHROPIC_API_KEY` is set in the environment, Claude bills the API instead of using your subscription. Unset it for the daemon unless you want that.
 
@@ -49,7 +50,8 @@ npx duckhunt-runner@latest start
 | `status` | Whether the daemon runs, this machine's kit, and what duckhunt knows about it. Run this first when something breaks. |
 | `run "<prompt>"` | A local run, with no server. |
 | `audit` | What ran on this machine. |
-| `conformance` | Check the installed agent CLI. |
+| `conformance` | Check that the installed Claude Code honours its sandbox. |
+| `backends verify <codex\|opencode>` | Run the checks of [another agent](#other-agents) and print each one. |
 
 ## Configuration
 
@@ -72,6 +74,62 @@ A few boundaries worth knowing:
 - Read runs can write Claude's own memory for the repo, which your later sessions there load. Settings → Agents turns that off.
 
 Each conversation works in its own git worktree, cut from `origin/<branch>`, so it can't disturb your working copy. It survives between steps, so its edits are still there when you answer or follow up; the daemon cleans it up later, never when it holds uncommitted changes. In the conversation, `/` suggests your commands and skills, `@` suggests files, attachments travel with your message, and editing one of your earlier messages continues the conversation from there.
+
+## Other agents
+
+Claude Code is the default and runs every kind of run. A machine can also offer Codex and OpenCode, each off until you turn it on in the config:
+
+```json
+{
+  "defaults": {
+    "backends": {
+      "codex": { "mode": "on" },
+      "opencode": { "mode": "on" }
+    }
+  }
+}
+```
+
+They use your own login and your default model, unless you pick another one in duckhunt. The run token never reaches either of them, and your credentials and the runner's state stay unreadable.
+
+- **Codex** runs inside a named permission profile. Go and npm caches live in the run's own temporary folder, because your home is read-only to it. A Codex version this runner doesn't know yet is accepted only if it speaks the same protocol as a known one and passes every check; otherwise it stays off until a runner update. `"mode": "shadow"` only records what Codex would have been sent.
+- **OpenCode** needs Linux and `bwrap`. It runs through its Agent Client Protocol server inside a bubblewrap guard, where the run sees only its own processes. Its sessions show up in your own OpenCode. The repo's OpenCode config is ignored, and the run's own rules go on top of yours.
+
+### What is checked
+
+The runner doesn't take an agent's word for its sandbox. It runs the installed binary against a set of checks (about a minute, no tokens spent) and announces only the guarantees whose checks pass for that exact binary. It repeats them by itself when the binary, or the code they test, changes. If something is missing, duckhunt shows the agent as not available on that machine and why. `duckhunt-runner backends verify codex` (or `opencode`) runs them by hand.
+
+<!-- test/readme-guarantees.test.ts compares both tables with the code -->
+
+| Guarantee | Id | Codex | OpenCode |
+| --- | --- | --- | --- |
+| The run's rules are fixed and nothing in your config or the repo loosens them | `closed_policy` | G6 | O1, O7 |
+| Only the run's MCP servers load | `strict_mcp` | G7 | O2 |
+| Another run can't get this run's token | `token_isolation` | G1, G3 | O3, O5 |
+| Nothing else can take over the channel that controls the agent | `control_private` | G4 | O5 |
+| Cancelling leaves no process behind | `process_contained` | G5 | O6 |
+| The run token stays out of the agent's files, arguments and environment | `own_token_private` | G1 | O3 |
+| It starts from the config the runner writes | `isolated_config` | G6, G7, G9 | O1, O2 |
+| Your credentials can't be read | `secret_paths` | G2 | O4 |
+| The agent's own login stays in its place | `own_credential_confined` | G2, G8 | no |
+| A read run executes nothing from the repo | `no_repo_exec` | G16, G7, G9 | no |
+| An edit run without push permission can't publish | `vcs_push_deny` | G17, G10 | no |
+| No network when the run doesn't browse | `net_policy` | G10 | no |
+| Subagents inherit the limits | `subagent_inherit` | no | no |
+
+"No" means the runner has no check for it, so it doesn't promise it. Subagents are turned off in both. Neither agent is offered at all without the checks for resuming a session and exiting cleanly (G14 and G15 in Codex, O8 in OpenCode).
+
+What a run needs depends on its kind. This is what each agent can take when all its checks pass; whether duckhunt sends it is up to your instance's admin:
+
+| Run | Id | Codex | OpenCode |
+| --- | --- | --- | --- |
+| Edit conversation you watch | `attended_edit` | yes | yes |
+| Read conversation | `attended_read` | yes | no |
+| Unattended read run | `unattended_read` | yes | no |
+| Unattended edit run | `unattended_edit` | yes | no |
+| Investigation | `template` | no | no |
+
+Investigations need a spending cap, and neither agent enforces one yet. Neither reports its cost in dollars either, so `budgetUsdPerDay` doesn't count them.
 
 ## AWS accounts
 
@@ -110,6 +168,8 @@ A new platform starts with nothing exposed: no shell, no edits, no resources. Yo
   }
 }
 ```
+
+A platform that can send work to several agents is also offered Codex, but only while it passes the checks for unattended reading and editing, and never if you gave the platform a `budgetUsdPerDay`. OpenCode is only for duckhunt for now.
 
 The `ceiling` is the most a platform can ever get; `slots`, `runsPerDay` and `budgetUsdPerDay` cap it within the machine. `status --platforms` and `audit` show what each one did.
 
@@ -187,8 +247,6 @@ When the credential is rejected, because the machine was unpaired or its token e
 - The progress feed: while a run works, duckhunt gets what the agent says and one line per tool call, never file contents or command output. An edit conversation's turns also show their diff.
 - Local merges: once an hour the daemon looks in your mapped clones, without fetching, for whether the commits your conversations left reached a trunk branch (`main`, `dev`, `staging`…) or were reverted there. duckhunt gets commit hashes, dates and that branch's name, never code or commit messages.
 - `conformance claude_code` checks that the installed Claude Code honours its sandbox, spending no tokens.
-- Codex: with `"defaults": { "backends": { "codex": { "mode": "on" } } }` the machine also offers OpenAI's Codex CLI for edit conversations you watch. The daemon first checks the installed Codex against the runner's sandbox guarantees (gates G1–G17, about a minute, no tokens spent) and only offers Codex while that check passes for the exact binary you have. It repeats the check by itself when the binary, or the code the gates test, changes; meanwhile, or if it fails, duckhunt shows Codex as not available on that machine and why. `duckhunt-runner backends verify codex` runs it by hand and prints every gate. A Codex version this runner doesn't know yet is accepted only if it speaks the same protocol as a known one and passes every gate; otherwise it stays off until a runner update. Go and npm caches live in the run's own temporary folder, because your home is read-only to Codex. Codex runs inside a named permission profile: your credentials and the runner's state stay unreadable, and the run token never reaches Codex. `"shadow"` only records what Codex would have been sent.
-- OpenCode: with `"defaults": { "backends": { "opencode": { "mode": "on" } } }` (Linux, with `bwrap`) the machine also offers OpenCode for edit conversations you watch, through its Agent Client Protocol server. It uses your OpenCode login and default model, its sessions show up in your own OpenCode, and it runs inside a bubblewrap guard: your credentials and the runner's state are hidden, the run sees only its own processes, and the run token never reaches OpenCode. The repo's OpenCode config is ignored and the run's own rules (what it may do, what it must ask) go on top of yours. The daemon checks it by itself in the same way (gates O1–O8, by hand with `duckhunt-runner backends verify opencode`).
 
 ## Licence
 

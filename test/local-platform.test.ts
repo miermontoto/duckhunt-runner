@@ -342,7 +342,7 @@ test('platforms expose local: crea su entrada con los valores por defecto; el fe
   fs.writeFileSync(old, '{}\n');
   const stale = new Date(Date.now() - EVENTS_TTL_MS - 1000);
   fs.utimesSync(old, stale, stale);
-  const local = new LocalPlatform({ enforcement: () => ({ ceiling: { shell: 'none', fsWrite: false, memory: false, web: false, vcsPush: false, access: {}, platformTools: '*' }, expose: {}, resourceTypes: [], awsCli: false }) });
+  const local = new LocalPlatform({ enforcement: () => ({ ceiling: { shell: 'none', fsWrite: false, memory: false, web: false, vcsPush: false, access: {}, platformTools: '*' }, expose: {}, resourceTypes: [], awsCli: false, backends: [] }) });
   await local.start();
   await local.close();
   assert.ok(!fs.existsSync(old));

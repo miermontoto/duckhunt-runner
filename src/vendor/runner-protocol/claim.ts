@@ -174,6 +174,9 @@ export interface LegacyClaimRun {
   // t#440 P4a (backends.ts), tras extraRepos: el backend en el que corre el run, solo si no es claude_code y a un daemon
   // con RUNNER_CAPABILITY.backends. ausente = claude_code. si no puede correrlo, falla con RUN_BACKEND_UNAVAILABLE_ERROR.
   backend?: string;
+  // t#440 P4b (rewind.ts), tras backend y con sessionId: dónde retomar la sesión de un backend que no es claude, en vez de
+  // resumeAt. solo si ese backend anuncia `rewind`.
+  checkpoint?: string;
 }
 
 /** cadencia y topes del feed de progreso (events.ts) para este run. */
