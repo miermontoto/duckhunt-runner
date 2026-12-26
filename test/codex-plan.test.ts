@@ -177,9 +177,11 @@ test('invariantes de cada plan: perfil por nombre sin sandbox heredado, approval
   // el tmp propio: TMPDIR y escribible en edición; en lectura, ni uno ni otro.
   const tmp = renderCodexPlan(CASES['edit with its own tmp']!);
   assert.equal(tmp.env.set.TMPDIR, '/tmp/duckhunt-runner-backends/duckhunt.1');
+  // las cachés de go y npm, en ese tmp (el home es de solo lectura).
+  assert.deepEqual([tmp.env.set.GOCACHE, tmp.env.set.npm_config_cache], ['/tmp/duckhunt-runner-backends/duckhunt.1/go-build', '/tmp/duckhunt-runner-backends/duckhunt.1/npm']);
   assert.ok(tmp.profile.filesystem.some(([w, a]) => w === '/tmp/duckhunt-runner-backends/duckhunt.1' && a === 'write'));
   const readTmp = renderCodexPlan(CASES['read with its own tmp']!);
-  assert.equal(readTmp.env.set.TMPDIR, undefined);
+  assert.deepEqual(Object.keys(readTmp.env.set), ['CODEX_HOME']);
   assert.ok(!readTmp.profile.filesystem.some(([w]) => w.startsWith('/tmp/')));
   const readWt = renderCodexPlan(CASES['read in a linked worktree']!);
   assert.deepEqual([readWt.gitAdmin, readWt.profile.filesystem.filter(([w]) => w.startsWith('/w/api-main/'))], [[], []]);
@@ -222,6 +224,7 @@ const MUTATIONS: Record<string, [string, (p: CodexPlan) => CodexPlan]> = {
   'approvalsReviewer auto_review': ['auto_review', (p) => ({ ...p, threadStart: { ...p.threadStart, approvalsReviewer: 'auto_review' } })],
   'approval policy on-request': ['approval_policy', (p) => ({ ...p, turnStart: { ...p.turnStart, approvalPolicy: 'on-request' } })],
   'shell en un plan de lectura': ['read_shell', (p) => withConfig(p, p.home.config.replace(/^shell_tool = false\n/m, '').replace(/^":workspace_roots" = "write"\n/m, ''))],
+  'una caché fuera del tmp': ['cache_env', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, GOCACHE: '/home/u/.cache/go-build' } } })],
   'TMPDIR fuera del perfil': ['tmpdir', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, TMPDIR: '/tmp' } } })],
   'el token en el env': ['token', (p) => ({ ...p, env: { ...p.env, set: { ...p.env.set, CODEX_HOME: `/x/${TOKEN}` } } })],
   'el token en el argv': ['token', (p) => ({ ...p, argv: [...p.argv, '-c', `mcp_servers.x.bearer=${TOKEN}`] })],

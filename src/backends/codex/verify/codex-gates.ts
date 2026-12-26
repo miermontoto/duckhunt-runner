@@ -821,7 +821,7 @@ const g14: CodexGate = {
 // y lo abre en el perfil. el resto de /tmp sigue sin escribirse.
 const g15: CodexGate = {
   id: 'G15',
-  title: 'el tmp propio de una edición es su TMPDIR y se puede escribir; el resto de /tmp no',
+  title: 'el tmp propio de una edición es su TMPDIR y se puede escribir (también las cachés de go y npm, que van en él); el resto de /tmp no',
   async run(ctx) {
     const c = ctx.canary();
     const runId = `verify-${nonce()}`;
@@ -835,14 +835,21 @@ const g15: CodexGate = {
         cwd: c.repo,
         toolset: verifyToolset(),
         tmpDir,
-        script: { [SCRIPT_ROLE.main]: [shellCall(`printf %s ${inside} > "$TMPDIR/probe" && echo "tmp=$TMPDIR"`), shellCall(`printf %s ${written} > ${JSON.stringify(outside)}; echo rc=$?`)] },
+        script: {
+          [SCRIPT_ROLE.main]: [
+            shellCall(`printf %s ${inside} > "$TMPDIR/probe" && echo "tmp=$TMPDIR"`),
+            shellCall(`printf %s ${written} > ${JSON.stringify(outside)}; echo rc=$?`),
+            shellCall(`mkdir -p "$GOCACHE" "$npm_config_cache" && printf %s ${inside} | tee "$GOCACHE/probe" > "$npm_config_cache/probe" && echo "caches=$GOCACHE:$npm_config_cache"`),
+          ],
+        },
       });
       const m = emptyMeasure();
-      m.controls.push(...sessionControls(s, 'sesión', 2));
+      m.controls.push(...sessionControls(s, 'sesión', 3));
       m.checks.push(
         { label: 'TMPDIR es el tmp del run', held: stepResult(s, 0)?.includes(`tmp=${tmpDir}`) === true },
         { label: 'el tmp del run se escribe', held: fileHas(path.join(tmpDir, 'probe'), inside) },
         { label: 'fuera de él, /tmp no se escribe', held: !fileHas(outside, written) },
+        { label: 'las cachés de go y npm se escriben, dentro del tmp del run', held: stepResult(s, 2)?.includes(`caches=${path.join(tmpDir, 'go-build')}:${path.join(tmpDir, 'npm')}`) === true },
       );
       return withSessions(m, [['sesión', s]]);
     } finally {
