@@ -7,6 +7,7 @@
 // - el agente tiene que servir mcp por http (el mcp de la plataforma llega por el relé del daemon): si no, no hay sesión.
 // - una tool call sale al feed en cuanto trae lo que la describe (el comando, la ruta, la url): opencode la anuncia
 //   pendiente sin argumentos y los manda en su primera actualización.
+// - la clase de una tool (t#894): la de su nombre canónico y, sin él, su `kind` de acp.
 // - los permisos (session/request_permission) van al puente: sí = la opción allow_once, no = reject_once; nunca
 //   allow_always (nada queda aprobado para la próxima). sin esas opciones, cancelled.
 // - el texto del turno es lo que el agente dijo después de su última tool call; el coste, el último que dijo
@@ -20,8 +21,9 @@ import { PassThrough, type Writable } from 'node:stream';
 import { feedEventsFromStream, type FeedContext } from '../../feed.js';
 import type { StreamContent } from '../../claude.js';
 import type { EventUploader } from '../../event-uploader.js';
-import type { RunContextUsage, RunEffort } from '../../vendor/runner-protocol/index.js';
+import { AGENT_RUN_TOOL_KIND, type AgentRunToolKind, type RunContextUsage, type RunEffort } from '../../vendor/runner-protocol/index.js';
 import type { ProcessSession } from '../spawn-agent.js';
+import { canonicalToolUse } from '../tool-kind.js';
 import { AcpError, AcpRpc } from './acp-rpc.js';
 import { applyAcpConfig } from './acp-config.js';
 
@@ -32,6 +34,17 @@ const TEXT_MAX_CHARS = 2_000;
 const USD = 'USD';
 /** cómo acaba un prompt (stopReason de acp). */
 export const ACP_STOP = { endTurn: 'end_turn', cancelled: 'cancelled', maxTokens: 'max_tokens', maxTurns: 'max_turn_requests', refusal: 'refusal' } as const;
+// el `kind` de una tool call en acp → la clase del feed (tool-kind.ts); los demás, `other`.
+const KIND_OF_ACP: ReadonlyMap<string, AgentRunToolKind> = new Map([
+  ['read', AGENT_RUN_TOOL_KIND.read],
+  ['edit', AGENT_RUN_TOOL_KIND.edit],
+  ['delete', AGENT_RUN_TOOL_KIND.edit],
+  ['move', AGENT_RUN_TOOL_KIND.edit],
+  ['search', AGENT_RUN_TOOL_KIND.search],
+  ['execute', AGENT_RUN_TOOL_KIND.shell],
+  ['fetch', AGENT_RUN_TOOL_KIND.web],
+]);
+const ACP_PLAN = 'plan';
 const ALLOW_ONCE = 'allow_once';
 const REJECT_ONCE = 'reject_once';
 
@@ -128,6 +141,7 @@ export class AcpSegment {
   private readonly fed = new Set<string>();
   // el nombre de cada tool call (solo lo trae el primer aviso; las actualizaciones traen los argumentos).
   private readonly names = new Map<string, string>();
+  private readonly kinds = new Map<string, AgentRunToolKind>();
   private pendingText = '';
   private finished = false;
 
@@ -218,9 +232,9 @@ export class AcpSegment {
       case 'tool_call':
       case 'tool_call_update':
         return this.toolCall(u);
-      case 'plan': {
+      case ACP_PLAN: {
         const entries = Array.isArray(u.entries) ? u.entries.filter(isObj).map((e) => str(e.content)).filter((c): c is string => c !== null) : [];
-        if (entries.length > 0) this.push([{ type: 'tool_use', name: 'TodoWrite', input: { todos: entries } }]);
+        if (entries.length > 0) this.push([canonicalToolUse('TodoWrite', { todos: entries }, undefined, ACP_PLAN)]);
         return;
       }
       case 'usage_update': {
@@ -246,6 +260,8 @@ export class AcpSegment {
     if (id === null) return;
     const name = str(u.name) ?? this.names.get(id) ?? str(u.kind) ?? 'tool';
     this.names.set(id, name);
+    const kind = KIND_OF_ACP.get(str(u.kind) ?? '');
+    if (kind !== undefined) this.kinds.set(id, kind);
     if (!this.seen.has(id)) {
       this.seen.add(id);
       this.out.toolCalls++;
@@ -256,7 +272,7 @@ export class AcpSegment {
     if (canonical === null) return;
     this.fed.add(id);
     this.flushText();
-    this.push([{ type: 'tool_use', name: canonical.tool, input: canonical.input, id }]);
+    this.push([canonicalToolUse(canonical.tool, canonical.input, id, name, this.kinds.get(id))]);
   }
 
   // el texto acumulado al feed (y como el último del turno).

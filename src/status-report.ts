@@ -34,6 +34,8 @@ export interface StatusReport extends RunContextFields, UsageLimitsFields {
   toolsetShadow?: ToolsetShadow;
   // volver atrás (t#564, RewindStatusFields del protocolo): el uuid del último mensaje del asistente y la foto del inicio.
   lastMessageUuid?: string;
+  // lo mismo en un backend que no es claude (t#894, RUN_CHECKPOINT_RE del protocolo); en v0 no viaja.
+  checkpoint?: string;
   startTree?: string;
   startHead?: string;
   // t#743 (live.ts del protocolo): el último turno del proceso lo abrió un despertar del cli, no un mensaje.

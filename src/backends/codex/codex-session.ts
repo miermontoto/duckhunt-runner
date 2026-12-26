@@ -11,6 +11,7 @@
 //   informe no lleva costUsd (desconocido, nunca 0).
 // - el contexto: `last.totalTokens` del último thread/tokenUsage/updated y su ventana (null si codex no la dice); las
 //   compactaciones, los items contextCompaction.
+// - el checkpoint (t#894): el id del turno que codex dio por completado; uno fallido o interrumpido no es un sitio al que volver.
 // - nunca lanza: lo que falla queda en el resultado.
 // non-goals: el proceso (spawn-agent.ts), hablar a mitad de turno y los turnos en el mismo proceso (live_input: siguiente
 // fase), volver atrás (rewind) y el árbol de subagentes.
@@ -18,7 +19,7 @@
 import { PassThrough, type Writable } from 'node:stream';
 import type { FeedContext } from '../../feed.js';
 import type { EventUploader } from '../../event-uploader.js';
-import type { RunContextUsage } from '../../vendor/runner-protocol/index.js';
+import { RUN_CHECKPOINT_RE, type RunContextUsage } from '../../vendor/runner-protocol/index.js';
 import type { ProcessSession } from '../spawn-agent.js';
 import { CODEX_ITEM, CODEX_TOOL_ITEMS, codexFeedEvents } from './codex-feed.js';
 import { CODEX_PROFILE_ID, type CodexPlan } from './codex-render.js';
@@ -64,6 +65,8 @@ export interface CodexSegmentResult {
   toolCalls: number;
   toolsByName: Record<string, number>;
   context: RunContextUsage | undefined;
+  // el turno que acabó, para retomar el hilo en él; undefined = no lo cerró.
+  checkpoint: string | undefined;
 }
 
 /** la sesión json-rpc de un segmento (ver cabecera); `open` la conecta al stdin del proceso que lanza spawnAgent. */
@@ -82,6 +85,7 @@ export class CodexSegment {
     toolCalls: 0,
     toolsByName: {},
     context: undefined,
+    checkpoint: undefined,
   };
   private compactions = 0;
   private turnId: string | null = null;
@@ -175,6 +179,8 @@ export class CodexSegment {
     if (method === CODEX_NOTIFICATION.tokenUsage) this.out.context = contextOf(p.tokenUsage, this.compactions) ?? this.out.context;
     if (method === CODEX_NOTIFICATION.turnCompleted && isObj(p.turn) && (this.turnId === null || p.turn.id === this.turnId)) {
       this.out.turnStatus = str(p.turn.status);
+      const ended = str(p.turn.id);
+      if (this.out.turnStatus === CODEX_TURN_STATUS.completed && ended !== null && RUN_CHECKPOINT_RE.test(ended)) this.out.checkpoint = ended;
       const error = isObj(p.turn.error) ? str(p.turn.error.message) : null;
       this.out.turnError = error !== null ? error.slice(0, TEXT_MAX_CHARS) : null;
       this.finish();

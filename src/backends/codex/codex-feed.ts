@@ -10,11 +10,13 @@
 //   prosa y lo que solo se sabe al acabar (la búsqueda web, el plan) salen al COMPLETAR: agentMessage → texto,
 //   webSearch → WebSearch, plan → TodoWrite.
 // - aggregatedOutput, el resultado de una tool y el razonamiento nunca entran.
+// - cada tool call lleva su clase y, si no se llama igual, el tipo de su item (tool-kind.ts, t#894).
 // - lo que no se reconoce no sale (un tipo nuevo de item no rompe el run).
 // non-goals: el árbol de subagentes (multi_agent va apagado; P12) y el conteo (codex-session.ts).
 
 import { feedEventsFromStream, type FeedContext, type FeedEvent } from '../../feed.js';
 import type { StreamContent } from '../../claude.js';
+import { canonicalToolUse } from '../tool-kind.js';
 import { CodexReadTools } from './codex-read-tools.js';
 import { CODEX_NOTIFICATION } from './codex-schema.js';
 
@@ -53,15 +55,15 @@ export function unwrapCommand(command: string): string {
   return DOUBLE_QUOTED_RE.exec(inner)?.[1] ?? inner;
 }
 
-// un tool_use de claude con el id del item.
-const toolUse = (name: string, input: Obj, id: string): StreamContent => ({ type: 'tool_use', name, input, id });
+// el tool_use canónico de un item; `native` = cómo lo llama codex, si no es el mismo nombre.
+const toolUse = (name: string, input: Obj, id: string, native: string = name): StreamContent => canonicalToolUse(name, input, id, native);
 
 // lo que dice un item al empezar (las tool calls).
 function startedContent(item: Obj, id: string, platformServer: string | undefined): StreamContent[] {
   switch (item.type) {
     case CODEX_ITEM.commandExecution: {
       const command = str(item.command);
-      return command !== null ? [toolUse('Bash', { command: unwrapCommand(command) }, id)] : [];
+      return command !== null ? [toolUse('Bash', { command: unwrapCommand(command) }, id, CODEX_ITEM.commandExecution)] : [];
     }
     case CODEX_ITEM.fileChange:
       return (Array.isArray(item.changes) ? item.changes : []).filter(isObj).flatMap((c, i): StreamContent[] => {
@@ -69,7 +71,7 @@ function startedContent(item: Obj, id: string, platformServer: string | undefine
         const kind = isObj(c.kind) ? str(c.kind.type) : null;
         if (file === null || kind === null) return [];
         const sub = i === 0 ? id : `${id}-${i}`;
-        return [kind === 'add' ? toolUse('Write', { file_path: file }, sub) : toolUse('Edit', { file_path: kind === 'delete' ? `${file} (${DELETED})` : file }, sub)];
+        return [kind === 'add' ? toolUse('Write', { file_path: file }, sub, CODEX_ITEM.fileChange) : toolUse('Edit', { file_path: kind === 'delete' ? `${file} (${DELETED})` : file }, sub, CODEX_ITEM.fileChange)];
       });
     case CODEX_ITEM.mcpToolCall: {
       const [server, tool] = [str(item.server), str(item.tool)];
@@ -100,7 +102,7 @@ function completedContent(item: Obj, id: string): StreamContent[] {
     }
     case CODEX_ITEM.plan: {
       const steps = (str(item.text) ?? '').split('\n').filter((l) => PLAN_STEP_RE.test(l));
-      return steps.length > 0 ? [toolUse('TodoWrite', { todos: steps }, id)] : [];
+      return steps.length > 0 ? [toolUse('TodoWrite', { todos: steps }, id, CODEX_ITEM.plan)] : [];
     }
     default:
       return [];

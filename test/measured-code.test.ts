@@ -40,6 +40,7 @@ const UNMEASURED: Readonly<Record<string, string>> = {
   'run-id.js': 'el formato de un id',
   'run-mcp-config.js': 'el mcp-config de claude que siembra el canario',
   'vendor/runner-protocol/index.js': 'el barrel: lo que decide el plan entra por los runs sintéticos, y las credenciales por su fichero',
+  'backends/tool-kind.js': 'la clase de una tool en el feed',
   'version.js': 'la versión no cambia lo medido',
 };
 

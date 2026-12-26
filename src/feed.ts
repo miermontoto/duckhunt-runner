@@ -37,6 +37,7 @@ import {
   type AgentRunEventTask,
   type AgentRunTaskStatus,
   type AgentRunTaskType,
+  type AgentRunToolKind,
 } from './vendor/runner-protocol/index.js';
 
 // tipos de evento del feed (AGENT_RUN_EVENT_KIND del protocolo).
@@ -51,6 +52,9 @@ export interface FeedEvent {
   toolUseId?: string;
   parentToolUseId?: string;
   task?: AgentRunEventTask;
+  // t#894: la clase de una tool call y el nombre que le da su cli; claude no los lleva.
+  toolKind?: AgentRunToolKind;
+  nativeTool?: string;
 }
 
 export interface FeedContext {
@@ -262,7 +266,15 @@ function eventFromContent(c: StreamContent, ctx: FeedContext, parent: string | n
   }
   if (c.type === 'tool_use' && typeof c.name === 'string' && c.name && !INTERNAL_TOOLS.has(c.name)) {
     const id = cliId(c.id);
-    return { kind: FEED_KIND.tool, tool: clip(c.name, TOOL_NAME_MAX_CHARS), body: summarizeToolUse(c.name, c.input, ctx), ...(id ? { toolUseId: id } : {}), ...under };
+    return {
+      kind: FEED_KIND.tool,
+      tool: clip(c.name, TOOL_NAME_MAX_CHARS),
+      body: summarizeToolUse(c.name, c.input, ctx),
+      ...(id ? { toolUseId: id } : {}),
+      ...under,
+      ...(c.toolKind ? { toolKind: c.toolKind } : {}),
+      ...(c.nativeTool ? { nativeTool: clip(c.nativeTool, TOOL_NAME_MAX_CHARS) } : {}),
+    };
   }
   // thinking, tool_result, imágenes…: fuera del feed a propósito.
   return null;
