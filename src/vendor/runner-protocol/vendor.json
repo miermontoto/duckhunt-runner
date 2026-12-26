@@ -1,13 +1,13 @@
 {
   "version": "0.39.0",
   "contentHash": "e0b84fb96dba3bd2d7ccd324605ec4d4406679a012085b99770c5d651999e38d",
-  "modulesVersion": "0.44.0",
+  "modulesVersion": "0.46.0",
   "commits": {
-    "modules": "9433d09a9759d4b752530253039087d25a24eac2",
+    "modules": "fdeba75654af9441d5c141552573a4ed7f1d0111",
     "fixtures": "1b3af24b9ef014b84c412a35fbae117ae2f1d484"
   },
   "files": {
-    "index.ts": "e0f572a79550fd620174705b96d85950692d6aec0c672e439fe2d191af5796d1",
+    "index.ts": "aeb3784021b303443ab47b1bb97783f922a9319d39a11d38e3755714c4cff0ea",
     "agent-credentials.ts": "222abc95a5de754cdabb145acc542eee796ee65ffb9ef658a9b51eee418d3eb1",
     "approval-match.ts": "ea90781afe52faae6551b6beb048a0f4344df0f3428129926bcd1237035b53fc",
     "attachments.ts": "3ad683c3112c0a7650518527e45ebe40504c59e675d762532838e8173786af58",
@@ -17,24 +17,24 @@
     "backends.ts": "be82f318bb49f7abb3edabca26b1587bbab2cdbe8d01545205acdf8e3a14daa3",
     "capabilities.ts": "0515713fad24c16a0ddd9ff3f56b3ded913b6b238cd7b4bb3b6fc7673c2319ef",
     "changes.ts": "ae33e872b8ef63ffa5165d06d43316ffefbcbdecac070bcdaafaf476c8935506",
-    "claim.ts": "c7661302efc4acc036c4e48b28536a9bf9b708276a674ec87c5d6991c2c3c9f9",
+    "claim.ts": "99ff99a993c47f4251e5bbe987965271b7cc77c09eecb169c8d0eb946f222052",
     "effort.ts": "ffed195492916ccaa26671a067a318d16029066aa75c863be27ea783a4b7f694",
     "end-turn.ts": "be29cee32188261ccd26debf24dbb8d05698c70c9fea642d4794f488b4abf5c2",
     "errors.ts": "73fab88160609b14ae3f49eff51265647843a4baf1cedfc8ac573cf686599304",
-    "events.ts": "1412cf310c37e65ff970dbe69ce51e9e8a220d073d2d84652e0c362effe198e3",
+    "events.ts": "003130d29839fbefe42d5cfe6fd8a303cda65c21dd86791fe06a2881c663de4c",
     "failures.ts": "70a830f66b5a4ece3bd6df71e323fa13d80809d496e2df3ae686781783c11f8b",
     "fix-proof.ts": "ac7f391495f2c2f289fe518a2b78d4f6bfaf89edc8c13e9e98fdd566983726be",
     "limits.ts": "412f297046ad61b3aab8d82292d7d9fca4ae11c142813f33a82cebb38ab57705",
-    "live.ts": "4e6ee341f6c46c21173f874b4d232340e74713a3ad4bcaf1e6d537afa39f0095",
+    "live.ts": "45d20b3b980c58bed9f282ec006d9ce8d1d2e25fae80683c806e6f0ff2fe1790",
     "local-trunk.ts": "f034f3a8b9e22587a2691ee8574a1865611507d682aab9737b62c89baee64a74",
     "read-git.ts": "b4deddbcbb402c91bfa0d092d45f1d4f85fbef4c18b79f4ee24484c8137ea54d",
     "resources.ts": "35fd39549fa713ccc70ee43d049fa12f052c40b24ea8c197c207810cbdbab829",
     "repo-files.ts": "72cd5d8ac27e72a54d37ca836ad4ad6c25b9200252a333678bbabb42c589c828",
-    "rewind.ts": "76f9b6c3e086c30aa80f4c3a07ae4bcd9aafbc9d88228113b193af1a4c00147c",
-    "slash-commands.ts": "81a32d00199898c38c7a63ec9f61e1a184a29fd2645957505f46c73be7414f4a",
+    "rewind.ts": "63154b76f9607d45de5157d90b0ba35309a6de4518762566b9e1b5f0fb13dc4c",
+    "slash-commands.ts": "ff8f20dc142ab6173d153fa751981f60aa6930bcac49d3e0d698a5a293a97b1d",
     "toolset.ts": "43f1bc8ff39d017a7bb2ff1b3a932b94ee196dbdff1aca860de11e326344347f",
     "usage-limits.ts": "1f5ce5821bb05fe66e8981fcadc01fc00e53be7b0aa533707ce9b86d4d9f8192",
-    "usage.ts": "aab3158a0edcd1af9ce4c8f188615b408119d5436147ec96e9f14467860b3e54",
-    "v0.ts": "f282aaa2880e0fac0c176465aae2305eb8032e2771e207b635234114734853d0"
+    "usage.ts": "5d6ddcf3ef582b37f358a414dc84d297feea8537740866022ecbebc2b25aca74",
+    "v0.ts": "7fa423eee4ae1a758f3a8dd97fe160054c545af4340b4c99fc4cd509196f32e2"
   }
 }

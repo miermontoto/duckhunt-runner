@@ -14,6 +14,8 @@
 //   contrato que el legacy (un intento, nunca lanza). sin la extensión de conversaciones el daemon no sabe cuándo se
 //   cierra una: su carpeta de adjuntos se borra con cada segmento (attachmentsPerSegment). `backend.info` (la cuenta de
 //   claude, sin correo ni organización) solo va a una plataforma cuyo discovery lista V0_FEATURE.backendInfo.
+// - (0.46, t#440 P15) `backends` solo va a una plataforma cuyo discovery lista alguno de los que se le ofrecen además del
+//   principal (backends/platform-backends.ts); con el principal delante, como en el legacy.
 // - un http de error se loguea con su status y el código y el mensaje de su sobre (failure-reason.ts); sin sobre, un
 //   texto corto o el status con su content-type y su tamaño, nunca una página html.
 
@@ -35,9 +37,11 @@ import {
   V0_NAME_OF_CAPABILITY,
   V0_RUNNER_STATE,
   v0AttachmentPath,
+  v0BackendAnnounceOf,
   v0RunPath,
   type ClaimRequestV0,
   type RunnerCapability,
+  type V0BackendAnnounce,
   type V0BackendInfo,
 } from '../vendor/runner-protocol/index.js';
 import { claimOfV0, v0RunIdOf } from './claim-v0.js';
@@ -134,6 +138,13 @@ export class V0Platform implements Platform {
     return doc.extensions.get(DUCKHUNT_EXT_NS)?.[name] ?? null;
   }
 
+  // los backends que se anuncian (ver cabecera); [] = solo el principal, sin lista.
+  private backendsFor(a: ClaimAnnounce, doc: V0Discovery): V0BackendAnnounce[] {
+    const offered = (this.ctx?.enforcement().backends ?? []).filter((id) => doc.backends.has(id));
+    if (offered.length === 0) return [];
+    return (a.backends ?? []).filter((b) => b.id === V0_BACKEND.claudeCode || offered.includes(b.id)).map(v0BackendAnnounceOf);
+  }
+
   private claimBody(a: ClaimAnnounce, doc: V0Discovery, info: V0BackendInfo | null): ClaimRequestV0 {
     const { replacesClientId } = this.transport.credential;
     const duckhuntExt = doc.extensions.has(DUCKHUNT_EXT_NS);
@@ -143,6 +154,7 @@ export class V0Platform implements Platform {
       ...(a.kept ? { keptWorktrees: a.kept } : {}),
     };
     const repoHealth = (a.repoIssues ?? []).flatMap((i) => (i.repo === null ? [] : [{ type: RESOURCE_TYPE.repo, key: i.repo, kind: i.kind, ...(i.count !== undefined ? { count: i.count } : {}) }]));
+    const backends = this.backendsFor(a, doc);
     const browserHealth = (a.browsers?.health ?? []).map((h) => ({ type: RESOURCE_TYPE.browser, key: h.key, kind: h.kind }));
     return {
       runner: {
@@ -157,6 +169,7 @@ export class V0Platform implements Platform {
         ...(a.claudeVersion ? { version: a.claudeVersion.slice(0, RUNNER_CLAUDE_VERSION_MAX_CHARS) } : {}),
         ...(info ? { info } : {}),
       },
+      ...(backends.length > 0 ? { backends } : {}),
       ...v0Announce(a.capabilities),
       resources: [
         { type: RESOURCE_TYPE.repo, keys: [...a.repos] },

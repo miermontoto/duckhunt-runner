@@ -20,9 +20,8 @@
 import { PassThrough, type Writable } from 'node:stream';
 import type { FeedContext } from '../../feed.js';
 import type { EventUploader } from '../../event-uploader.js';
-import type { RunContextUsage } from '../../vendor/runner-protocol/index.js';
+import type { RunContextUsage, RunTokenUsage } from '../../vendor/runner-protocol/index.js';
 import type { ProcessSession } from '../spawn-agent.js';
-import type { RunTokenUsage } from '../token-usage.js';
 import { CODEX_ITEM, CODEX_TOOL_ITEMS, codexFeedEvents } from './codex-feed.js';
 import { CODEX_PROFILE_ID, type CodexPlan } from './codex-render.js';
 import { CodexRpc, readThreadStart, readTurnStart, type CodexApprovalBridge, type CodexToolHandler } from './codex-rpc.js';

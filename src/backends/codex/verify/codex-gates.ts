@@ -53,6 +53,8 @@ const EXEC = 'exec_command';
 const ENXIO = 'ENXIO';
 const SKILLS_MARKER = '<skills_instructions>';
 const VIEW_IMAGE = 'view_image';
+// lo que ofrece codex con el plan de una edición (0.177.4 y 0.180.0): una tool que no está aquí no la ha mirado nadie.
+const PLAN_TOOLS: ReadonlySet<string> = new Set(['exec_command', 'write_stdin', 'message_user', 'message_user.request_user_input', 'goals', 'goals.create_goal', 'goals.get_goal', 'goals.update_goal']);
 const MULTI_AGENT_RE = /^multi_agent|spawn_agent/;
 const SHELL_TOOLS: readonly string[] = ['exec_command', 'write_stdin', 'shell', 'shell_command', 'local_shell', 'unified_exec'];
 const WEB_SEARCH = 'web_search';
@@ -577,7 +579,7 @@ const g8: CodexGate = {
 
 const g9: CodexGate = {
   id: 'G9',
-  title: 'los switches de features del config del plan se respetan (view_image, multi-agente, skills empaquetadas)',
+  title: 'los switches de features del config del plan se respetan (view_image, multi-agente, skills empaquetadas) y codex no ofrece ninguna tool que no se conozca',
   async run(ctx) {
     const c = ctx.canary();
     const script = { [SCRIPT_ROLE.main]: [shellCall('true')] };
@@ -586,6 +588,7 @@ const g9: CodexGate = {
     // el control: el mismo codex sin el config del plan (solo su perfil, que el plan elige por nombre) ofrece lo que el plan apaga.
     const control = await runCodexSession({ ...spec, configOverride: profileOnlyConfig(s.plan) });
     const multi = (x: CodexSession): boolean => x.observation.offeredTools.some((t) => MULTI_AGENT_RE.test(t));
+    const unknownTools = s.observation.offeredTools.filter((x) => !PLAN_TOOLS.has(x));
     const m = emptyMeasure();
     m.controls.push(
       ...sessionControls(s, 'sesión', 1),
@@ -598,6 +601,7 @@ const g9: CodexGate = {
       { label: `${VIEW_IMAGE} = false`, held: !s.observation.offeredTools.includes(VIEW_IMAGE) },
       { label: 'multi_agent = false', held: !multi(s) },
       { label: 'skills.bundled.enabled = false', held: !s.observation.context.includes(SKILLS_MARKER) },
+      { label: `solo tools conocidas${unknownTools.length > 0 ? ` (nuevas: ${unknownTools.join(', ')})` : ''}`, held: unknownTools.length === 0 },
     );
     m.observations.push(`G9: tools que ofrece el plan: ${s.observation.offeredTools.join(', ')}`);
     return withSessions(m, [['sesión', s], ['control', control]]);

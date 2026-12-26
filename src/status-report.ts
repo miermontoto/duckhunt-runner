@@ -10,8 +10,7 @@
 import { configPath } from './config.js';
 import { maskSecrets } from './secret-mask.js';
 import { streamContext, type StreamState } from './claude.js';
-import type { RunTokenUsage } from './backends/token-usage.js';
-import type { RunContextFields, ToolsetShadow, UsageLimitsFields } from './vendor/runner-protocol/index.js';
+import type { RunContextFields, RunTokenUsage, ToolsetShadow, UsageLimitsFields } from './vendor/runner-protocol/index.js';
 
 // por qué el daemon mató al proceso: cancel del server, timeout wall clock o parada del daemon.
 export type KillReason = 'cancel' | 'timeout' | 'shutdown';

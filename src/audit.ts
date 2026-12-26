@@ -19,13 +19,13 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { quotaTokens, type RunTokenUsage } from './backends/token-usage.js';
+import { quotaTokens } from './backends/token-usage.js';
 import type { ClaimResponse } from './claim.js';
 import { auditDir, auditPath, auditRoot, PLATFORM_ID_RE } from './paths.js';
 import type { MaterializedSummary } from './resources/lifecycle.js';
 import { ACCESS, type ResourceRequest } from './resources/types.js';
 import type { StatusReport } from './status-report.js';
-import { RUN_BACKEND_UNAVAILABLE_ERROR, type ToolsetV1 } from './vendor/runner-protocol/index.js';
+import { RUN_BACKEND_UNAVAILABLE_ERROR, type RunTokenUsage, type ToolsetV1 } from './vendor/runner-protocol/index.js';
 
 export const AUDIT_VERSION = 1;
 export const AUDIT_EVENT = {

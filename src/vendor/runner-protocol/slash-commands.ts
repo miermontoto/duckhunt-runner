@@ -13,6 +13,8 @@
 //   va a cada composer; la web solo filtra lo que llega.
 // - son datos de presencia: lo que pasa de los topes se recorta y lo que no tiene forma se descarta. la descripción de un
 //   comando del proyecto la escribe cualquiera con push al repo: es texto, nunca instrucciones.
+// - otros backends (t#440 P4b): lo de arriba es de claude; el catálogo de otro backend que anuncia `slash_commands` va en
+//   `backends`, aparte y con la misma forma. nunca se mezclan: una skill de claude no existe en codex.
 // non-goals: ejecutar el comando de forma determinista (el cli solo lo expande al principio del prompt y el contrato de
 // duckhunt va delante; con --resume no se puede mover a --append-system-prompt) y los built-ins.
 
@@ -47,8 +49,19 @@ export interface SlashCommand {
 }
 
 /** cuerpo de POST /api/runner/slash-commands: el catálogo ENTERO de la máquina (reemplaza al guardado). */
-export interface RunnerSlashCommands {
+export interface RunnerSlashCommands extends SlashCommandCatalog {
+  // los de los demás backends de la máquina; ausente = ninguno tiene.
+  backends?: RunnerBackendSlashCommands[];
+}
+
+/** los comandos de un backend en una máquina. */
+export interface SlashCommandCatalog {
   user: SlashCommand[];
   // repo en la grafía del mapa de la máquina (ws/slug) → sus comandos de proyecto.
   repos: { repo: string; commands: SlashCommand[] }[];
+}
+
+/** el catálogo de un backend que no es claude. */
+export interface RunnerBackendSlashCommands extends SlashCommandCatalog {
+  backend: string;
 }

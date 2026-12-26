@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { BackendSlashCommands, NamedBackendSlash } from './backends/backend-slash.js';
+import type { BackendSlashCommands } from './backends/backend-slash.js';
 import { maskSecrets } from './secret-mask.js';
 import {
   SLASH_COMMAND_ARGUMENT_HINT_MAX_CHARS,
@@ -36,6 +36,7 @@ import {
   SLASH_COMMAND_REPOS_MAX,
   SLASH_COMMAND_SCOPE,
   SLASH_COMMANDS_MAX,
+  type RunnerBackendSlashCommands,
   type RunnerSlashCommands,
   type SlashCommand,
   type SlashCommandScope,
@@ -294,7 +295,7 @@ interface Stored {
   userFromRead: boolean;
   repos: Record<string, SlashCommand[]>;
   // los de los demás backends; ausente = ninguno.
-  backends?: NamedBackendSlash[];
+  backends?: RunnerBackendSlashCommands[];
 }
 
 /** lo que se sube, con su huella. */
@@ -374,7 +375,7 @@ export class SlashCommandCatalog {
   pending(now = Date.now()): SlashCommandsUpload | null {
     const { backends } = this.stored;
     if (this.stored.user.length === 0 && Object.keys(this.stored.repos).length === 0 && !backends) return null;
-    const catalog: RunnerSlashCommands & { backends?: NamedBackendSlash[] } = { user: this.stored.user, repos: Object.entries(this.stored.repos).map(([repo, commands]) => ({ repo, commands })), ...(backends ? { backends } : {}) };
+    const catalog: RunnerSlashCommands = { user: this.stored.user, repos: Object.entries(this.stored.repos).map(([repo, commands]) => ({ repo, commands })), ...(backends ? { backends } : {}) };
     const hash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
     if (this.uploaded === hash || now - this.failedAt < SLASH_COMMANDS_RETRY_MS) return null;
     return { catalog, hash };

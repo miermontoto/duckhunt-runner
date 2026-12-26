@@ -6,7 +6,7 @@
 // - una lectura que falla deja los de antes y se reintenta en la siguiente.
 
 import { maskSecrets } from '../secret-mask.js';
-import { SLASH_COMMAND_DESCRIPTION_MAX_CHARS, SLASH_COMMAND_NAME_RE, SLASH_COMMAND_REPOS_MAX, SLASH_COMMANDS_MAX, type SlashCommand, type SlashCommandScope } from '../vendor/runner-protocol/index.js';
+import { SLASH_COMMAND_DESCRIPTION_MAX_CHARS, SLASH_COMMAND_NAME_RE, SLASH_COMMAND_REPOS_MAX, SLASH_COMMANDS_MAX, type SlashCommand, type SlashCommandCatalog, type SlashCommandScope } from '../vendor/runner-protocol/index.js';
 
 /** cada cuánto se vuelven a leer sin que corra nada. */
 export const SLASH_READ_TTL_MS = 30 * 60 * 1000;
@@ -18,15 +18,7 @@ export interface SlashRepo {
 }
 
 /** lo que dice un driver: los de la persona y, por repo, los suyos. */
-export interface BackendSlashCommands {
-  user: SlashCommand[];
-  repos: { repo: string; commands: SlashCommand[] }[];
-}
-
-/** los de un backend tal como viajan (RunnerBackendSlashCommands del protocolo 0.45.0). */
-export interface NamedBackendSlash extends BackendSlashCommands {
-  backend: string;
-}
+export type BackendSlashCommands = SlashCommandCatalog;
 
 /** un comando con su descripción en una línea, enmascarada y recortada; null si su nombre no se puede invocar. */
 export function slashCommand(name: string, description: string | null, scope: SlashCommandScope): SlashCommand | null {

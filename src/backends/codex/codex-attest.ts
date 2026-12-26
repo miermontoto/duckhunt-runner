@@ -6,10 +6,13 @@
 // - la evidencia es `conformance`: la medida local contra el cli real con el proveedor guionizado.
 // - token_isolation además pide kernel.yama.ptrace_scope ≥ 1 en linux (P6): con 0, un proceso del mismo usuario lee la
 //   memoria de otro.
+// - una versión de codex que este runner no conoce (guarda con `known: false`) solo vale con TODAS las puertas en PASS: en
+//   una conocida, una puerta que falla solo le quita lo que demuestra; en una nueva es que algo cambió.
 // - subagent_inherit (multi_agent va apagado) no sale de ninguna puerta aún.
 
 import { ATTESTATION_EVIDENCE, BACKEND_ATTESTATION, type BackendAttestation, type BackendAttestationClaim } from '../../vendor/runner-protocol/index.js';
 import { GATE_VERDICT } from './verify/codex-gate-verdict.js';
+import { CODEX_GATES } from './verify/codex-gates.js';
 import type { CodexVerifyRecord } from './verify/codex-verify.js';
 
 /** las puertas que demuestran cada atestación (ver cabecera). */
@@ -36,6 +39,10 @@ export const CODEX_ATTESTATION_GATES: Readonly<Partial<Record<BackendAttestation
 export const CODEX_DRIVER_GATES: readonly string[] = ['G14', 'G15'];
 // el ptrace_scope mínimo para token_isolation.
 const PTRACE_SCOPE_MIN = 1;
+
+/** el registro con el que se puede contar para esa versión (ver cabecera); null = con ninguno. */
+export const codexUsableRecord = (record: CodexVerifyRecord | null, known: boolean): CodexVerifyRecord | null =>
+  record !== null && (known || CODEX_GATES.every((g) => record.results.some((r) => r.id === g.id && r.verdict === GATE_VERDICT.pass))) ? record : null;
 
 /** ¿pasó el binario las puertas de las que depende el driver? */
 export const codexDriverReady = (record: CodexVerifyRecord | null): boolean =>

@@ -17,6 +17,9 @@
 //   adjunto hace de id, así el fichero local es `<n>-<name>` (v0AttachmentFileName) y la bajada pide ese ordinal. un
 //   segmento de lectura sin leer ficheros (fsRead false), sin repo y con adjuntos lleva `scopedRead`: lee solo su
 //   carpeta (claim.ts).
+// - (0.46, t#440 P15) `backendId` elige otro backend de la máquina: solo uno que se le ofrece a esta plataforma
+//   (backends/platform-backends.ts), nunca otro en su lugar. un tope en usd con él se rechaza: no informa de su coste, así
+//   que nadie lo haría cumplir. la sesión solo se retoma si es de ese backend.
 // - el resultado pasa por la misma validación que un claim legacy (claim.ts::parseClaimBody): ids de tool para argv,
 //   perfil de lectura sin escritura, permission mode, sesión, modelo, rama, bloque mcp.
 // un claim rechazado se cierra como failed con su código (CLAIM_REJECT) y el motivo, sin paths.
@@ -42,6 +45,7 @@ export const CLAIM_REJECT = {
   notAllowed: 'resource_not_allowed',
   withoutGrant: 'resource_without_grant',
   mcpOrigin: 'mcp_server_not_allowed',
+  backend: 'backend_not_offered',
 } as const;
 export type ClaimRejectCode = (typeof CLAIM_REJECT)[keyof typeof CLAIM_REJECT];
 
@@ -62,6 +66,8 @@ export interface V0Enforcement {
   // tipos de recurso que sirve este daemon (resources/registry.ts).
   resourceTypes: readonly string[];
   awsCli: boolean;
+  // los backends que se le ofrecen además del principal.
+  backends: readonly string[];
   // base de la plataforma (su credencial): el único origen en el que pueden vivir sus servidores mcp.
   platformBaseUrl: string;
 }
@@ -190,6 +196,14 @@ function backendLists(raw: unknown): { allowed: string[]; disallowed: string[]; 
   return strings(allowed) && strings(disallowed) && typeof permissionMode === 'string' ? { allowed, disallowed, permissionMode } : null;
 }
 
+// el backend del run (ver cabecera): null = el principal.
+function backendIdOf(raw: Obj, budgeted: boolean, offered: readonly string[]): string | null {
+  const id = raw.backendId;
+  if (id === undefined || id === V0_BACKEND.claudeCode) return null;
+  if (typeof id !== 'string' || !offered.includes(id)) return reject(CLAIM_REJECT.backend, 'el run pide un backend que esta máquina no ofrece a la plataforma');
+  return budgeted ? reject(CLAIM_REJECT.backend, `${id} no informa de su coste: no puede cumplir budgetUsd`) : id;
+}
+
 /** el claim de v0 listo para ejecutar con la política aplicada (ver cabecera). lanza ClaimRejectedError. */
 export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
   if (!isObj(raw)) return reject(CLAIM_REJECT.invalid, 'run no es un objeto');
@@ -220,7 +234,8 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
   const own = isObj(raw.ext) && isObj(raw.ext[DUCKHUNT_EXT_NS]) ? raw.ext[DUCKHUNT_EXT_NS] : {};
   const repo = toolset.grants.find((g) => g.type === REPO_TYPE) ?? null;
   const aws = toolset.grants.find((g) => g.type === AWS_TYPE) ?? null;
-  const session = isObj(raw.session) && raw.session.backend === V0_BACKEND.claudeCode ? raw.session.handle : null;
+  const backend = backendIdOf(raw, limits.budgetUsd !== undefined, e.backends);
+  const session = isObj(raw.session) && raw.session.backend === (backend ?? V0_BACKEND.claudeCode) ? raw.session.handle : null;
   const lease = isObj(raw.lease) ? raw.lease : {};
   // la forma del legacy, para pasar por su misma validación (claim.ts::parseClaimBody).
   const legacyShaped = {
@@ -241,6 +256,7 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
       segment,
       model: raw.model,
       effort: raw.effort,
+      backend,
     },
     prompt: raw.prompt,
     fallbackPrompt: typeof raw.fallbackPrompt === 'string' ? raw.fallbackPrompt : null,
@@ -261,7 +277,7 @@ export function claimOfV0(raw: unknown, e: V0Enforcement): AdaptedClaim {
   } catch (err) {
     return reject(CLAIM_REJECT.invalid, (err as Error).message);
   }
-  const server = backendLists(raw.backend);
+  const server = backend === null ? backendLists(raw.backend) : null;
   const scopedRead = toolset.fsRead === false && profile === PROMPT_PROFILE.read && repo === null && (claim.attachments?.files.length ?? 0) > 0;
   return {
     claim: {
