@@ -99,6 +99,16 @@ test('hilo nuevo: perfil comprobado, turno con el prompt, feed canónico, tools 
       ['text', null, 'listo: el login ya funciona'],
     ],
   );
+  assert.deepEqual(
+    feed.map((e) => [e.toolKind, e.nativeTool]),
+    [
+      ['shell', 'commandExecution'],
+      ['edit', 'fileChange'],
+      ['edit', 'fileChange'],
+      ['mcp', undefined],
+      [undefined, undefined],
+    ],
+  );
   assert.deepEqual(approvals.map((a) => [a.kind, a.command]), [['command', "/usr/bin/bash -lc 'npm test'"]]);
   assert.deepEqual(toolCalls, [{ threadId: 'thr_1', turnId: 'turn_1', callId: 'd1', tool: 'duckhunt-run-reply', arguments: { body: 'hecho' } }]);
   assert.deepEqual(fake.answers.get('item/tool/call')?.result, { contentItems: [{ type: 'inputText', text: 'ok' }], success: true });
@@ -110,6 +120,8 @@ test('hilo nuevo: perfil comprobado, turno con el prompt, feed canónico, tools 
   assert.deepEqual(result.context, { usedTokens: 5000, windowTokens: 272000, compactions: 1 });
   const report = codexReport({ exitCode: 0, killedBy: null, stderrTail: '', result }, undefined);
   assert.equal(report.status, 'done');
+  assert.equal(report.checkpoint, 'turn_1');
+  assert.equal('checkpoint' in codexReport({ exitCode: 1, killedBy: null, stderrTail: '', result: { ...result, checkpoint: undefined } }, undefined), false);
   assert.equal(report.result, 'listo: el login ya funciona');
   assert.equal(report.sessionId, 'thr_1');
   assert.ok(!('costUsd' in report), 'el coste de codex es desconocido: nunca 0');
