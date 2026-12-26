@@ -54,6 +54,8 @@ export interface V0Discovery {
   optional: Readonly<Partial<Record<V0OptionalEndpointName, string>>>;
   // lo que dice soportar (V0_FEATURE): backend_info pide `backend.info` en el claim.
   features: ReadonlySet<string>;
+  // los backends en los que sabe encargar runs (0.46); [] sin la lista.
+  backends: ReadonlySet<string>;
   // ns → nombre → ruta de cada extensión que anuncia.
   extensions: ReadonlyMap<string, Readonly<Record<string, string>>>;
   limits: V0Limits;
@@ -62,6 +64,7 @@ export interface V0Discovery {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const invalid = (what: string): Error => new Error(`discovery v0 inválido: ${what}`);
+const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const isPath = (v: unknown): v is string => typeof v === 'string' && ENDPOINT_PATH_RE.test(v);
 
 /** valida el documento de discovery de la plataforma de `baseUrl` (ver cabecera). lanza con el motivo. */
@@ -93,7 +96,8 @@ export function parseDiscovery(raw: unknown, baseUrl: string): V0Discovery {
   return {
     endpoints: Object.fromEntries(names.map((n) => [n, endpoints[n] as string])) as Record<V0EndpointName, string>,
     optional: Object.fromEntries(optional.map((n) => [n, endpoints[n] as string])),
-    features: new Set(Array.isArray(raw.features) ? raw.features.filter((f): f is string => typeof f === 'string') : []),
+    features: new Set(texts(raw.features)),
+    backends: new Set(texts(raw.backends)),
     extensions: new Map(extensions),
     limits: Object.fromEntries(LIMIT_KEYS.map((k) => [k, limits[k] as number])) as unknown as V0Limits,
   };

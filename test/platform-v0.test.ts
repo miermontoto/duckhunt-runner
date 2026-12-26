@@ -15,9 +15,12 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import type { AgentDriver, PreparedSegment, SegmentOutcome, SegmentSpec } from '../src/backends/agent-driver.js';
+import { ClaudeDriver } from '../src/backends/claude/claude-driver.js';
+import { platformBackends } from '../src/backends/platform-backends.js';
 import { detectClaude, type ClaudeInfo } from '../src/claude.js';
 import { loadConfig, loadDaemonConfig } from '../src/config.js';
-import { RunnerDaemon } from '../src/daemon.js';
+import { RunnerDaemon, type DaemonOptions } from '../src/daemon.js';
 import { allRunConfigDirs, attachmentsPath, scratchPath } from '../src/paths.js';
 import { CLAIM_REJECT, claimOfV0, ClaimRejectedError, type V0Enforcement } from '../src/platforms/claim-v0.js';
 import { parseDiscovery } from '../src/platforms/discovery.js';
@@ -26,7 +29,7 @@ import { v0Announce } from '../src/platforms/v0.js';
 import { runConfigDeny } from '../src/run-mcp-config.js';
 import { secretPathsDeny } from '../src/secret-paths.js';
 import { shadowOf } from '../src/toolset/shadow.js';
-import { DUCKHUNT_EXT_ENDPOINT, V0_ATTACHMENTS_DIR_TOKEN, V0_ENDPOINT, V0_FEATURE, V0_OPTIONAL_ENDPOINT } from '../src/vendor/runner-protocol/index.js';
+import { ATTESTATION_EVIDENCE, BACKEND_ATTESTATION, DUCKHUNT_EXT_ENDPOINT, RUNNER_CAPABILITY, V0_BACKEND, type BackendAnnounce, type BackendAttestationClaim, V0_ATTACHMENTS_DIR_TOKEN, V0_ENDPOINT, V0_FEATURE, V0_OPTIONAL_ENDPOINT } from '../src/vendor/runner-protocol/index.js';
 import { internals, setClaudeInfo, setSecretDeny, type DaemonInternals, type SupervisorInternals } from './daemon-harness.js';
 import { writeFakeClaude } from './fakes/fake-claude.js';
 
@@ -38,7 +41,7 @@ const TYPES = ['repo', 'aws'];
 // leen como el https que serían en producción, porque una plataforma remota solo puede tenerlos en su origen https.
 const FIXTURE_HOST = 'http://duckhunt.test';
 const PLATFORM = 'https://duckhunt.test';
-const TRUSTED: V0Enforcement = { ceiling: LEGACY_CEILING, expose: LEGACY_EXPOSE, resourceTypes: TYPES, awsCli: true, platformBaseUrl: PLATFORM };
+const TRUSTED: V0Enforcement = { ceiling: LEGACY_CEILING, expose: LEGACY_EXPOSE, resourceTypes: TYPES, awsCli: true, backends: [], platformBaseUrl: PLATFORM };
 const PROTOCOL_HEADER = 'agent-runner-protocol';
 const HOLD_POLL_MS = 20;
 const WAIT_TIMEOUT_MS = 20_000;
@@ -396,9 +399,9 @@ function writeCase(server: FakeV0, slug: string, legacy: boolean): string {
   return dir;
 }
 
-async function daemonFor(server: FakeV0, slug: string): Promise<{ d: DaemonInternals; sup: SupervisorInternals; dir: string }> {
+async function daemonFor(server: FakeV0, slug: string, opts?: DaemonOptions): Promise<{ d: DaemonInternals; sup: SupervisorInternals; dir: string }> {
   const dir = writeCase(server, slug, true);
-  const d = internals(loadConfig()!);
+  const d = internals(loadConfig()!, opts);
   await d.reloadConfig();
   // lo que hace run() al arrancar, sin el loop ni las señales.
   setClaudeInfo(d, claude);
@@ -596,5 +599,92 @@ test('de punta a punta (0.39): con la extensión de conversaciones los adjuntos 
     assert.deepEqual(fs.readdirSync(attachmentsPath('beta', 'r_e2e')), ['1-meal.jpg']);
   } finally {
     await server.close();
+  }
+});
+
+// --- varios backends (0.46, t#440 P15) ---
+
+const ALL_ATTESTED: readonly BackendAttestationClaim[] = Object.values(BACKEND_ATTESTATION).map((id) => ({ id, by: ATTESTATION_EVIDENCE.conformance }));
+const announced = (id: string, attestations = ALL_ATTESTED): BackendAnnounce => ({ id, version: '1.0.0', capabilities: [], attestations });
+
+test('a una plataforma v0 solo se le ofrece un backend que atesta lectura y edición sin nadie delante, y ninguno con tope diario en usd', () => {
+  const claude = announced(V0_BACKEND.claudeCode, []);
+  const codex = announced(V0_BACKEND.codex);
+  assert.deepEqual(platformBackends([claude, codex], {}), [V0_BACKEND.codex]);
+  assert.deepEqual(platformBackends([claude, codex], undefined), [V0_BACKEND.codex]);
+  assert.deepEqual(platformBackends([claude, codex], { budgetUsdPerDay: 5 }), []);
+  assert.deepEqual(platformBackends([claude, { ...codex, unsupported: 'versión sin verificar' }], {}), []);
+  [BACKEND_ATTESTATION.noRepoExec, BACKEND_ATTESTATION.vcsPushDeny].forEach((id) =>
+    assert.deepEqual(platformBackends([claude, announced(V0_BACKEND.opencode, ALL_ATTESTED.filter((a) => a.id !== id))], {}), [], id),
+  );
+  assert.deepEqual(platformBackends(null, {}), []);
+});
+
+test('claim v0 (0.46): el backend del run solo si se ofrece y sin tope en usd; la sesión, solo si es de ese backend', () => {
+  const e = { ...TRUSTED, backends: [V0_BACKEND.codex] };
+  const run = (patch: Obj): Obj => ({ ...v0Run('prompt-edit-checkout-read-only.json'), ...patch });
+  const codexSession = { backend: V0_BACKEND.codex, handle: 'th-1' };
+  const { claim } = claimOfV0(run({ backendId: V0_BACKEND.codex, session: codexSession }), e);
+  assert.deepEqual([claim.run.backend, claim.run.sessionId, claim.toolsetShadow], [V0_BACKEND.codex, 'th-1', null]);
+  assert.equal(claimOfV0(run({ backendId: V0_BACKEND.codex, session: { backend: V0_BACKEND.claudeCode, handle: 's-1' } }), e).claim.run.sessionId, null);
+  const plain = claimOfV0(run({ session: codexSession }), e).claim.run;
+  assert.deepEqual([plain.backend, plain.sessionId], [null, null], 'sin backendId, claude: la sesión de codex no es suya');
+  assert.equal(claimOfV0(run({ backendId: V0_BACKEND.claudeCode }), e).claim.run.backend, null);
+  rejected(() => claimOfV0(run({ backendId: V0_BACKEND.opencode }), e), CLAIM_REJECT.backend);
+  rejected(() => claimOfV0(run({ backendId: 7 }), e), CLAIM_REJECT.backend);
+  rejected(() => claimOfV0(run({ backendId: V0_BACKEND.codex }), TRUSTED), CLAIM_REJECT.backend);
+  const policy = run({}).policy as Obj;
+  rejected(() => claimOfV0(run({ backendId: V0_BACKEND.codex, policy: { ...policy, limits: { ...(policy.limits as Obj), budgetUsd: 1 } } }), e), CLAIM_REJECT.backend);
+});
+
+// un codex falso que lo atesta todo y apunta lo que le llega.
+class FakeCodex implements AgentDriver {
+  readonly id = V0_BACKEND.codex;
+  readonly command = 'fake-codex';
+  readonly version = '0.177.4';
+  readonly runs: (string | null)[] = [];
+  async detect(): Promise<void> {}
+  start(): void {}
+  enabled(): boolean {
+    return true;
+  }
+  capabilities(): string[] {
+    return [RUNNER_CAPABILITY.prompt, RUNNER_CAPABILITY.model, RUNNER_CAPABILITY.readShell];
+  }
+  attestations(): readonly BackendAttestationClaim[] {
+    return ALL_ATTESTED;
+  }
+  prepare(): PreparedSegment {
+    return { dispose: () => {} };
+  }
+  async run(spec: SegmentSpec): Promise<SegmentOutcome> {
+    this.runs.push(spec.claim.run.backend);
+    return { report: { status: 'done', result: 'hecho por codex', sessionId: 'th-new' }, facts: { killedBy: null, exitCode: 0, isError: false, subtype: null }, toolsByName: {}, commands: () => null };
+  }
+}
+
+test('de punta a punta (0.46): con codex en el discovery se anuncia con sus features y su run corre en codex; sin él, el claim de siempre', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const withCodex = await fakeV0((url) => ({ ...e2eRun('mira qué falla')(url), backendId: V0_BACKEND.codex }), { doc: { backends: [V0_BACKEND.claudeCode, V0_BACKEND.codex] } });
+  const claudeOnly = await fakeV0(e2eRun('mira qué falla'));
+  try {
+    const codex = new FakeCodex();
+    const { d, sup } = await daemonFor(withCodex, 'e2e-codex', { drivers: [new ClaudeDriver(), codex] });
+    assert.equal(await d.pollOnce(sup), true);
+    await waitFor(() => withCodex.seen.some((s) => s.path.endsWith('/result')));
+    const backends = withCodex.seen.find((s) => s.path === V0_ENDPOINT.claim)!.body.backends as Obj[];
+    assert.deepEqual(backends.map((b) => b.id), [V0_BACKEND.claudeCode, V0_BACKEND.codex], 'el principal delante');
+    assert.deepEqual(backends[1], { id: V0_BACKEND.codex, version: '0.177.4', features: ['model', 'backend.codex.read_shell'], attestations: ALL_ATTESTED });
+    assert.deepEqual(codex.runs, [V0_BACKEND.codex]);
+    const result = withCodex.seen.find((s) => s.path.endsWith('/result'))!.body;
+    assert.deepEqual([result.status, result.result, result.session], ['done', 'hecho por codex', { handle: 'th-new', resumed: false }]);
+
+    const plain = await daemonFor(claudeOnly, 'e2e-claude-only', { drivers: [new ClaudeDriver(), new FakeCodex()] });
+    await plain.d.pollOnce(plain.sup);
+    assert.equal('backends' in claudeOnly.seen.find((s) => s.path === V0_ENDPOINT.claim)!.body, false);
+    await waitFor(() => claudeOnly.seen.some((s) => s.path.endsWith('/result')));
+  } finally {
+    await withCodex.close();
+    await claudeOnly.close();
   }
 });

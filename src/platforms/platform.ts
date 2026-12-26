@@ -200,7 +200,7 @@ export interface Platform {
  *  exposición que el usuario le puso (de la config de AHORA), los tipos de recurso que sirve este daemon y si tiene
  *  la aws cli. el cable legacy no lo usa: allí mandan las listas de tools del server. */
 export interface PlatformContext {
-  enforcement(): { ceiling: ToolsetCeiling; expose: Readonly<Record<string, Exposure>>; resourceTypes: readonly string[]; awsCli: boolean };
+  enforcement(): { ceiling: ToolsetCeiling; expose: Readonly<Record<string, Exposure>>; resourceTypes: readonly string[]; awsCli: boolean; backends: readonly string[] };
   /** la cuenta del backend principal (0.39, V0BackendInfo), solo para una plataforma que la pide; null = no se sabe.
    *  nunca lanza. */
   backendInfo?(): Promise<V0BackendInfo | null>;

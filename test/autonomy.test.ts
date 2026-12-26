@@ -342,7 +342,7 @@ test('mcp-config: la tool de permisos como servidor stdio del propio runner, con
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
-const ENFORCEMENT = { ceiling: LEGACY_CEILING, expose: LEGACY_EXPOSE, resourceTypes: ['repo', 'aws'], awsCli: true };
+const ENFORCEMENT = { ceiling: LEGACY_CEILING, expose: LEGACY_EXPOSE, resourceTypes: ['repo', 'aws'], awsCli: true, backends: [] };
 const rejectedWith = (fn: () => unknown, code: string): void =>
   assert.throws(fn, (err: unknown) => err instanceof ClaimRejectedError && err.code === code, `esperaba ${code}`);
 

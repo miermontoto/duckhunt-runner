@@ -10,7 +10,8 @@
 // - pasará a platform/ como @platform/runner-protocol cuando sus interfaces estén estables.
 // toolset_v1 (M5, toolset.ts): la política neutra del run, en sombra junto a las listas de tools.
 // spec v0 (M4, v0.ts): discovery, el claim con ids opacos y mcpServers[], lease, result idempotente y el sobre de
-// error; su extensión 0.39 (P2): effort, adjuntos con su ruta opcional, toolset.fs_read y backend_info. recursos de
+// error; su extensión 0.39 (P2): effort, adjuntos con su ruta opcional, toolset.fs_read y backend_info; la 0.46, varios
+// backends por máquina (`backends` en el claim, `backendId` en el run). recursos de
 // la máquina (M7, resources.ts): lo que anuncia (sesiones de navegador, la aws por defecto) y su salud.
 // autonomía (t#527, autonomy.ts): niveles, permission modes y el cable de las peticiones de permiso. catálogo de
 // slash commands de la máquina (t#555, slash-commands.ts) e índice de ficheros de sus repos (repo-files.ts). volver atrás en una conversación (t#564, rewind.ts). backends

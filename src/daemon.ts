@@ -184,6 +184,7 @@ import { ClaudeDriver } from './backends/claude/claude-driver.js';
 import { CodexDriver } from './backends/codex/codex-driver.js';
 import { OpencodeDriver } from './backends/acp/opencode-driver.js';
 import { DriverRegistry } from './backends/driver-registry.js';
+import { platformBackends } from './backends/platform-backends.js';
 import { backendHomes, removeBackendHomes } from './backends/home-gc.js';
 import { canBypassPermissions, EVENTS_DEFAULTS, PROMPT_PROFILE, RUN_ISOLATION, type ClaimResponse } from './claim.js';
 import { EventUploader } from './event-uploader.js';
@@ -552,6 +553,7 @@ export class RunnerDaemon {
         expose: this.platformCfg(id)?.expose ?? {},
         resourceTypes: this.registry.types(),
         awsCli: this.hasAws,
+        backends: platformBackends(this.drivers.announce(this.hostFacts()), this.platformCfg(id)),
       }),
       backendInfo: () => this.drivers.primary.backendInfo?.() ?? Promise.resolve(null),
     };

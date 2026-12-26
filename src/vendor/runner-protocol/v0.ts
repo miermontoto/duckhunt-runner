@@ -19,9 +19,14 @@
 //   ruta opcional (V0_OPTIONAL_ENDPOINT) y el claim `backend.info`. el anuncio cierra las dos direcciones: la plataforma
 //   manda `effort` o `attachments` solo a una máquina que anunció su feature (V0_RUN_FIELD_FEATURE) y el daemon manda
 //   `backend.info` solo a una plataforma cuyo discovery lista V0_FEATURE.backendInfo.
+// - 0.46 (t#440 P15, aditiva): varios backends por máquina. el discovery lista en `backends` los que la plataforma sabe
+//   encargar; con alguno además de claude_code, el daemon puede anunciar los suyos en `backends` del claim (el principal
+//   también, con sus features) y entonces, y solo entonces, el run puede traer `backendId`. ausente = claude_code. las
+//   features de un anuncio son las de su backend: `backend.<id>.*` con SU id, y los nombres neutros sin prefijo.
 
 import { RUN_ATTACHMENT_MAX_BYTES, RUN_ATTACHMENT_NAME_MAX_CHARS, RUN_ATTACHMENT_NAME_RE, RUN_ATTACHMENTS_MAX } from './attachments.js';
 import type { AgentPromptProfile, AgentRunIsolation, LegacyClaimEvents } from './claim.js';
+import { RUNNER_BACKEND, type BackendAnnounce, type BackendAttestationClaim } from './backends.js';
 import { RUNNER_CAPABILITY, type RunnerCapability } from './capabilities.js';
 import type { RunEffort } from './effort.js';
 import { AGENT_RUN_ERROR_CODE } from './errors.js';
@@ -62,8 +67,8 @@ export type V0OptionalEndpointName = keyof typeof V0_OPTIONAL_ENDPOINT;
 /** marcador del ordinal del adjunto en V0_OPTIONAL_ENDPOINT.attachment. */
 export const V0_ATTACHMENT_N_PLACEHOLDER = '{n}';
 
-/** backends para los que la plataforma puede pre-renderizar su kit (`backend.<id>`). */
-export const V0_BACKEND = { claudeCode: 'claude_code' } as const;
+/** backends de agente en v0: los ids del protocolo (`backends`, `backendId`, `session.backend` y `backend.<id>`). */
+export const V0_BACKEND = RUNNER_BACKEND;
 
 /** lo que el daemon pide (features) y lo que promete aplicar (attestations). */
 export const V0_FEATURE = {
@@ -177,6 +182,8 @@ export interface AgentRunnerDiscovery {
   oob_redirect_uri: string;
   endpoints: Record<V0EndpointName, string> & Partial<Record<V0OptionalEndpointName, string>>;
   features: string[];
+  // los backends en los que la plataforma sabe encargar runs (V0_BACKEND); con otro además de claude_code, el daemon puede
+  // anunciar los suyos en el claim.
   backends: string[];
   extensions: V0Extension[];
   limits: V0Limits;
@@ -204,10 +211,23 @@ export const V0_BACKEND_INFO_KEYS = ['auth_method', 'api_provider'] as const sat
 /** un valor de V0BackendInfo: un token corto (`claude.ai`, `firstParty`, `bedrock`). */
 export const V0_BACKEND_INFO_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+/** un backend que ofrece la máquina (0.46). features = sus capabilities con nombre en v0 (v0BackendFeatures). */
+export interface V0BackendAnnounce {
+  id: string;
+  version?: string;
+  features: string[];
+  attestations: BackendAttestationClaim[];
+  // los modelos que acepta; ausente = el suyo.
+  models?: string[];
+}
+
 /** POST claim: lo que anuncia la máquina. */
 export interface ClaimRequestV0 {
   runner: { label?: string; version: string; slots: number; machineId?: string; replacesClientId?: string };
+  // el backend principal de la máquina.
   backend: { id: string; version?: string; info?: V0BackendInfo };
+  // todos los que ofrece, el principal incluido (0.46): solo a una plataforma cuyo discovery lista alguno más.
+  backends?: V0BackendAnnounce[];
   features: string[];
   attestations: string[];
   resources: V0ResourceAnnounce[];
@@ -285,6 +305,10 @@ export interface RunV0 {
   model?: string;
   // solo a una máquina que anunció V0_FEATURE.effort; ausente = el esfuerzo de la máquina.
   effort?: RunEffort;
+  // el backend de ESTE segmento (0.46), uno de los que anunció la máquina; ausente = claude_code. el daemon rechaza uno
+  // que no ofrece: nunca cae a otro.
+  backendId?: string;
+  // la sesión que retoma, solo si es de ese mismo backend.
   session?: { backend: string; handle: string };
   resources: V0RunResource[];
   policy: { toolset: ToolsetV1; limits: { timeoutMs: number; budgetUsd?: number } };
@@ -406,3 +430,29 @@ export function v0BackendInfoOf(raw: unknown): V0BackendInfo | null {
   const info: V0BackendInfo = Object.fromEntries(V0_BACKEND_INFO_KEYS.flatMap((key) => (matches(raw[key], V0_BACKEND_INFO_VALUE_RE) ? [[key, raw[key]]] : [])));
   return Object.keys(info).length > 0 ? info : null;
 }
+
+const backendPrefix = (id: string): string => `backend.${id}.`;
+const CLAUDE_PREFIX = backendPrefix(V0_BACKEND.claudeCode);
+
+/** las capabilities de un backend como features de v0: `backend.<id>.*` con su id; las que no tienen nombre no viajan. */
+export const v0BackendFeatures = (id: string, capabilities: readonly string[]): string[] =>
+  capabilities.flatMap((c) => {
+    const name = V0_NAME_OF_CAPABILITY[c as RunnerCapability];
+    if (name === undefined) return [];
+    return [name.startsWith(CLAUDE_PREFIX) ? `${backendPrefix(id)}${name.slice(CLAUDE_PREFIX.length)}` : name];
+  });
+
+/** el nombre de V0_NAME_OF_CAPABILITY de una feature anunciada por el backend `id`; null si es de otro backend. */
+export function v0FeatureOfBackend(id: string, feature: string): string | null {
+  if (feature.startsWith(backendPrefix(id))) return `${CLAUDE_PREFIX}${feature.slice(backendPrefix(id).length)}`;
+  return feature.startsWith('backend.') ? null : feature;
+}
+
+/** el anuncio de un backend de la máquina en v0 (0.46). */
+export const v0BackendAnnounceOf = (b: BackendAnnounce): V0BackendAnnounce => ({
+  id: b.id,
+  ...(b.version !== null ? { version: b.version } : {}),
+  features: v0BackendFeatures(b.id, b.capabilities),
+  attestations: [...b.attestations],
+  ...(b.models !== undefined ? { models: [...b.models] } : {}),
+});
